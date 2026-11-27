@@ -117,7 +117,10 @@ persisted — reopening an old conversation still shows the plan that was used.
 ## 4. Accounts & data
 
 - **Sign-in**: email + password (scrypt-hashed, `src/lib/auth.ts`), DB-backed
-  sessions in an httpOnly cookie (`frek_session`, 30 days).
+  30-day sessions delivered two ways so sign-in works everywhere — an
+  `SameSite=None; Secure` httpOnly cookie **and** a Bearer token kept in
+  `localStorage` (`Authorization: Bearer …`) for cross-site preview iframes
+  where browsers block cookies.
 - Every conversation is owned by a user (`Conversation.userId`) — list,
   read, rename, delete and chat routes all verify ownership server-side.
 - Uploads (images / ZIP / text) are stored on disk (`db/uploads/…`) with

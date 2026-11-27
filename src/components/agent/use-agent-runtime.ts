@@ -4,6 +4,7 @@ import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { streamChat, type StreamChatHandle } from "@/lib/chat-client";
+import { authHeaders } from "@/lib/auth-token";
 import { consoleEntryFromToolOutput, useSettingsStore, useUiStore } from "@/lib/store";
 import type {
   AttachmentRef,
@@ -69,7 +70,10 @@ export function useAgentRuntime() {
           queryKey: ["conversation", id],
           staleTime: 0,
           queryFn: async (): Promise<ConversationDetail> => {
-            const res = await fetch(`/api/conversations/${id}`);
+            const res = await fetch(`/api/conversations/${id}`, {
+              cache: "no-store",
+              headers: authHeaders(),
+            });
             if (!res.ok) throw new Error("Failed to load conversation");
             const data = (await res.json()) as { conversation: ConversationDetail };
             return data.conversation;
@@ -155,7 +159,7 @@ export function useAgentRuntime() {
         if (convId) return convId;
         const res = await fetch("/api/conversations", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...authHeaders() },
           body: JSON.stringify({}),
         });
         if (!res.ok) throw new Error("Could not start a new conversation");

@@ -14,6 +14,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { authHeaders } from "@/lib/auth-token";
 import type { AttachmentRef } from "@/lib/types";
 
 interface PendingAttachment {
@@ -66,7 +67,11 @@ export function ChatInput({
         try {
           const form = new FormData();
           form.append("file", file);
-          const res = await fetch("/api/files/upload", { method: "POST", body: form });
+          const res = await fetch("/api/files/upload", {
+            method: "POST",
+            headers: authHeaders(),
+            body: form,
+          });
           const data = (await res.json().catch(() => null)) as
             | { attachment?: AttachmentRef; error?: string }
             | null;

@@ -17,8 +17,8 @@ function unauthorized() {
   return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
 }
 
-export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const user = await getSessionUser();
+export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const user = await getSessionUser(req);
   if (!user) return unauthorized();
   const { id } = await ctx.params;
   const conversation = await db.conversation.findFirst({
@@ -47,7 +47,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
 }
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const user = await getSessionUser();
+  const user = await getSessionUser(req);
   if (!user) return unauthorized();
   const { id } = await ctx.params;
   try {
@@ -69,8 +69,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   }
 }
 
-export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const user = await getSessionUser();
+export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const user = await getSessionUser(req);
   if (!user) return unauthorized();
   const { id } = await ctx.params;
   try {

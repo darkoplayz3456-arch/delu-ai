@@ -46,6 +46,7 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { authHeaders } from "@/lib/auth-token";
 import type { ConversationSummary } from "@/lib/types";
 import { useSettingsStore, useUiStore } from "@/lib/store";
 
@@ -86,7 +87,10 @@ export function Sidebar({
   const conversationsQuery = useQuery({
     queryKey: ["conversations"],
     queryFn: async (): Promise<ConversationSummary[]> => {
-      const res = await fetch("/api/conversations");
+      const res = await fetch("/api/conversations", {
+        cache: "no-store",
+        headers: authHeaders(),
+      });
       if (!res.ok) throw new Error("Failed to load conversations");
       const data = (await res.json()) as { conversations: ConversationSummary[] };
       return data.conversations;
@@ -97,7 +101,7 @@ export function Sidebar({
     mutationFn: async ({ id, title }: { id: string; title: string }) => {
       const res = await fetch(`/api/conversations/${id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({ title }),
       });
       if (!res.ok) {
@@ -117,7 +121,10 @@ export function Sidebar({
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const res = await fetch(`/api/conversations/${id}`, { method: "DELETE" });
+      const res = await fetch(`/api/conversations/${id}`, {
+        method: "DELETE",
+        headers: authHeaders(),
+      });
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(data?.error ?? "Delete failed");

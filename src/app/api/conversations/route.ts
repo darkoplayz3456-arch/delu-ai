@@ -4,8 +4,8 @@ import { getSessionUser } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 
-export async function GET() {
-  const user = await getSessionUser();
+export async function GET(req: NextRequest) {
+  const user = await getSessionUser(req);
   if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
 
   const conversations = await db.conversation.findMany({
@@ -18,7 +18,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const user = await getSessionUser();
+  const user = await getSessionUser(req);
   if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
 
   let title = 'New chat';

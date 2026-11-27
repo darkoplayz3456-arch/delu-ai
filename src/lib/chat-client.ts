@@ -1,6 +1,7 @@
 "use client";
 
 import type { ChatStreamEvent, ChatUsage, ModelSettings } from "@/lib/types";
+import { authHeaders } from "@/lib/auth-token";
 
 export interface StreamChatHandlers {
   onMeta?: (conversationId: string, userMessageId: string, assistantMessageId: string) => void;
@@ -64,7 +65,7 @@ export function streamChat(
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({ ...body, conversationId: body.conversationId ?? undefined }),
         signal: controller.signal,
       });

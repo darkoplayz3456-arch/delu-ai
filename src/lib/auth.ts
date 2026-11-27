@@ -42,18 +42,50 @@ export async function destroySession(token: string): Promise<void> {
 }
 
 /**
- * Resolves the signed-in user from the session cookie.
- * Safe to call from route handlers. Returns null when not signed in
- * or when the session has expired.
+ * Base cookie attributes. SameSite=None + Secure so the session also works
+ * when the app is embedded in a cross-site preview iframe. (localhost and
+ * https previews are both treated as secure contexts by modern browsers.)
  */
-export async function getSessionUser(): Promise<SessionUser | null> {
+function baseCookieAttributes() {
+  return {
+    httpOnly: true,
+    sameSite: 'none' as const,
+    secure: true,
+    path: '/',
+  };
+}
+
+export function sessionCookieOptions(expiresAt: Date) {
+  return { ...baseCookieAttributes(), expires: expiresAt };
+}
+
+export function clearedCookieOptions() {
+  return { ...baseCookieAttributes(), maxAge: 0 };
+}
+
+/**
+ * Resolves the signed-in user. Two credential channels:
+ *  1. `Authorization: Bearer <token>` header (works everywhere, incl.
+ *     cross-site iframes where browsers block cookies)
+ *  2. the `frek_session` cookie
+ */
+export async function getSessionUser(req?: Request): Promise<SessionUser | null> {
   let token: string | undefined;
-  try {
-    const cookieStore = await cookies();
-    token = cookieStore.get(SESSION_COOKIE)?.value;
-  } catch {
-    return null;
+
+  const authHeader = req?.headers.get('authorization');
+  if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
+    token = authHeader.slice(7).trim();
   }
+
+  if (!token) {
+    try {
+      const cookieStore = await cookies();
+      token = cookieStore.get(SESSION_COOKIE)?.value;
+    } catch {
+      return null;
+    }
+  }
+
   if (!token) return null;
 
   const session = await db.session.findUnique({
@@ -66,26 +98,6 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     return null;
   }
   return { id: session.user.id, email: session.user.email, name: session.user.name };
-}
-
-export function sessionCookieOptions(expiresAt: Date) {
-  return {
-    httpOnly: true,
-    sameSite: 'lax' as const,
-    secure: process.env.NODE_ENV === 'production' && process.env.FREK_INSECURE_COOKIES !== '1',
-    path: '/',
-    expires: expiresAt,
-  };
-}
-
-export function clearedCookieOptions() {
-  return {
-    httpOnly: true,
-    sameSite: 'lax' as const,
-    secure: process.env.NODE_ENV === 'production' && process.env.FREK_INSECURE_COOKIES !== '1',
-    path: '/',
-    maxAge: 0,
-  };
 }
 
 // ---------------- validation ----------------

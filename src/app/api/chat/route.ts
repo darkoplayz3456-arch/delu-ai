@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
   if (!conversationId) return jsonError('conversationId is required', 400);
   if (!message.trim() && !attachmentIds.length) return jsonError('Message is empty', 400);
 
-  const user = await getSessionUser();
+  const user = await getSessionUser(req);
   if (!user) return jsonError('Not signed in', 401);
 
   const settingsRaw = body.settings ?? {};

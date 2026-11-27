@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { ModelSettings, SandboxResult } from "@/lib/types";
+import { authHeaders, storeToken } from "@/lib/auth-token";
 
 // ---------------------------------------------------------------------------
 // Persisted settings store
@@ -55,9 +56,11 @@ interface AuthStore {
   signOut: () => Promise<void>;
 }
 
-async function parseAuthResponse(res: Response): Promise<{ user: AuthUser | null; error?: string }> {
+async function parseAuthResponse(
+  res: Response,
+): Promise<{ user: AuthUser | null; token?: string; error?: string }> {
   try {
-    return (await res.json()) as { user: AuthUser | null; error?: string };
+    return (await res.json()) as { user: AuthUser | null; token?: string; error?: string };
   } catch {
     return { user: null };
   }
@@ -68,36 +71,45 @@ export const useAuthStore = create<AuthStore>()((set) => ({
   status: 'loading',
   load: async () => {
     try {
-      const res = await fetch('/api/auth/me', { cache: 'no-store' });
+      const res = await fetch("/api/auth/me", {
+        cache: "no-store",
+        headers: authHeaders(),
+      });
       const data = await parseAuthResponse(res);
-      set({ user: data.user, status: data.user ? 'authed' : 'guest' });
+      set({ user: data.user, status: data.user ? "authed" : "guest" });
     } catch {
-      set({ user: null, status: 'guest' });
+      set({ user: null, status: "guest" });
     }
   },
   signIn: async (email, password) => {
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
       body: JSON.stringify({ email, password }),
     });
     const data = await parseAuthResponse(res);
-    if (!res.ok || !data.user) throw new Error(data.error || 'Sign in failed');
-    set({ user: data.user, status: 'authed' });
+    if (!res.ok || !data.user) throw new Error(data.error || "Sign in failed");
+    storeToken(data.token ?? null);
+    set({ user: data.user, status: "authed" });
   },
   signUp: async (email, name, password) => {
-    const res = await fetch('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+    const res = await fetch("/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
       body: JSON.stringify({ email, name, password }),
     });
     const data = await parseAuthResponse(res);
-    if (!res.ok || !data.user) throw new Error(data.error || 'Could not create account');
-    set({ user: data.user, status: 'authed' });
+    if (!res.ok || !data.user) throw new Error(data.error || "Could not create account");
+    storeToken(data.token ?? null);
+    set({ user: data.user, status: "authed" });
   },
   signOut: async () => {
-    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
-    set({ user: null, status: 'guest' });
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      headers: authHeaders(),
+    }).catch(() => {});
+    storeToken(null);
+    set({ user: null, status: "guest" });
   },
 }));
 
