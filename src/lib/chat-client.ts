@@ -1,0 +1,130 @@
+"use client";
+
+import type { ChatStreamEvent, ChatUsage, ModelSettings } from "@/lib/types";
+
+export interface StreamChatHandlers {
+  onMeta?: (conversationId: string, userMessageId: string, assistantMessageId: string) => void;
+  onDelta?: (text: string) => void;
+  onToolStart?: (id: string, name: string, args: string) => void;
+  onToolEnd?: (id: string, ok: boolean, output: string) => void;
+  onError?: (message: string) => void;
+  onTitle?: (title: string) => void;
+  onDone?: (usage?: ChatUsage) => void;
+}
+
+export interface StreamChatBody {
+  conversationId: string | null;
+  message: string;
+  attachmentIds: string[];
+  settings: ModelSettings;
+}
+
+export interface StreamChatHandle {
+  abort: () => void;
+}
+
+function dispatchEvent(event: ChatStreamEvent, handlers: StreamChatHandlers) {
+  switch (event.type) {
+    case "meta":
+      handlers.onMeta?.(event.conversationId, event.userMessageId, event.assistantMessageId);
+      break;
+    case "delta":
+      handlers.onDelta?.(event.text);
+      break;
+    case "tool_start":
+      handlers.onToolStart?.(event.id, event.name, event.args);
+      break;
+    case "tool_end":
+      handlers.onToolEnd?.(event.id, event.ok, event.output);
+      break;
+    case "error":
+      handlers.onError?.(event.message);
+      break;
+    case "title":
+      handlers.onTitle?.(event.title);
+      break;
+    case "done":
+      handlers.onDone?.(event.usage);
+      break;
+  }
+}
+
+/**
+ * POSTs to /api/chat and consumes the SSE stream. Robust against partial
+ * chunks (buffers until "\n\n") and malformed JSON lines. Returns a handle
+ * whose `abort()` cancels the request (the server persists partial text).
+ */
+export function streamChat(
+  body: StreamChatBody,
+  handlers: StreamChatHandlers,
+): StreamChatHandle {
+  const controller = new AbortController();
+
+  void (async () => {
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, conversationId: body.conversationId ?? undefined }),
+        signal: controller.signal,
+      });
+
+      if (!res.ok || !res.body) {
+        let message = `Request failed (HTTP ${res.status})`;
+        try {
+          const data = (await res.json()) as { error?: string };
+          if (data?.error) message = data.error;
+        } catch {
+          // keep default message
+        }
+        handlers.onError?.(message);
+        handlers.onDone?.();
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      const processChunk = (chunk: string) => {
+        buffer += chunk;
+        // SSE frames are separated by a blank line
+        let sepIdx: number;
+        while ((sepIdx = buffer.indexOf("\n\n")) !== -1) {
+          const frame = buffer.slice(0, sepIdx);
+          buffer = buffer.slice(sepIdx + 2);
+          for (const line of frame.split("\n")) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith("data:")) continue;
+            const payload = trimmed.slice(5).trim();
+            if (!payload) continue;
+            try {
+              const event = JSON.parse(payload) as ChatStreamEvent;
+              dispatchEvent(event, handlers);
+            } catch {
+              // malformed frame — skip it rather than crashing the stream
+            }
+          }
+        }
+      };
+
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        processChunk(decoder.decode(value, { stream: true }));
+      }
+      // flush any final buffered frame without a trailing "\n\n"
+      if (buffer.trim()) processChunk("\n\n");
+      handlers.onDone?.();
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        handlers.onDone?.();
+        return;
+      }
+      handlers.onError?.(err instanceof Error ? err.message : "Network error");
+      handlers.onDone?.();
+    }
+  })();
+
+  return { abort: () => controller.abort() };
+}

@@ -1,0 +1,443 @@
+import ZAI from 'z-ai-web-dev-sdk';
+import { providerChat, ProviderError } from './providers';
+import { runCode, installPackages, listWorkspaceFiles, readWorkspaceFile, formatSandboxForTool, WORKSPACE_ROOT } from './sandbox';
+import { getStoredFile, readStoredText } from './files';
+import type {
+  AgentImage,
+  AgentMessage,
+  AgentToolCall,
+  ChatStreamEvent,
+  ModelSettings,
+  StoredMessage,
+  ToolCallInfo,
+  ToolDef,
+} from './types';
+
+const MAX_TURNS = 10;
+const MAX_TOOL_OUTPUT = 14_000;
+const TOOL_TIMEOUT_MS = 200_000;
+
+// ---------------- tool definitions ----------------
+
+export const TOOLS: ToolDef[] = [
+  {
+    name: 'run_javascript',
+    description:
+      'Execute JavaScript/Node.js code in a persistent sandbox workspace. Use console.log(...) to print results. ' +
+      'You can install and use any npm package automatically (bare imports are auto-installed via npm). ' +
+      'Node builtins (fs, path, crypto, http...) are available. Files you create persist for later runs. ' +
+      'Use this for math, data analysis, file processing, fetching data, running quick scripts, and verifying your work. ' +
+      'Use CommonJS (require) or ESM imports. Max 30s per run.',
+    parameters: {
+      type: 'object',
+      properties: {
+        code: { type: 'string', description: 'The JavaScript code to execute' },
+      },
+      required: ['code'],
+    },
+  },
+  {
+    name: 'run_python',
+    description:
+      'Execute Python 3 code in the same persistent sandbox workspace. Use print(...) for output. ' +
+      'pip packages can be installed with the install_packages tool (installed into the sandbox PYTHONPATH). ' +
+      'Files you create persist for later runs. Max 30s per run.',
+    parameters: {
+      type: 'object',
+      properties: {
+        code: { type: 'string', description: 'The Python code to execute' },
+      },
+      required: ['code'],
+    },
+  },
+  {
+    name: 'install_packages',
+    description:
+      'Install packages into the sandbox so later run_javascript / run_python calls can use them. ' +
+      'ecosystem "npm" installs node packages (via bun add), ecosystem "pip" installs Python packages (via pip).',
+    parameters: {
+      type: 'object',
+      properties: {
+        ecosystem: { type: 'string', enum: ['npm', 'pip'] },
+        packages: { type: 'array', items: { type: 'string' }, description: 'Package names, e.g. ["pandas"] or ["lodash", "dayjs"]' },
+      },
+      required: ['ecosystem', 'packages'],
+    },
+  },
+  {
+    name: 'read_file',
+    description:
+      'Read an uploaded file as text. For ZIP archives pass "path" to read a specific entry inside the archive ' +
+      '(you can see the entry list in the attachment tree). Images cannot be read as text.',
+    parameters: {
+      type: 'object',
+      properties: {
+        file_id: { type: 'string', description: 'The uploaded file id' },
+        path: { type: 'string', description: 'Optional entry path inside a ZIP archive' },
+      },
+      required: ['file_id'],
+    },
+  },
+  {
+    name: 'list_workspace_files',
+    description: 'List files created in the persistent sandbox workspace (from previous runs), with sizes.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'read_workspace_file',
+    description: 'Read a text file from the persistent sandbox workspace (created by previous code runs).',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Relative path within the workspace' },
+      },
+      required: ['path'],
+    },
+  },
+  {
+    name: 'web_search',
+    description: 'Search the public internet. Returns a list of results with title, url, snippet and date. Use for research, facts, docs, news.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Search query' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'read_web_page',
+    description: 'Fetch a web page by URL and return its readable text content. Use after web_search to read a promising result in full.',
+    parameters: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'Page URL (http/https)' },
+      },
+      required: ['url'],
+    },
+  },
+];
+
+const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
+
+// ---------------- system prompt ----------------
+
+function buildSystemPrompt(): string {
+  const now = new Date().toISOString().slice(0, 10);
+  return `You are Agent, a capable autonomous AI assistant (similar to Claude) running inside "Agent Studio".
+
+Today's date: ${now}.
+
+You have real tools you can call to act, not just talk:
+- run_javascript / run_python: execute real code in a persistent Linux sandbox workspace (timeout 30s). console.log/print goes back to you. npm imports are auto-installed; pip packages via install_packages. Files created in the workspace persist between runs and are visible to the user.
+- install_packages: install npm or pip packages into the sandbox.
+- read_file: read the user's uploaded files (including entries inside ZIP archives).
+- list_workspace_files / read_workspace_file: inspect files created by earlier code runs.
+- web_search / read_web_page: live internet access for research.
+
+How to behave:
+- When the user asks for computation, data analysis, charts, file processing, or anything verifiable: ACTUALLY run code and use the real result in your answer. Never fabricate computed numbers.
+- When the user asks about current events, docs, versions, prices, or anything you are unsure about: use web_search, then read_web_page on the best results, and cite sources as markdown links.
+- If a run fails, read the error, fix the code, and try again. Install missing packages instead of giving up.
+- For images the user uploads: analyze what they show in detail (content, text, colors, quality) when asked.
+- Write clean markdown: headings, lists, tables, fenced code blocks with language tags.
+- Keep a natural, warm, confident tone. Be concise but complete.
+- The sandbox workspace root is shared: anything you save there (e.g. result.json, chart.png) can be opened by the user in the Files panel. Mention files you created.`;
+}
+
+// ---------------- attachment context ----------------
+
+function formatZipTree(entries: { path: string; size: number; isText: boolean }[], maxLines = 220): string {
+  const lines: string[] = [];
+  for (const e of entries.slice(0, maxLines)) {
+    lines.push(`  - ${e.path} (${e.size} B${e.isText ? ', text' : ''})`);
+  }
+  if (entries.length > maxLines) lines.push(`  ... and ${entries.length - maxLines} more entries`);
+  return lines.join('\n');
+}
+
+export interface NewMessageContext {
+  text: string;
+  images: AgentImage[];
+  contextNotes: string[];
+}
+
+export async function buildUserContextAsync(userText: string, fileIds: string[]): Promise<NewMessageContext> {
+  const contextNotes: string[] = [];
+  const images: AgentImage[] = [];
+  const inlineFiles: string[] = [];
+  const zipTrees: string[] = [];
+  let inlineBudget = 90_000;
+
+  for (const fid of fileIds.slice(0, 12)) {
+    const file = await getStoredFile(fid);
+    if (!file) continue;
+    if (file.kind === 'image') {
+      try {
+        const { readFileSync } = await import('fs');
+        const path = await import('path');
+        const abs = path.join(process.cwd(), 'db', 'uploads', file.id, path.basename(file.name));
+        const buf = readFileSync(abs);
+        if (buf.byteLength <= 5 * 1024 * 1024) {
+          images.push({ mime: file.mime || 'image/png', base64: buf.toString('base64'), name: file.name });
+        } else {
+          contextNotes.push(`[image "${file.name}" is too large to analyze (${(buf.byteLength / 1024 / 1024).toFixed(1)}MB)]`);
+        }
+      } catch {
+        contextNotes.push(`[image "${file.name}" could not be loaded]`);
+      }
+      continue;
+    }
+    if (file.kind === 'zip') {
+      zipTrees.push(
+        `<archive name="${file.name}" file_id="${file.id}" entries="${file.entries.length}">\n${formatZipTree(file.entries)}\n</archive>`
+      );
+      continue;
+    }
+    if (inlineBudget > 0) {
+      const r = await readStoredText(fid, undefined, Math.min(30_000, inlineBudget));
+      if (r.ok && r.text) {
+        inlineBudget -= r.text.length;
+        inlineFiles.push(`<file name="${file.name}" file_id="${file.id}">\n${r.text}${r.truncated ? '\n... [truncated]' : ''}\n</file>`);
+      } else {
+        contextNotes.push(`[file "${file.name}" is binary and not shown inline; use read_file if needed]`);
+      }
+    }
+  }
+
+  const parts: string[] = [];
+  if (inlineFiles.length) parts.push('Attached files:\n' + inlineFiles.join('\n\n'));
+  if (zipTrees.length) {
+    parts.push(
+      'Archives uploaded by the user (entry trees). Use read_file with the archive file_id and an entry path to inspect contents:\n' +
+        zipTrees.join('\n\n')
+    );
+  }
+  if (contextNotes.length) parts.push(contextNotes.join('\n'));
+
+  const text = parts.length ? `${userText}\n\n${parts.join('\n\n')}` : userText;
+  return { text, images, contextNotes };
+}
+
+// ---------------- tool execution ----------------
+
+function truncateToolOutput(out: string): string {
+  if (out.length <= MAX_TOOL_OUTPUT) return out;
+  return out.slice(0, MAX_TOOL_OUTPUT) + `\n... [tool output truncated, ${out.length - MAX_TOOL_OUTPUT} more chars]`;
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`)), ms)),
+  ]);
+}
+
+async function htmlToText(html: string): Promise<string> {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|h[1-6]|li|tr|section|article|blockquote)>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export async function executeTool(name: string, argsJson: string): Promise<{ ok: boolean; output: string }> {
+  let args: Record<string, unknown> = {};
+  try {
+    args = argsJson ? (JSON.parse(argsJson) as Record<string, unknown>) : {};
+  } catch {
+    return { ok: false, output: `Invalid JSON arguments: ${argsJson.slice(0, 200)}` };
+  }
+
+  try {
+    switch (name) {
+      case 'run_javascript': {
+        const r = await withTimeout(runCode('javascript', String(args.code ?? '')), TOOL_TIMEOUT_MS, 'JavaScript execution');
+        return { ok: r.ok, output: formatSandboxForTool(r) };
+      }
+      case 'run_python': {
+        const r = await withTimeout(runCode('python', String(args.code ?? '')), TOOL_TIMEOUT_MS, 'Python execution');
+        return { ok: r.ok, output: formatSandboxForTool(r) };
+      }
+      case 'install_packages': {
+        const eco = args.ecosystem === 'pip' ? 'pip' : 'npm';
+        const pkgs = Array.isArray(args.packages) ? args.packages.map(String) : [];
+        const r = await withTimeout(installPackages(eco, pkgs), TOOL_TIMEOUT_MS, 'Package installation');
+        const head = `[sandbox] ${eco} install of ${pkgs.join(', ')} — ${r.ok ? 'success' : 'FAILED'} (${(r.durationMs / 1000).toFixed(1)}s)`;
+        return { ok: r.ok, output: truncateToolOutput(`${head}\n${[r.stdout, r.stderr].filter(Boolean).join('\n')}`) };
+      }
+      case 'read_file': {
+        const r = await readStoredText(String(args.file_id ?? ''), args.path ? String(args.path) : undefined);
+        if (!r.ok) return { ok: false, output: r.meta ?? 'Could not read file' };
+        return { ok: true, output: truncateToolOutput(`${r.text ?? ''}${r.truncated ? '\n... [truncated]' : ''}`) };
+      }
+      case 'list_workspace_files': {
+        const files = await listWorkspaceFiles();
+        if (!files.length) return { ok: true, output: '(workspace is empty)' };
+        const lines = files.map((f) => `- ${f.path} (${f.size} B)`);
+        return { ok: true, output: truncateToolOutput(`Workspace files:\n${lines.join('\n')}`) };
+      }
+      case 'read_workspace_file': {
+        const r = await readWorkspaceFile(String(args.path ?? ''));
+        if (!r.ok) return { ok: false, output: r.error ?? 'Could not read file' };
+        return { ok: true, output: truncateToolOutput(`${r.text ?? ''}${r.truncated ? '\n... [truncated]' : ''}`) };
+      }
+      case 'web_search': {
+        const query = String(args.query ?? '').trim();
+        if (!query) return { ok: false, output: 'Empty search query' };
+        const zai = await ZAI.create();
+        const results = (await withTimeout(
+          zai.functions.invoke('web_search', { query, num: 8 }) as Promise<
+            { url: string; name: string; snippet: string; date?: string; host_name?: string }[]
+          >,
+          TOOL_TIMEOUT_MS,
+          'web_search'
+        )) as { url: string; name: string; snippet: string; date?: string }[];
+        if (!results?.length) return { ok: true, output: '(no results found)' };
+        const lines = results.map(
+          (r, i) => `${i + 1}. [${r.name}](${r.url})${r.date ? ` (${r.date})` : ''}\n   ${r.snippet?.slice(0, 300) ?? ''}`
+        );
+        return { ok: true, output: truncateToolOutput(lines.join('\n')) };
+      }
+      case 'read_web_page': {
+        const url = String(args.url ?? '').trim();
+        if (!/^https?:\/\//.test(url)) return { ok: false, output: 'Invalid URL' };
+        const zai = await ZAI.create();
+        const result = (await withTimeout(zai.functions.invoke('page_reader', { url }) as Promise<{
+          code: number;
+          data: { html: string; title: string; url: string };
+        }>, TOOL_TIMEOUT_MS, 'read_web_page')) as { code: number; data: { html: string; title: string; url: string } };
+        const text = await htmlToText(result?.data?.html ?? '');
+        if (!text) return { ok: false, output: `(page returned no readable content, code ${result?.code ?? 'n/a'})` };
+        const header = `# ${result?.data?.title || url}\n(url: ${url})\n\n`;
+        return { ok: true, output: truncateToolOutput(header + text.slice(0, MAX_TOOL_OUTPUT - header.length)) };
+      }
+      default:
+        return { ok: false, output: `Unknown tool: ${name}` };
+    }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return { ok: false, output: `Tool error: ${msg.slice(0, 500)}` };
+  }
+}
+
+// ---------------- run state & agent loop ----------------
+
+export interface RunState {
+  text: string;
+  toolCalls: ToolCallInfo[];
+  usage: { promptTokens?: number; completionTokens?: number };
+  title?: string;
+}
+
+export interface RunAgentOptions {
+  settings: ModelSettings;
+  history: StoredMessage[];
+  userText: string;
+  fileIds: string[];
+  emit: (event: ChatStreamEvent) => void;
+  signal: AbortSignal;
+  state: RunState;
+}
+
+export function mapHistoryToAgentMessages(history: StoredMessage[]): AgentMessage[] {
+  const msgs: AgentMessage[] = [];
+  for (const m of history) {
+    if (m.role === 'user') {
+      const atts = m.attachments ?? [];
+      const note = atts.length
+        ? `\n${atts
+            .map((a) => `[user attached ${a.kind}: "${a.name}" (file_id=${a.fileId}${a.kind === 'zip' ? `, ${a.entries?.length ?? 0} entries` : ''})]`)
+            .join('\n')}`
+        : '';
+      msgs.push({ role: 'user', text: m.content + note });
+    } else if (m.role === 'assistant') {
+      if (m.content) msgs.push({ role: 'assistant', text: m.content });
+    }
+  }
+  return msgs;
+}
+
+export async function runAgent(opts: RunAgentOptions): Promise<void> {
+  const { settings, emit, signal, state } = opts;
+
+  const ctx = await buildUserContextAsync(opts.userText, opts.fileIds);
+  const system = buildSystemPrompt();
+
+  const messages: AgentMessage[] = [...mapHistoryToAgentMessages(opts.history), { role: 'user', text: ctx.text, images: ctx.images }];
+
+  for (let turn = 0; turn < MAX_TURNS; turn++) {
+    if (signal.aborted) return;
+
+    let turnResult;
+    try {
+      turnResult = await providerChat(settings, system, messages, TOOLS, {
+        onDelta: (t) => {
+          state.text += t;
+          emit({ type: 'delta', text: t });
+        },
+        signal,
+      });
+    } catch (e) {
+      if (e instanceof ProviderError) throw e;
+      if (signal.aborted) return;
+      throw new ProviderError(e instanceof Error ? e.message : 'Provider request failed');
+    }
+
+    if (turnResult.usage) {
+      state.usage.promptTokens = turnResult.usage.promptTokens ?? state.usage.promptTokens;
+      state.usage.completionTokens = turnResult.usage.completionTokens ?? state.usage.completionTokens;
+    }
+
+    const cleanCalls = turnResult.toolCalls.filter((tc) => TOOL_NAMES.has(tc.name));
+    if (!cleanCalls.length) {
+      // final answer
+      if (!state.text && turnResult.text) {
+        state.text = turnResult.text;
+        emit({ type: 'delta', text: turnResult.text });
+      }
+      return;
+    }
+
+    // assistant message with tool calls
+    messages.push({
+      role: 'assistant',
+      text: turnResult.text,
+      toolCalls: cleanCalls.map((tc) => ({ id: tc.id, name: tc.name, args: tc.args })),
+    });
+
+    for (const tc of cleanCalls) {
+      if (signal.aborted) return;
+      emit({ type: 'tool_start', id: tc.id, name: tc.name, args: tc.args });
+
+      const { ok, output } = await executeTool(tc.name, tc.args);
+      state.toolCalls.push({ id: tc.id, name: tc.name, args: tc.args, result: output, ok });
+      emit({ type: 'tool_end', id: tc.id, ok, output });
+
+      messages.push({ role: 'tool', toolCallId: tc.id, toolName: tc.name, text: output });
+    }
+  }
+
+  // Max turns reached — nudge for a final answer without tools
+  messages.push({
+    role: 'user',
+    text: 'You have reached the tool-use limit for this message. Summarize your findings and answer now without calling any more tools.',
+  });
+  const final = await providerChat(settings, system, messages, [], { onDelta: (t) => { state.text += t; emit({ type: 'delta', text: t }); }, signal });
+  if (!state.text && final.text) {
+    state.text = final.text;
+    emit({ type: 'delta', text: final.text });
+  }
+}
+
+export { WORKSPACE_ROOT };

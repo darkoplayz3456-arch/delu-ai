@@ -1,0 +1,771 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Archive,
+  ArrowLeft,
+  ChevronRight,
+  FileText,
+  FolderOpen,
+  Loader2,
+  Play,
+  RefreshCw,
+  Terminal,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import type { AttachmentRef, SandboxLanguage, ZipEntryInfo } from "@/lib/types";
+import {
+  consoleEntryFromSandbox,
+  useUiStore,
+  type ConsoleEntry,
+} from "@/lib/store";
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// ---------------------------------------------------------------------------
+// Files tab
+// ---------------------------------------------------------------------------
+
+interface ZipNode {
+  name: string;
+  path: string;
+  size: number;
+  isText: boolean;
+  isFolder: boolean;
+  children: ZipNode[];
+}
+
+function buildZipTree(entries: ZipEntryInfo[]): ZipNode[] {
+  const root: ZipNode = {
+    name: "",
+    path: "",
+    size: 0,
+    isText: false,
+    isFolder: true,
+    children: [],
+  };
+  for (const e of entries) {
+    const parts = e.path.split("/").filter(Boolean);
+    let cur = root;
+    for (let i = 0; i < parts.length; i++) {
+      const isLast = i === parts.length - 1;
+      const name = parts[i];
+      let child = cur.children.find((c) => c.name === name);
+      if (!child) {
+        child = {
+          name,
+          path: isLast ? e.path : `${parts.slice(0, i + 1).join("/")}/`,
+          size: isLast ? e.size : 0,
+          isText: isLast ? e.isText : false,
+          isFolder: !isLast,
+          children: [],
+        };
+        cur.children.push(child);
+      }
+      cur = child;
+    }
+  }
+  const sortRec = (n: ZipNode) => {
+    n.children.sort(
+      (a, b) =>
+        Number(b.isFolder) - Number(a.isFolder) || a.name.localeCompare(b.name),
+    );
+    n.children.forEach(sortRec);
+  };
+  sortRec(root);
+  return root.children;
+}
+
+function ZipNodeRow({
+  node,
+  depth,
+  fileId,
+  onOpenEntry,
+  loadingPath,
+}: {
+  node: ZipNode;
+  depth: number;
+  fileId: string;
+  onOpenEntry: (path: string) => void;
+  loadingPath: string | null;
+}) {
+  const [open, setOpen] = useState(depth === 0);
+
+  if (node.isFolder) {
+    return (
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <CollapsibleTrigger
+          className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent"
+          style={{ paddingLeft: `${depth * 14 + 8}px` }}
+          aria-expanded={open}
+        >
+          <ChevronRight
+            className={cn(
+              "size-3.5 shrink-0 text-muted-foreground transition-transform",
+              open && "rotate-90",
+            )}
+            aria-hidden
+          />
+          <FolderOpen className="size-3.5 shrink-0 text-primary/80" aria-hidden />
+          <span className="truncate">{node.name}</span>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          {node.children.map((child) => (
+            <ZipNodeRow
+              key={child.path}
+              node={child}
+              depth={depth + 1}
+              fileId={fileId}
+              onOpenEntry={onOpenEntry}
+              loadingPath={loadingPath}
+            />
+          ))}
+        </CollapsibleContent>
+      </Collapsible>
+    );
+  }
+
+  const loading = loadingPath === node.path;
+  return (
+    <button
+      type="button"
+      disabled={!node.isText || loading}
+      onClick={() => onOpenEntry(node.path)}
+      className={cn(
+        "flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors",
+        node.isText
+          ? "hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          : "cursor-default text-muted-foreground",
+      )}
+      style={{ paddingLeft: `${depth * 14 + 22}px` }}
+      aria-label={node.isText ? `Preview ${node.name}` : `${node.name} (no preview)`}
+    >
+      {loading ? (
+        <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" aria-hidden />
+      ) : (
+        <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      )}
+      <span className="min-w-0 flex-1 truncate">{node.name}</span>
+      <span className="shrink-0 text-[11px] text-muted-foreground">
+        {formatBytes(node.size)}
+      </span>
+    </button>
+  );
+}
+
+type PreviewState =
+  | { type: "none" }
+  | { type: "image"; attachment: AttachmentRef }
+  | { type: "text"; title: string; content: string; truncated: boolean };
+
+function ZipArchiveCard({
+  attachment,
+  loadingEntry,
+  onOpenEntry,
+}: {
+  attachment: AttachmentRef;
+  loadingEntry: string | null;
+  onOpenEntry: (path: string) => void;
+}) {
+  const tree = useMemo(() => buildZipTree(attachment.entries ?? []), [attachment]);
+  return (
+    <div className="rounded-lg border">
+      <div className="flex items-center gap-2 border-b bg-muted/50 px-3 py-2">
+        <Archive className="size-4 shrink-0 text-primary" aria-hidden />
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">
+          {attachment.name}
+        </span>
+        <Badge variant="secondary" className="text-[11px]">
+          {attachment.entries?.length ?? 0} entries
+        </Badge>
+      </div>
+      <div className="py-1">
+        {tree.map((node) => (
+          <ZipNodeRow
+            key={node.path}
+            node={node}
+            depth={0}
+            fileId={attachment.fileId}
+            onOpenEntry={onOpenEntry}
+            loadingPath={loadingEntry}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
+  const [preview, setPreview] = useState<PreviewState>({ type: "none" });
+  const [loadingEntry, setLoadingEntry] = useState<string | null>(null);
+
+  const openEntry = useCallback(async (fileId: string, entry: string, name: string) => {
+    setLoadingEntry(entry);
+    try {
+      const res = await fetch(
+        `/api/files/${fileId}/raw?entry=${encodeURIComponent(entry)}`,
+      );
+      if (!res.ok) throw new Error(`Could not read ${name}`);
+      const text = await res.text();
+      setPreview({ type: "text", title: name, content: text, truncated: false });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Preview failed");
+    } finally {
+      setLoadingEntry(null);
+    }
+  }, []);
+
+  const openStoredFile = useCallback(async (att: AttachmentRef) => {
+    setLoadingEntry(att.name);
+    try {
+      const res = await fetch(`/api/files/${att.fileId}/raw`);
+      if (!res.ok) throw new Error(`Could not read ${att.name}`);
+      const text = await res.text();
+      setPreview({
+        type: "text",
+        title: att.name,
+        content: text,
+        truncated: text.length > 200_000,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Preview failed");
+    } finally {
+      setLoadingEntry(null);
+    }
+  }, []);
+
+  if (preview.type === "image") {
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex items-center gap-2 border-b px-3 py-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            onClick={() => setPreview({ type: "none" })}
+            aria-label="Back to files"
+          >
+            <ArrowLeft className="size-4" aria-hidden />
+          </Button>
+          <p className="min-w-0 truncate text-sm font-medium">
+            {preview.attachment.name}
+          </p>
+        </div>
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="p-3">
+            <img
+              src={`/api/files/${preview.attachment.fileId}/raw`}
+              alt={preview.attachment.name}
+              className="max-h-[70dvh] w-full rounded-lg object-contain"
+            />
+          </div>
+        </ScrollArea>
+      </div>
+    );
+  }
+
+  if (preview.type === "text") {
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex items-center gap-2 border-b px-3 py-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            onClick={() => setPreview({ type: "none" })}
+            aria-label="Back to files"
+          >
+            <ArrowLeft className="size-4" aria-hidden />
+          </Button>
+          <p className="min-w-0 truncate font-mono text-sm">{preview.title}</p>
+        </div>
+        <pre className="min-h-0 flex-1 overflow-auto p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
+          {preview.content || "(empty file)"}
+        </pre>
+      </div>
+    );
+  }
+
+  if (!attachments.length) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
+        <Archive className="size-8 text-muted-foreground" aria-hidden />
+        <p className="text-sm font-medium">No files yet</p>
+        <p className="max-w-56 text-xs text-muted-foreground">
+          Attach files with the paperclip icon — images, ZIP archives and text
+          files appear here.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <ScrollArea className="h-full">
+      <div className="space-y-4 p-3">
+        {attachments.map((att) => {
+          if (att.kind === "image") {
+            return (
+              <button
+                key={att.fileId}
+                type="button"
+                onClick={() => setPreview({ type: "image", attachment: att })}
+                className="group block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label={`Preview image ${att.name}`}
+              >
+                <div className="overflow-hidden rounded-lg border">
+                  <img
+                    src={`/api/files/${att.fileId}/raw`}
+                    alt={att.name}
+                    className="max-h-48 w-full bg-muted object-contain transition-transform group-hover:scale-[1.02]"
+                  />
+                </div>
+                <p className="mt-1 truncate text-xs text-muted-foreground">{att.name}</p>
+              </button>
+            );
+          }
+
+          if (att.kind === "zip") {
+            return (
+              <ZipArchiveCard
+                key={att.fileId}
+                attachment={att}
+                loadingEntry={loadingEntry}
+                onOpenEntry={(path) => void openEntry(att.fileId, path, path)}
+              />
+            );
+          }
+
+          return (
+            <button
+              key={att.fileId}
+              type="button"
+              onClick={() => att.kind === "text" && void openStoredFile(att)}
+              disabled={att.kind !== "text"}
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-lg border p-3 text-left transition-colors",
+                att.kind === "text"
+                  ? "hover:border-primary/40 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  : "cursor-default",
+              )}
+              aria-label={att.kind === "text" ? `Preview ${att.name}` : att.name}
+            >
+              {loadingEntry === att.name ? (
+                <Loader2 className="size-4 shrink-0 animate-spin text-primary" aria-hidden />
+              ) : (
+                <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              )}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{att.name}</span>
+                <span className="block text-[11px] text-muted-foreground">
+                  {att.kind === "text"
+                    ? `${formatBytes(att.size)} — click to preview`
+                    : `${formatBytes(att.size)}`}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </ScrollArea>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Console tab
+// ---------------------------------------------------------------------------
+
+function ConsoleEntryView({ entry }: { entry: ConsoleEntry }) {
+  return (
+    <div className="rounded-lg border bg-card">
+      <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+        <Badge
+          variant="outline"
+          className="bg-primary/10 font-mono text-[11px] uppercase text-primary"
+        >
+          {entry.language}
+        </Badge>
+        <Badge
+          variant="outline"
+          className={cn(
+            "text-[11px]",
+            entry.ok
+              ? "border-emerald-600/40 text-emerald-700 dark:text-emerald-400"
+              : "border-destructive/40 text-destructive",
+          )}
+        >
+          {entry.ok ? "ok" : "failed"}
+        </Badge>
+        <span className="text-xs text-muted-foreground">
+          {(entry.durationMs / 1000).toFixed(2)}s
+        </span>
+        <span className="ml-auto truncate text-[11px] text-muted-foreground">
+          {entry.source === "manual" ? "manual run" : entry.label}
+        </span>
+      </div>
+      <div className="space-y-2 p-3">
+        {entry.timedOut && (
+          <p className="text-xs font-medium text-destructive">
+            Execution timed out
+          </p>
+        )}
+        <pre className="max-h-56 overflow-auto rounded-md bg-muted p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
+          {entry.stdout || "(no stdout)"}
+        </pre>
+        {(entry.stderr || entry.error) && (
+          <pre className="max-h-56 overflow-auto rounded-md border border-destructive/30 bg-destructive/10 p-2 font-mono text-xs leading-relaxed text-destructive whitespace-pre-wrap break-words">
+            {entry.error ? `${entry.error}\n` : ""}
+            {entry.stderr}
+          </pre>
+        )}
+        {entry.truncated && (
+          <p className="text-[11px] text-muted-foreground">Output was truncated.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ConsoleTab() {
+  const entries = useUiStore((s) => s.consoleEntries);
+  const pushEntry = useUiStore((s) => s.pushConsoleEntry);
+  const clearConsole = useUiStore((s) => s.clearConsole);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [language, setLanguage] = useState<SandboxLanguage>("javascript");
+  const [running, setRunning] = useState(false);
+
+  const run = async () => {
+    if (!code.trim() || running) return;
+    setRunning(true);
+    try {
+      const res = await fetch("/api/sandbox/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ language, code }),
+      });
+      if (!res.ok) {
+        toast.error(`Sandbox error (HTTP ${res.status})`);
+        return;
+      }
+      const result = (await res.json()) as import("@/lib/types").SandboxResult;
+      pushEntry(consoleEntryFromSandbox(result, language, "Manual run", "manual"));
+      if (!result.ok) toast.error("Execution failed — see output below");
+    } catch {
+      toast.error("Could not reach the sandbox");
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2 border-b px-3 py-2">
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 gap-1.5"
+          onClick={() => setEditorOpen((v) => !v)}
+        >
+          <Terminal className="size-3.5" aria-hidden />
+          {editorOpen ? "Hide editor" : "Run code"}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-8"
+          onClick={clearConsole}
+          disabled={!entries.length}
+          aria-label="Clear console"
+        >
+          Clear
+        </Button>
+        <span className="ml-auto text-[11px] text-muted-foreground">
+          {entries.length} run{entries.length === 1 ? "" : "s"}
+        </span>
+      </div>
+
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="space-y-3 p-3">
+          {editorOpen && (
+            <div className="space-y-2 rounded-lg border bg-card p-3">
+              <Textarea
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder={`Enter ${language} code…`}
+                className="min-h-32 resize-y font-mono text-xs"
+                aria-label="Code editor"
+              />
+              <div className="flex items-center gap-2">
+                <Select value={language} onValueChange={(v) => setLanguage(v as SandboxLanguage)}>
+                  <SelectTrigger className="h-8 w-36" aria-label="Language">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="javascript">JavaScript</SelectItem>
+                    <SelectItem value="python">Python</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Button size="sm" className="h-8 gap-1.5" onClick={run} disabled={running || !code.trim()}>
+                  {running ? (
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                  ) : (
+                    <Play className="size-3.5" aria-hidden />
+                  )}
+                  Run
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {!entries.length && !editorOpen && (
+            <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
+              <Terminal className="size-8 text-muted-foreground" aria-hidden />
+              <p className="text-sm font-medium">No executions yet</p>
+              <p className="max-w-56 text-xs text-muted-foreground">
+                Sandbox runs from the agent and code blocks appear here. Use
+                &ldquo;Run code&rdquo; to try your own snippet.
+              </p>
+            </div>
+          )}
+
+          {entries.map((entry) => (
+            <ConsoleEntryView key={entry.id} entry={entry} />
+          ))}
+        </div>
+      </ScrollArea>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Workspace tab
+// ---------------------------------------------------------------------------
+
+interface WorkspaceFile {
+  path: string;
+  size: number;
+}
+
+function WorkspaceTab() {
+  const workspaceVersion = useUiStore((s) => s.workspaceVersion);
+  const [files, setFiles] = useState<WorkspaceFile[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [selected, setSelected] = useState<WorkspaceFile | null>(null);
+  const [content, setContent] = useState<string | null>(null);
+  const [truncated, setTruncated] = useState(false);
+  const [loadingFile, setLoadingFile] = useState(false);
+
+  const loadFiles = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/sandbox/files");
+      if (!res.ok) throw new Error("Could not list workspace files");
+      const data = (await res.json()) as { files: WorkspaceFile[] };
+      setFiles(data.files);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Workspace error");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadFiles();
+  }, [loadFiles, workspaceVersion]);
+
+  const openFile = useCallback(async (file: WorkspaceFile) => {
+    setSelected(file);
+    setLoadingFile(true);
+    try {
+      const res = await fetch("/api/sandbox/files", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: file.path }),
+      });
+      const data = (await res.json()) as {
+        ok: boolean;
+        text?: string;
+        truncated?: boolean;
+        error?: string;
+      };
+      if (!data.ok) {
+        throw new Error(data.error ?? "Could not read file");
+      }
+      setContent(data.text ?? "");
+      setTruncated(!!data.truncated);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Read failed");
+      setSelected(null);
+      setContent(null);
+    } finally {
+      setLoadingFile(false);
+    }
+  }, []);
+
+  if (selected) {
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex items-center gap-2 border-b px-3 py-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            onClick={() => {
+              setSelected(null);
+              setContent(null);
+            }}
+            aria-label="Back to workspace files"
+          >
+            <ArrowLeft className="size-4" aria-hidden />
+          </Button>
+          <p className="min-w-0 truncate font-mono text-sm">{selected.path}</p>
+          <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+            {formatBytes(selected.size)}
+          </span>
+        </div>
+        {loadingFile ? (
+          <div className="flex flex-1 items-center justify-center">
+            <Loader2 className="size-5 animate-spin text-primary" aria-hidden />
+          </div>
+        ) : (
+          <pre className="min-h-0 flex-1 overflow-auto p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
+            {content || "(empty file)"}
+          </pre>
+        )}
+        {truncated && (
+          <p className="border-t px-3 py-1.5 text-[11px] text-muted-foreground">
+            Content was truncated by the server.
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2 border-b px-3 py-2">
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-8 gap-1.5"
+          onClick={() => void loadFiles()}
+          disabled={loading}
+          aria-label="Refresh workspace files"
+        >
+          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} aria-hidden />
+          Refresh
+        </Button>
+        <span className="ml-auto text-[11px] text-muted-foreground">
+          {files ? `${files.length} file${files.length === 1 ? "" : "s"}` : ""}
+        </span>
+      </div>
+
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="p-3">
+          {loading && !files ? (
+            <div className="flex justify-center py-8">
+              <Loader2 className="size-5 animate-spin text-primary" aria-hidden />
+            </div>
+          ) : files && files.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
+              <FolderOpen className="size-8 text-muted-foreground" aria-hidden />
+              <p className="text-sm font-medium">Workspace is empty</p>
+              <p className="max-w-60 text-xs text-muted-foreground">
+                Files created by the agent&rsquo;s code live in a persistent
+                sandbox workspace. They survive across runs — ask the agent to
+                write a file and it will show up here.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-1">
+              {files?.map((f) => (
+                <button
+                  key={f.path}
+                  type="button"
+                  onClick={() => void openFile(f)}
+                  className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label={`Open ${f.path}`}
+                >
+                  <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs">{f.path}</span>
+                  <span className="shrink-0 text-[11px] text-muted-foreground">
+                    {formatBytes(f.size)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </ScrollArea>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Panel shell
+// ---------------------------------------------------------------------------
+
+export function ArtifactPanel({ attachments }: { attachments: AttachmentRef[] }) {
+  const activeTab = useUiStore((s) => s.activeArtifactTab);
+  const setTab = useUiStore((s) => s.setArtifactTab);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-card">
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => setTab(v as "files" | "console" | "workspace")}
+        className="flex h-full min-h-0 flex-col gap-0"
+      >
+        <div className="border-b px-3 pt-2.5">
+          <TabsList className="w-full">
+            <TabsTrigger value="files" className="flex-1 gap-1.5">
+              <Archive className="size-3.5" aria-hidden />
+              Files
+            </TabsTrigger>
+            <TabsTrigger value="console" className="flex-1 gap-1.5">
+              <Terminal className="size-3.5" aria-hidden />
+              Console
+            </TabsTrigger>
+            <TabsTrigger value="workspace" className="flex-1 gap-1.5">
+              <FolderOpen className="size-3.5" aria-hidden />
+              Workspace
+            </TabsTrigger>
+          </TabsList>
+        </div>
+        <TabsContent value="files" className="min-h-0 flex-1 mt-0">
+          <FilesTab attachments={attachments} />
+        </TabsContent>
+        <TabsContent value="console" className="min-h-0 flex-1 mt-0">
+          <ConsoleTab />
+        </TabsContent>
+        <TabsContent value="workspace" className="min-h-0 flex-1 mt-0">
+          <WorkspaceTab />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+export default ArtifactPanel;

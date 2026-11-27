@@ -1,0 +1,251 @@
+"use client";
+
+import { create } from "zustand";
+import { createJSONStorage, persist } from "zustand/middleware";
+import type { ModelSettings, SandboxResult } from "@/lib/types";
+
+// ---------------------------------------------------------------------------
+// Persisted settings store
+// ---------------------------------------------------------------------------
+
+interface SettingsStore {
+  settings: ModelSettings;
+  setSettings: (patch: Partial<ModelSettings>) => void;
+}
+
+export const DEFAULT_SETTINGS: ModelSettings = {
+  provider: "zai",
+  apiKey: "",
+  baseUrl: "",
+  model: "",
+};
+
+export const useSettingsStore = create<SettingsStore>()(
+  persist(
+    (set) => ({
+      settings: DEFAULT_SETTINGS,
+      setSettings: (patch) =>
+        set((state) => ({ settings: { ...state.settings, ...patch } })),
+    }),
+    {
+      name: "agent-studio-settings",
+      storage: createJSONStorage(() => localStorage),
+    },
+  ),
+);
+
+// ---------------------------------------------------------------------------
+// Ephemeral UI store (not persisted)
+// ---------------------------------------------------------------------------
+
+export type ArtifactTab = "files" | "console" | "workspace";
+
+export type ConsoleLanguage = "javascript" | "python" | "npm" | "pip";
+
+export interface ConsoleEntry {
+  id: string;
+  language: ConsoleLanguage;
+  label: string;
+  ok: boolean;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+  timedOut?: boolean;
+  truncated?: boolean;
+  error?: string;
+  source: "tool" | "manual";
+  createdAt: string;
+}
+
+export function consoleEntryFromSandbox(
+  result: SandboxResult,
+  language: ConsoleLanguage,
+  label: string,
+  source: "tool" | "manual",
+): ConsoleEntry {
+  return {
+    id:
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `entry-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    language,
+    label,
+    ok: result.ok,
+    stdout: result.stdout,
+    stderr: result.stderr,
+    durationMs: result.durationMs,
+    timedOut: result.timedOut,
+    truncated: result.truncated,
+    error: result.error,
+    source,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Parses the textual tool output produced by `formatSandboxForTool` on the
+ * server (status / duration / --- stdout --- / --- stderr --- sections) back
+ * into a structured console entry. Falls back to raw text in stderr when the
+ * shape does not match.
+ */
+export function consoleEntryFromToolOutput(
+  toolName: "run_javascript" | "run_python" | "install_packages",
+  output: string,
+  ok: boolean,
+): ConsoleEntry {
+  const now = new Date().toISOString();
+  const id =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `entry-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+  if (toolName === "install_packages") {
+    const firstLineEnd = output.indexOf("\n");
+    const head = firstLineEnd === -1 ? output : output.slice(0, firstLineEnd);
+    const body = firstLineEnd === -1 ? "" : output.slice(firstLineEnd + 1);
+    const eco = /pip install/.test(head) ? "pip" : "npm";
+    const pkgsMatch = head.match(/install of ([^—]+) —/);
+    const pkgs = pkgsMatch ? pkgsMatch[1].trim() : "packages";
+    const durationMatch = head.match(/\(([\d.]+)s\)/);
+    return {
+      id,
+      language: eco,
+      label: `Install ${pkgs}`,
+      ok,
+      stdout: body,
+      stderr: ok ? "" : head,
+      durationMs: durationMatch ? Math.round(parseFloat(durationMatch[1]) * 1000) : 0,
+      source: "tool",
+      createdAt: now,
+    };
+  }
+
+  const language: ConsoleLanguage = toolName === "run_python" ? "python" : "javascript";
+  const statusMatch = output.match(/status:\s*(success|failed)(?:\s*\(([^)]*)\))?/);
+  const durationMatch = output.match(/duration:\s*([\d.]+)s/);
+  let stdout = "";
+  let stderr = "";
+  const stdoutIdx = output.indexOf("--- stdout ---");
+  const stderrIdx = output.indexOf("--- stderr ---");
+  if (stdoutIdx !== -1) {
+    const stdoutStart = stdoutIdx + "--- stdout ---".length;
+    stdout = output.slice(stdoutStart, stderrIdx === -1 ? undefined : stderrIdx).trim();
+  } else {
+    stdout = output;
+  }
+  if (stderrIdx !== -1) {
+    stderr = output.slice(stderrIdx + "--- stderr ---".length).trim();
+  }
+  const snippet = output.split("\n").find((l) => l.trim().length > 0) ?? "";
+  return {
+    id,
+    language,
+    label: snippet.replace(/^(status:.*)$/, "Execution").slice(0, 60) || "Execution",
+    ok,
+    stdout,
+    stderr,
+    durationMs: durationMatch ? Math.round(parseFloat(durationMatch[1]) * 1000) : 0,
+    error: statusMatch?.[2],
+    source: "tool",
+    createdAt: now,
+  };
+}
+
+interface UiStore {
+  settingsOpen: boolean;
+  setSettingsOpen: (open: boolean) => void;
+  /** desktop sidebar visibility (lg+) */
+  sidebarCollapsed: boolean;
+  toggleSidebar: () => void;
+  /** mobile sidebar sheet */
+  mobileSidebarOpen: boolean;
+  setMobileSidebarOpen: (open: boolean) => void;
+  /** desktop artifact panel visibility */
+  artifactPanelOpen: boolean;
+  setArtifactPanelOpen: (open: boolean) => void;
+  activeArtifactTab: ArtifactTab;
+  setArtifactTab: (tab: ArtifactTab) => void;
+  consoleEntries: ConsoleEntry[];
+  pushConsoleEntry: (entry: ConsoleEntry) => void;
+  clearConsole: () => void;
+  /** bumped whenever sandbox code ran so the Workspace tab refetches */
+  workspaceVersion: number;
+  bumpWorkspace: () => void;
+}
+
+export const useUiStore = create<UiStore>()((set) => ({
+  settingsOpen: false,
+  setSettingsOpen: (open) => set({ settingsOpen: open }),
+  sidebarCollapsed: false,
+  toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+  mobileSidebarOpen: false,
+  setMobileSidebarOpen: (open) => set({ mobileSidebarOpen: open }),
+  artifactPanelOpen: true,
+  setArtifactPanelOpen: (open) => set({ artifactPanelOpen: open }),
+  activeArtifactTab: "files",
+  setArtifactTab: (tab) => set({ activeArtifactTab: tab }),
+  consoleEntries: [],
+  pushConsoleEntry: (entry) =>
+    set((s) => ({ consoleEntries: [entry, ...s.consoleEntries].slice(0, 60) })),
+  clearConsole: () => set({ consoleEntries: [] }),
+  workspaceVersion: 0,
+  bumpWorkspace: () => set((s) => ({ workspaceVersion: s.workspaceVersion + 1 })),
+}));
+
+/**
+ * Convenience used by the runtime + markdown/panel run buttons: runs code in
+ * the sandbox API and pushes a console entry, switching the artifact panel to
+ * the Console tab (and opening the panel on desktop).
+ */
+export async function runCodeAndLog(
+  language: "javascript" | "python",
+  code: string,
+  source: "tool" | "manual" = "manual",
+): Promise<SandboxResult | null> {
+  const ui = useUiStore.getState();
+  try {
+    const res = await fetch("/api/sandbox/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ language, code }),
+    });
+    if (!res.ok) {
+      const msg = await res.text().catch(() => `HTTP ${res.status}`);
+      ui.pushConsoleEntry({
+        id: `entry-${Date.now()}`,
+        language,
+        label: "Execution",
+        ok: false,
+        stdout: "",
+        stderr: msg,
+        durationMs: 0,
+        source,
+        createdAt: new Date().toISOString(),
+      });
+      return null;
+    }
+    const result = (await res.json()) as SandboxResult;
+    ui.pushConsoleEntry(
+      consoleEntryFromSandbox(result, language, "Execution", source),
+    );
+    ui.setArtifactTab("console");
+    ui.setArtifactPanelOpen(true);
+    ui.bumpWorkspace();
+    return result;
+  } catch (err) {
+    ui.pushConsoleEntry({
+      id: `entry-${Date.now()}`,
+      language,
+      label: "Execution",
+      ok: false,
+      stdout: "",
+      stderr: err instanceof Error ? err.message : "Network error",
+      durationMs: 0,
+      source,
+      createdAt: new Date().toISOString(),
+    });
+    ui.setArtifactTab("console");
+    ui.setArtifactPanelOpen(true);
+    return null;
+  }
+}
