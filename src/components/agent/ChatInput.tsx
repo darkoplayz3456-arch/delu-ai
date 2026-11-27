@@ -257,8 +257,8 @@ export function ChatInput({
               onKeyDown={onKeyDown}
               onPaste={onPaste}
               rows={1}
-              placeholder="Message the agent…"
-              aria-label="Message the agent"
+              placeholder="Message Frek Ai…"
+              aria-label="Message Frek Ai"
               className="max-h-48 min-h-11 flex-1 resize-none bg-transparent px-1.5 py-2.5 text-[15px] leading-relaxed placeholder:text-muted-foreground focus-visible:outline-none"
             />
 
@@ -292,8 +292,8 @@ export function ChatInput({
         </div>
 
         <p className="mt-2 text-center text-[11px] text-muted-foreground">
-          The agent can browse the web, run code and install packages in its
-          sandbox.
+          Frek Ai can browse the web, run code and install packages in its
+          sandbox. Made by Chauhan Muzammil.
         </p>
       </div>
     </div>

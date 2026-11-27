@@ -4,10 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Check,
+  ChevronsUpDown,
   Loader2,
   LogOut,
   PanelLeft,
   PanelRight,
+  Settings2,
   Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -32,6 +35,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { PROVIDER_LABELS, PROVIDER_MODELS } from "@/lib/models";
 import type { AttachmentRef } from "@/lib/types";
 import { useAuthStore, useSettingsStore, useUiStore } from "@/lib/store";
 import Sidebar, { ThemeToggle } from "@/components/agent/Sidebar";
@@ -45,7 +49,60 @@ import { useAgentRuntime, useIsDesktop } from "@/components/agent/use-agent-runt
 function modelBadgeLabel(provider: string, model: string): string {
   if (provider === "zai") return "Frek Ai engine";
   if (model) return model;
-  return provider.charAt(0).toUpperCase() + provider.slice(1);
+  return PROVIDER_LABELS[provider as keyof typeof PROVIDER_LABELS] ?? provider;
+}
+
+/** Quick model switcher — no need to open the full settings dialog. */
+function ModelPicker() {
+  const settings = useSettingsStore((s) => s.settings);
+  const setSettings = useSettingsStore((s) => s.setSettings);
+  const setSettingsOpen = useUiStore((s) => s.setSettingsOpen);
+
+  const models = PROVIDER_MODELS[settings.provider] ?? [];
+  const current = settings.provider === "zai" ? "" : settings.model || models[0] || "";
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 max-w-44 gap-1.5 px-2.5 sm:max-w-56"
+          aria-label="Switch model"
+        >
+          <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden />
+          <span className="truncate text-xs">
+            {modelBadgeLabel(settings.provider, settings.model)}
+          </span>
+          <ChevronsUpDown className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        {models.length > 0 ? (
+          models.map((m) => (
+            <DropdownMenuItem
+              key={m}
+              onClick={() => setSettings({ model: m })}
+              className="justify-between"
+            >
+              <span className="min-w-0 truncate">{m}</span>
+              {current === m && <Check className="size-3.5 shrink-0 text-primary" aria-hidden />}
+            </DropdownMenuItem>
+          ))
+        ) : (
+          <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+            Auto (GLM) — the built-in engine picks the right model for you.
+            Add a provider key for explicit model selection.
+          </DropdownMenuLabel>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => setSettingsOpen(true)}>
+          <Settings2 className="size-4" aria-hidden />
+          Model settings…
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 function UserMenu() {
@@ -157,16 +214,7 @@ function ChatAppInner() {
           {runtime.title ?? "Frek Ai"}
         </h1>
 
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8 max-w-44 gap-1.5 px-2.5 sm:max-w-56"
-          onClick={() => setSettingsOpen(true)}
-          aria-label="Open model settings"
-        >
-          <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden />
-          <span className="truncate text-xs">{modelBadgeLabel(settings.provider, settings.model)}</span>
-        </Button>
+        <ModelPicker />
 
         <ThemeToggle />
         <UserMenu />

@@ -16,8 +16,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Agent Studio — AI Agent",
-  description: "A Claude-style AI agent with sandbox, research and files",
+  title: "Frek Ai — by Chauhan Muzammil",
+  description:
+    "Frek Ai is an autonomous AI agent by Chauhan Muzammil: it plans, researches the live web, writes and runs code in a sandbox, installs packages and analyzes your files — no API key required.",
 };
 
 export default function RootLayout({

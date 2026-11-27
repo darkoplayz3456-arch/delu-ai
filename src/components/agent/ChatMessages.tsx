@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Archive,
@@ -18,9 +18,11 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { derivePlanFromMessages } from "@/lib/types";
 import type { AttachmentRef, StoredMessage } from "@/lib/types";
 import Markdown from "@/components/agent/Markdown";
 import ToolCallCard from "@/components/agent/ToolCallCard";
+import PlanPanel from "@/components/agent/PlanPanel";
 
 const SUGGESTIONS: { icon: typeof Newspaper; title: string; prompt: string }[] = [
   {
@@ -211,11 +213,11 @@ function EmptyState({ onSuggestion }: { onSuggestion: (prompt: string) => void }
           <Sparkles className="size-6" />
         </span>
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          What can I help you build today?
+          Hi, I&apos;m Frek Ai. What should we build?
         </h1>
         <p className="max-w-md text-sm text-muted-foreground">
-          Your agent can browse the web, run JavaScript and Python, install
-          packages, and work with your files.
+          I plan, research the live web, run JavaScript and Python, install
+          packages and work with your files — then deliver real results.
         </p>
       </div>
 
@@ -279,6 +281,8 @@ export function ChatMessages({
   const [stickToBottom, setStickToBottom] = useState(true);
   const [showJump, setShowJump] = useState(false);
 
+  const plan = useMemo(() => derivePlanFromMessages(messages), [messages]);
+
   const scrollToBottom = useCallback((smooth = false) => {
     const el = containerRef.current;
     if (!el) return;
@@ -318,8 +322,12 @@ export function ChatMessages({
         {messages.length === 0 ? (
           <EmptyState onSuggestion={onSuggestion} />
         ) : (
-          <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 sm:px-6">
-            {messages.map((m) =>
+          <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6">
+            {plan && (
+              <PlanPanel tasks={plan.tasks} running={plan.running} />
+            )}
+            <div className="space-y-6">
+              {messages.map((m) =>
               m.role === "user" ? (
                 <UserMessage key={m.id} message={m} />
               ) : m.role === "assistant" ? (
@@ -331,6 +339,7 @@ export function ChatMessages({
               ) : null,
             )}
             <div className="h-2" />
+            </div>
           </div>
         )}
       </div>

@@ -198,6 +198,58 @@
   }
 }
 
+/* ---- Auth background orbs ---- */
+
+.orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+  opacity: 0.5;
+  background: var(--primary);
+  will-change: transform;
+}
+.orb-a {
+  width: 420px;
+  height: 420px;
+  top: -140px;
+  left: -120px;
+  opacity: 0.22;
+  animation: orb-float-a 16s ease-in-out infinite;
+}
+.orb-b {
+  width: 360px;
+  height: 360px;
+  bottom: -120px;
+  right: -100px;
+  opacity: 0.18;
+  animation: orb-float-b 20s ease-in-out infinite;
+}
+@keyframes orb-float-a {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(60px, 40px) scale(1.08);
+  }
+}
+@keyframes orb-float-b {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(-50px, -40px) scale(1.1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb-a,
+  .orb-b {
+    animation: none;
+  }
+}
+
 /* ---- Markdown (.md-body) ---- */
 
 .md-body {

@@ -2,6 +2,7 @@
 
 export type ProviderId =
   | 'zai'
+  | 'zai_api'
   | 'openai'
   | 'anthropic'
   | 'openrouter'
@@ -41,6 +42,43 @@ export interface ToolCallInfo {
   args: string; // raw JSON string
   result?: string;
   ok?: boolean;
+}
+
+// ---- Work plan (Manus-style live todo list from the update_plan tool) ----
+
+export type PlanTaskStatus = 'planned' | 'in_progress' | 'completed';
+
+export interface PlanTask {
+  title: string;
+  status: PlanTaskStatus;
+}
+
+/** Extracts the current work plan from a conversation's stored messages. */
+export function derivePlanFromMessages(
+  messages: { role: string; toolCalls?: ToolCallInfo[] }[],
+): { tasks: PlanTask[]; running: boolean } | null {
+  let last: ToolCallInfo | null = null;
+  for (const m of messages) {
+    for (const tc of m.toolCalls ?? []) {
+      if (tc.name === 'update_plan') last = tc;
+    }
+  }
+  if (!last) return null;
+  try {
+    const parsed = JSON.parse(last.args) as { tasks?: { title?: unknown; status?: unknown }[] };
+    const tasks: PlanTask[] = (parsed.tasks ?? [])
+      .map((t) => ({
+        title: typeof t.title === 'string' ? t.title : '',
+        status: (['planned', 'in_progress', 'completed'].includes(String(t.status))
+          ? String(t.status)
+          : 'planned') as PlanTaskStatus,
+      }))
+      .filter((t) => t.title);
+    if (!tasks.length) return null;
+    return { tasks, running: last.result === undefined };
+  } catch {
+    return null;
+  }
 }
 
 export type ChatRole = 'user' | 'assistant' | 'system' | 'tool';

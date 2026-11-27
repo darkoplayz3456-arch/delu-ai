@@ -23,81 +23,19 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import type { ProviderId } from "@/lib/types";
+import { PROVIDER_BASE_URLS, PROVIDER_LABELS, PROVIDER_MODELS, PROVIDER_NEEDS_KEY } from "@/lib/models";
 import { useSettingsStore, useUiStore } from "@/lib/store";
 
-interface ProviderPreset {
-  id: ProviderId;
-  label: string;
-  baseUrl: string;
-  models: string[];
-  needsKey: boolean;
-}
-
-const PROVIDERS: ProviderPreset[] = [
-  {
-    id: "zai",
-    label: "Built-in Z.ai engine",
-    baseUrl: "",
-    models: [],
-    needsKey: false,
-  },
-  {
-    id: "openai",
-    label: "OpenAI",
-    baseUrl: "https://api.openai.com/v1",
-    models: ["gpt-4o", "gpt-4o-mini", "gpt-4.1", "o4-mini"],
-    needsKey: true,
-  },
-  {
-    id: "anthropic",
-    label: "Anthropic",
-    baseUrl: "https://api.anthropic.com",
-    models: [
-      "claude-sonnet-4-20250514",
-      "claude-opus-4-20250514",
-      "claude-3-7-sonnet-latest",
-      "claude-3-5-haiku-latest",
-    ],
-    needsKey: true,
-  },
-  {
-    id: "openrouter",
-    label: "OpenRouter",
-    baseUrl: "https://openrouter.ai/api/v1",
-    models: [
-      "openai/gpt-4o",
-      "anthropic/claude-sonnet-4",
-      "google/gemini-2.5-flash",
-      "deepseek/deepseek-chat",
-    ],
-    needsKey: true,
-  },
-  {
-    id: "groq",
-    label: "Groq",
-    baseUrl: "https://api.groq.com/openai/v1",
-    models: ["llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct"],
-    needsKey: true,
-  },
-  {
-    id: "deepseek",
-    label: "DeepSeek",
-    baseUrl: "https://api.deepseek.com/v1",
-    models: ["deepseek-chat", "deepseek-reasoner"],
-    needsKey: true,
-  },
-  {
-    id: "custom",
-    label: "Custom (OpenAI-compatible)",
-    baseUrl: "",
-    models: [],
-    needsKey: true,
-  },
+const PROVIDER_ORDER: ProviderId[] = [
+  "zai",
+  "zai_api",
+  "openai",
+  "anthropic",
+  "openrouter",
+  "groq",
+  "deepseek",
+  "custom",
 ];
-
-function presetFor(id: ProviderId): ProviderPreset {
-  return PROVIDERS.find((p) => p.id === id) ?? PROVIDERS[PROVIDERS.length - 1];
-}
 
 /**
  * Rendered inside the DialogContent. Radix unmounts content on close, so the
@@ -110,7 +48,7 @@ function SettingsForm() {
   const setOpen = useUiStore((s) => s.setSettingsOpen);
 
   const initialModelIsCustom =
-    !!saved.model && !presetFor(saved.provider).models.includes(saved.model);
+    !!saved.model && !(PROVIDER_MODELS[saved.provider] ?? []).includes(saved.model);
 
   const [provider, setProvider] = useState<ProviderId>(saved.provider);
   const [apiKey, setApiKey] = useState(saved.apiKey);
@@ -120,16 +58,18 @@ function SettingsForm() {
   const [modelIsCustom, setModelIsCustom] = useState(initialModelIsCustom);
   const [showKey, setShowKey] = useState(false);
 
-  const preset = presetFor(provider);
-  const isZai = provider === "zai";
+  const presetModels = PROVIDER_MODELS[provider] ?? [];
+  const presetBaseUrl = PROVIDER_BASE_URLS[provider] ?? "";
+  const needsKey = PROVIDER_NEEDS_KEY[provider] ?? true;
+  const isBuiltIn = provider === "zai";
 
   const onProviderChange = (value: string) => {
     const next = value as ProviderId;
-    const nextPreset = presetFor(next);
+    const nextModels = PROVIDER_MODELS[next] ?? [];
     setProvider(next);
-    setBaseUrl(nextPreset.baseUrl);
-    if (nextPreset.models.length > 0) {
-      setModel(nextPreset.models[0]);
+    setBaseUrl(PROVIDER_BASE_URLS[next] ?? "");
+    if (nextModels.length > 0) {
+      setModel(nextModels[0]);
       setModelIsCustom(false);
       setCustomModel("");
     } else {
@@ -140,7 +80,7 @@ function SettingsForm() {
   };
 
   const save = () => {
-    if (preset.needsKey && !apiKey.trim()) {
+    if (needsKey && !apiKey.trim()) {
       toast.error("API key is required for this provider");
       return;
     }
@@ -164,8 +104,8 @@ function SettingsForm() {
       <DialogHeader>
         <DialogTitle>Model settings</DialogTitle>
         <DialogDescription>
-          Choose which engine powers the agent. Works out of the box, or bring
-          your own key.
+          Choose which engine powers Frek Ai. Works out of the box with no
+          key, or bring your own for more models.
         </DialogDescription>
       </DialogHeader>
 
@@ -181,28 +121,48 @@ function SettingsForm() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {PROVIDERS.map((p) => (
-                <SelectItem key={p.id} value={p.id}>
-                  {p.id === "zai"
-                    ? "Built-in Z.ai engine — no key required (default)"
-                    : p.label}
+              {PROVIDER_ORDER.map((p) => (
+                <SelectItem key={p} value={p}>
+                  {p === "zai"
+                    ? "Frek Ai engine — no key required (default)"
+                    : PROVIDER_LABELS[p]}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
 
-        {isZai && (
+        {isBuiltIn && (
           <div className="flex items-start gap-2.5 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm">
             <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
             <p className="text-muted-foreground">
-              Runs on the built-in engine with no configuration. Image analysis
-              works best with your own OpenAI or Anthropic key.
+              Runs on GLM automatically — no configuration, no API key. For
+              explicit model selection (GLM-4.6, GLM-4.5-Air, GPT, Claude,
+              …) pick another provider below.
             </p>
           </div>
         )}
 
-        {!isZai && (
+        {provider === "zai_api" && (
+          <div className="flex items-start gap-2.5 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm">
+            <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+            <p className="text-muted-foreground">
+              Uses your Z.ai API key for real GLM model switching (GLM-4.6,
+              GLM-4.5-Air, GLM-4.5-Flash…). Get a key at{" "}
+              <a
+                href="https://z.ai/model-api"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-primary underline underline-offset-2"
+              >
+                z.ai/model-api
+              </a>
+              .
+            </p>
+          </div>
+        )}
+
+        {!isBuiltIn && (
           <>
             {/* API key */}
             <div className="space-y-2">
@@ -247,7 +207,7 @@ function SettingsForm() {
                 id="settings-base-url"
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder={preset.baseUrl || "https://your-endpoint.example.com/v1"}
+                placeholder={presetBaseUrl || "https://your-endpoint.example.com/v1"}
                 autoComplete="off"
               />
             </div>
@@ -255,9 +215,9 @@ function SettingsForm() {
             {/* Model */}
             <div className="space-y-2">
               <Label htmlFor="settings-model">Model</Label>
-              {preset.models.length > 0 && !modelIsCustom ? (
+              {presetModels.length > 0 && !modelIsCustom ? (
                 <Select
-                  value={model || preset.models[0]}
+                  value={model || presetModels[0]}
                   onValueChange={(v) => {
                     if (v === "__custom__") {
                       setModelIsCustom(true);
@@ -271,7 +231,7 @@ function SettingsForm() {
                     <SelectValue placeholder="Select a model" />
                   </SelectTrigger>
                   <SelectContent>
-                    {preset.models.map((m) => (
+                    {presetModels.map((m) => (
                       <SelectItem key={m} value={m}>
                         {m}
                       </SelectItem>

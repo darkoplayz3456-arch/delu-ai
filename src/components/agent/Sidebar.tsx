@@ -11,6 +11,7 @@ import {
   Plus,
   Search,
   Settings,
+  Sparkles,
   Sun,
   Trash2,
 } from "lucide-react";
@@ -146,6 +147,22 @@ export function Sidebar({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground">
+      {/* Brand */}
+      <div className="flex items-center gap-2.5 px-4 pb-2 pt-4">
+        <span
+          className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm"
+          aria-hidden
+        >
+          <Sparkles className="size-4" />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold leading-tight">Frek Ai</p>
+          <p className="truncate text-[10px] text-muted-foreground">
+            by Chauhan Muzammil
+          </p>
+        </div>
+      </div>
+
       {/* New chat */}
       <div className="p-3">
         <Button
@@ -282,6 +299,9 @@ export function Sidebar({
           </Button>
           <ThemeToggle />
         </div>
+        <p className="mt-1.5 text-center text-[10px] text-muted-foreground">
+          Made by <span className="font-medium">Chauhan Muzammil</span>
+        </p>
       </div>
 
       {/* Rename dialog */}

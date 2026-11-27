@@ -21,6 +21,7 @@ export class ProviderError extends Error {
 
 export const DEFAULT_BASE_URLS: Record<ProviderId, string> = {
   zai: '',
+  zai_api: 'https://api.z.ai/api/paas/v4',
   openai: 'https://api.openai.com/v1',
   anthropic: 'https://api.anthropic.com',
   openrouter: 'https://openrouter.ai/api/v1',
@@ -311,8 +312,8 @@ async function openaiFamilyChat(
     authorization: `Bearer ${settings.apiKey}`,
   };
   if (settings.provider === 'openrouter') {
-    headers['HTTP-Referer'] = 'https://z.ai';
-    headers['X-Title'] = 'AI Agent Studio';
+    headers['HTTP-Referer'] = 'https://frek-ai.app';
+    headers['X-Title'] = 'Frek Ai';
   }
 
   const res = await fetch(joinUrl(baseUrl, '/chat/completions'), {

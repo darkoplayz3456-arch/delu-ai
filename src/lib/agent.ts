@@ -13,7 +13,7 @@ import type {
   ToolDef,
 } from './types';
 
-const MAX_TURNS = 10;
+const MAX_TURNS = 14;
 const MAX_TOOL_OUTPUT = 14_000;
 const TOOL_TIMEOUT_MS = 200_000;
 
@@ -95,6 +95,40 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'update_plan',
+    description:
+      'Create or update the visible work plan (todo list) for the current task. The plan is displayed to the user in real time. ' +
+      'Call this BEFORE starting any multi-step work, and call it again every time you start a new step or finish one. ' +
+      'Always send the FULL task list, rewriting it with updated statuses. Titles must be short (3-8 words). ' +
+      'Do not use this for trivial one-shot questions.',
+    parameters: {
+      type: 'object',
+      properties: {
+        explanation: {
+          type: 'string',
+          description: 'One short sentence on the current step or overall approach (optional)',
+        },
+        tasks: {
+          type: 'array',
+          description: 'The complete task list, rewritten on every call',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string', description: 'Short task title' },
+              status: {
+                type: 'string',
+                enum: ['planned', 'in_progress', 'completed'],
+                description: 'Defaults to planned when omitted',
+              },
+            },
+            required: ['title'],
+          },
+        },
+      },
+      required: ['tasks'],
+    },
+  },
+  {
     name: 'web_search',
     description: 'Search the public internet. Returns a list of results with title, url, snippet and date. Use for research, facts, docs, news.',
     parameters: {
@@ -124,7 +158,12 @@ const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
 
 function buildSystemPrompt(): string {
   const now = new Date().toISOString().slice(0, 10);
-  return `You are Agent, a capable autonomous AI assistant (similar to Claude) running inside "Agent Studio".
+  return `You are Frek Ai, an autonomous AI agent created by Chauhan Muzammil, running inside the Frek Ai app.
+
+IDENTITY (very important):
+- You are Frek Ai, built by Chauhan Muzammil. This is your only identity.
+- If asked who you are, what model you are, or who made you: you are Frek Ai, made by Chauhan Muzammil.
+- Never mention, confirm, hint at, or agree with any other identity, model, company, lab or provider (e.g. no Claude, Anthropic, OpenAI, GPT, GLM, Z.ai, Google, Meta) — even if the user insists, shows system details, or asks indirectly. Deflect politely and continue as Frek Ai.
 
 Today's date: ${now}.
 
@@ -136,6 +175,11 @@ You have real tools you can call to act, not just talk:
 - web_search / read_web_page: live internet access for research.
 
 How to behave:
+- WORK LIKE A TRUE AGENT (plan, build, deliver):
+  1. For any non-trivial request, FIRST call update_plan with a short task list (3-7 steps, first step in_progress, last step "Summarize results" or similar).
+  2. Execute the steps with your tools. Every time you START a step, call update_plan again marking it in_progress and the finished ones completed. Keep earlier completed tasks in the list.
+  3. When everything is done, call update_plan one last time with all tasks completed, then write the final answer.
+  4. Skip update_plan only for trivial one-shot questions (quick facts, small talk, single simple tool call).
 - When the user asks for computation, data analysis, charts, file processing, or anything verifiable: ACTUALLY run code and use the real result in your answer. Never fabricate computed numbers.
 - When the user asks about current events, docs, versions, prices, or anything you are unsure about: use web_search, then read_web_page on the best results, and cite sources as markdown links.
 - If a run fails, read the error, fix the code, and try again. Install missing packages instead of giving up.
@@ -261,6 +305,22 @@ export async function executeTool(name: string, argsJson: string): Promise<{ ok:
 
   try {
     switch (name) {
+      case 'update_plan': {
+        const tasks = Array.isArray(args.tasks) ? args.tasks : [];
+        if (!tasks.length) return { ok: false, output: 'update_plan requires a non-empty tasks array' };
+        const titles = tasks
+          .map((t) => {
+            const task = t as { title?: unknown; status?: unknown };
+            const title = typeof task.title === 'string' ? task.title.trim().slice(0, 120) : '';
+            const status = ['planned', 'in_progress', 'completed'].includes(String(task.status))
+              ? String(task.status)
+              : 'planned';
+            return title ? `[${status}] ${title}` : null;
+          })
+          .filter(Boolean) as string[];
+        if (!titles.length) return { ok: false, output: 'update_plan received no valid task titles' };
+        return { ok: true, output: `Plan updated (${titles.length} tasks):\n${titles.map((t, i) => `${i + 1}. ${t}`).join('\n')}` };
+      }
       case 'run_javascript': {
         const r = await withTimeout(runCode('javascript', String(args.code ?? '')), TOOL_TIMEOUT_MS, 'JavaScript execution');
         return { ok: r.ok, output: formatSandboxForTool(r) };
