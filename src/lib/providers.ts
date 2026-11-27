@@ -181,6 +181,27 @@ async function* iterateSSEData(res: Response): AsyncGenerator<string> {
   }
 }
 
+/** The Z.ai SDK resolves to a ReadableStream of RAW SSE bytes — decode and split frames ourselves. */
+async function* dataPayloadsFromBytes(stream: AsyncIterable<unknown>): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for await (const chunk of stream) {
+    const s = typeof chunk === 'string' ? chunk : decoder.decode(chunk as Uint8Array, { stream: true });
+    buffer += s;
+    let idx: number;
+    while ((idx = buffer.indexOf('\n\n')) !== -1) {
+      const rawEvent = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 2);
+      for (const line of rawEvent.split('\n')) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith('data:')) yield trimmed.slice(5).trim();
+      }
+    }
+  }
+  const tail = buffer.trim();
+  if (tail.startsWith('data:')) yield tail.slice(5).trim();
+}
+
 async function readErrorBody(res: Response): Promise<string> {
   let detail = '';
   try {
@@ -213,6 +234,55 @@ function extractOpenAIUsage(usage: unknown): ChatUsage {
   const u = usage as { prompt_tokens?: number; completion_tokens?: number } | undefined;
   if (!u) return {};
   return { promptTokens: u.prompt_tokens, completionTokens: u.completion_tokens };
+}
+
+interface OpenAIConsumeResult {
+  text: string;
+  toolCalls: AgentToolCall[];
+  usage: ChatUsage;
+  sawChunk: boolean;
+}
+
+/** Shared consumer for OpenAI-format SSE payloads (used by fetch streams and the Z.ai SDK stream). */
+async function consumeOpenAISSE(payloads: AsyncGenerator<string>, onDelta: (t: string) => void): Promise<OpenAIConsumeResult> {
+  const toolAcc = new Map<number, AgentToolCall>();
+  const usage: ChatUsage = {};
+  let text = '';
+  let sawChunk = false;
+
+  for await (const payload of payloads) {
+    if (!payload || payload === '[DONE]') continue;
+    let json: unknown;
+    try {
+      json = JSON.parse(payload);
+    } catch {
+      continue;
+    }
+    const obj = json as { choices?: { delta?: OpenAIDelta }[]; usage?: unknown };
+    if (obj.usage) Object.assign(usage, extractOpenAIUsage(obj.usage));
+    const delta = obj.choices?.[0]?.delta;
+    if (delta) sawChunk = true;
+    if (delta?.content) {
+      text += delta.content;
+      onDelta(delta.content);
+    }
+    if (delta?.tool_calls) {
+      for (const tc of delta.tool_calls) {
+        const existing = toolAcc.get(tc.index) ?? { id: '', name: '', args: '' };
+        if (tc.id) existing.id = tc.id;
+        if (tc.function?.name) existing.name += tc.function.name;
+        if (tc.function?.arguments) existing.args += tc.function.arguments;
+        toolAcc.set(tc.index, existing);
+      }
+    }
+  }
+
+  const toolCalls = [...toolAcc.values()].map((tc, i) => ({
+    id: tc.id || `call_${i}`,
+    name: tc.name || 'unknown',
+    args: tc.args || '{}',
+  }));
+  return { text, toolCalls, usage, sawChunk };
 }
 
 async function openaiFamilyChat(
@@ -253,41 +323,11 @@ async function openaiFamilyChat(
   });
   if (!res.ok) throw new ProviderError(await readErrorBody(res), res.status);
 
-  const toolAcc = new Map<number, AgentToolCall>();
-  const usageAcc: ChatUsage = {};
-  let text = '';
-  for await (const payload of iterateSSEData(res)) {
-    if (payload === '[DONE]') break;
-    let json: unknown;
-    try {
-      json = JSON.parse(payload);
-    } catch {
-      continue;
-    }
-    const obj = json as { choices?: { delta?: OpenAIDelta }[]; usage?: unknown };
-    if (obj.usage) Object.assign(usageAcc, extractOpenAIUsage(obj.usage));
-    const delta = obj.choices?.[0]?.delta;
-    if (delta?.content) {
-      text += delta.content;
-      callbacks.onDelta(delta.content);
-    }
-    if (delta?.tool_calls) {
-      for (const tc of delta.tool_calls) {
-        const existing = toolAcc.get(tc.index) ?? { id: '', name: '', args: '' };
-        if (tc.id) existing.id = tc.id;
-        if (tc.function?.name) existing.name += tc.function.name;
-        if (tc.function?.arguments) existing.args += tc.function.arguments;
-        toolAcc.set(tc.index, existing);
-      }
-    }
+  const result = await consumeOpenAISSE(iterateSSEData(res), callbacks.onDelta);
+  if (!result.sawChunk) {
+    throw new ProviderError('The provider returned an empty stream (check the model name and endpoint)');
   }
-
-  const toolCalls = [...toolAcc.values()].map((tc, i) => ({
-    id: tc.id || `call_${i}`,
-    name: tc.name || 'unknown',
-    args: tc.args || '{}',
-  }));
-  return { text, toolCalls, usage: usageAcc };
+  return { text: result.text, toolCalls: result.toolCalls, usage: result.usage };
 }
 
 // ---------------- Anthropic provider ----------------
@@ -388,7 +428,26 @@ async function zaiChat(
   callbacks: { onDelta: (t: string) => void; signal: AbortSignal }
 ): Promise<ProviderTurn> {
   const zai = await ZAI.create();
-  const body: Record<string, unknown> = {
+  const hasImages = messages.some((m) => m.images?.length);
+
+  let body: Record<string, unknown>;
+  if (hasImages) {
+    // The built-in engine exposes vision through a dedicated endpoint.
+    const visionMessages = buildOpenAIMessages(system, messages).map((m) => ({
+      role: m.role as 'system' | 'user' | 'assistant',
+      content: Array.isArray(m.content) ? m.content : (m.content ?? ''),
+    }));
+    body = {
+      messages: visionMessages,
+      stream: true,
+      thinking: { type: 'disabled' },
+    };
+    if (settings.model) body.model = settings.model;
+    const res = (await zai.chat.completions.createVision(body as never)) as unknown;
+    return finishZaiTurn(res, callbacks);
+  }
+
+  body = {
     messages: buildOpenAIMessages(system, messages),
     stream: true,
     thinking: { type: 'disabled' },
@@ -400,32 +459,27 @@ async function zaiChat(
   if (settings.model) body.model = settings.model;
 
   const res = (await zai.chat.completions.create(body as never)) as unknown;
+  return finishZaiTurn(res, callbacks);
+}
 
-  const toolAcc = new Map<number, AgentToolCall>();
-  const usageAcc: ChatUsage = {};
-
+async function finishZaiTurn(
+  res: unknown,
+  callbacks: { onDelta: (t: string) => void; signal: AbortSignal }
+): Promise<ProviderTurn> {
   const isAsyncIterable = (v: unknown): v is AsyncIterable<unknown> =>
     Boolean(v) && typeof (v as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] === 'function';
 
   let text = '';
+  let usageAcc: ChatUsage = {};
+  let toolCalls: AgentToolCall[] = [];
+
   if (isAsyncIterable(res)) {
-    for await (const raw of res) {
-      const chunk = raw as { choices?: { delta?: OpenAIDelta }[]; usage?: unknown };
-      if (chunk?.usage) Object.assign(usageAcc, extractOpenAIUsage(chunk.usage));
-      const delta = chunk?.choices?.[0]?.delta;
-      if (delta?.content) {
-        text += delta.content;
-        callbacks.onDelta(delta.content);
-      }
-      if (delta?.tool_calls) {
-        for (const tc of delta.tool_calls) {
-          const existing = toolAcc.get(tc.index) ?? { id: '', name: '', args: '' };
-          if (tc.id) existing.id = tc.id;
-          if (tc.function?.name) existing.name += tc.function.name;
-          if (tc.function?.arguments) existing.args += tc.function.arguments;
-          toolAcc.set(tc.index, existing);
-        }
-      }
+    const result = await consumeOpenAISSE(dataPayloadsFromBytes(res), callbacks.onDelta);
+    text = result.text;
+    usageAcc = result.usage;
+    toolCalls = result.toolCalls;
+    if (!result.sawChunk) {
+      throw new ProviderError('The built-in engine returned an empty stream. Please try again.');
     }
   } else {
     const obj = res as {
@@ -434,21 +488,14 @@ async function zaiChat(
     };
     text = obj?.choices?.[0]?.message?.content ?? '';
     if (text) callbacks.onDelta(text);
-    for (const [i, tc] of (obj?.choices?.[0]?.message?.tool_calls ?? []).entries()) {
-      toolAcc.set(i, {
-        id: tc.id ?? `call_${i}`,
-        name: tc.function?.name ?? 'unknown',
-        args: tc.function?.arguments ?? '{}',
-      });
-    }
-    Object.assign(usageAcc, extractOpenAIUsage(obj?.usage));
+    toolCalls = (obj?.choices?.[0]?.message?.tool_calls ?? []).map((tc, i) => ({
+      id: tc.id ?? `call_${i}`,
+      name: tc.function?.name ?? 'unknown',
+      args: tc.function?.arguments ?? '{}',
+    }));
+    usageAcc = extractOpenAIUsage(obj?.usage);
   }
 
-  const toolCalls = [...toolAcc.values()].map((tc, i) => ({
-    id: tc.id || `call_${i}`,
-    name: tc.name || 'unknown',
-    args: tc.args || '{}',
-  }));
   return { text, toolCalls, usage: usageAcc };
 }
 
