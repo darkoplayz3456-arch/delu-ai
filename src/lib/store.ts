@@ -35,6 +35,73 @@ export const useSettingsStore = create<SettingsStore>()(
 );
 
 // ---------------------------------------------------------------------------
+// Auth store (session resolved from the server cookie)
+// ---------------------------------------------------------------------------
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string | null;
+}
+
+export type AuthStatus = 'loading' | 'authed' | 'guest';
+
+interface AuthStore {
+  user: AuthUser | null;
+  status: AuthStatus;
+  load: () => Promise<void>;
+  signIn: (email: string, password: string) => Promise<void>;
+  signUp: (email: string, name: string, password: string) => Promise<void>;
+  signOut: () => Promise<void>;
+}
+
+async function parseAuthResponse(res: Response): Promise<{ user: AuthUser | null; error?: string }> {
+  try {
+    return (await res.json()) as { user: AuthUser | null; error?: string };
+  } catch {
+    return { user: null };
+  }
+}
+
+export const useAuthStore = create<AuthStore>()((set) => ({
+  user: null,
+  status: 'loading',
+  load: async () => {
+    try {
+      const res = await fetch('/api/auth/me', { cache: 'no-store' });
+      const data = await parseAuthResponse(res);
+      set({ user: data.user, status: data.user ? 'authed' : 'guest' });
+    } catch {
+      set({ user: null, status: 'guest' });
+    }
+  },
+  signIn: async (email, password) => {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await parseAuthResponse(res);
+    if (!res.ok || !data.user) throw new Error(data.error || 'Sign in failed');
+    set({ user: data.user, status: 'authed' });
+  },
+  signUp: async (email, name, password) => {
+    const res = await fetch('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, name, password }),
+    });
+    const data = await parseAuthResponse(res);
+    if (!res.ok || !data.user) throw new Error(data.error || 'Could not create account');
+    set({ user: data.user, status: 'authed' });
+  },
+  signOut: async () => {
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    set({ user: null, status: 'guest' });
+  },
+}));
+
+// ---------------------------------------------------------------------------
 // Ephemeral UI store (not persisted)
 // ---------------------------------------------------------------------------
 

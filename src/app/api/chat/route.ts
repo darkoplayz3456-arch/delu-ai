@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
+import { getSessionUser } from '@/lib/auth';
 import { runAgent } from '@/lib/agent';
 import { toAttachmentRef } from '@/lib/files';
 import { ProviderError } from '@/lib/providers';
@@ -37,6 +38,9 @@ export async function POST(req: NextRequest) {
   if (!conversationId) return jsonError('conversationId is required', 400);
   if (!message.trim() && !attachmentIds.length) return jsonError('Message is empty', 400);
 
+  const user = await getSessionUser();
+  if (!user) return jsonError('Not signed in', 401);
+
   const settingsRaw = body.settings ?? {};
   const settings: ModelSettings = {
     provider: (settingsRaw.provider as ModelSettings['provider']) || 'zai',
@@ -51,7 +55,9 @@ export async function POST(req: NextRequest) {
     return jsonError('API key is required for this provider (or switch back to the built-in engine)', 400);
   }
 
-  const conversation = await db.conversation.findUnique({ where: { id: conversationId } });
+  const conversation = await db.conversation.findFirst({
+    where: { id: conversationId, userId: user.id },
+  });
   if (!conversation) return jsonError('Conversation not found', 404);
 
   // Load attachment records

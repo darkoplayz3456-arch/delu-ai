@@ -1,5 +1,6 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { getSessionUser } from '@/lib/auth';
 import type { AttachmentRef, ConversationDetail, StoredMessage, ToolCallInfo } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -12,17 +13,20 @@ function parseJsonArray<T>(raw: string | null): T[] | undefined {
   }
 }
 
+function unauthorized() {
+  return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+}
+
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const user = await getSessionUser();
+  if (!user) return unauthorized();
   const { id } = await ctx.params;
-  const conversation = await db.conversation.findUnique({
-    where: { id },
+  const conversation = await db.conversation.findFirst({
+    where: { id, userId: user.id },
     include: { messages: { orderBy: { createdAt: 'asc' } } },
   });
   if (!conversation) {
-    return new Response(JSON.stringify({ error: 'Conversation not found' }), {
-      status: 404,
-      headers: { 'content-type': 'application/json' },
-    });
+    return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
   }
   const messages: StoredMessage[] = conversation.messages.map((m) => ({
     id: m.id,
@@ -39,47 +43,44 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
     updatedAt: conversation.updatedAt.toISOString(),
     messages,
   };
-  return new Response(JSON.stringify({ conversation: detail }), {
-    headers: { 'content-type': 'application/json' },
-  });
+  return NextResponse.json({ conversation: detail });
 }
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const user = await getSessionUser();
+  if (!user) return unauthorized();
   const { id } = await ctx.params;
   try {
     const body = (await req.json()) as { title?: string };
     if (!body.title?.trim()) {
-      return new Response(JSON.stringify({ error: 'title is required' }), {
-        status: 400,
-        headers: { 'content-type': 'application/json' },
-      });
+      return NextResponse.json({ error: 'title is required' }, { status: 400 });
+    }
+    const existing = await db.conversation.findFirst({ where: { id, userId: user.id } });
+    if (!existing) {
+      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
     }
     const conversation = await db.conversation.update({
       where: { id },
       data: { title: body.title.trim().slice(0, 120) },
     });
-    return new Response(JSON.stringify({ conversation }), {
-      headers: { 'content-type': 'application/json' },
-    });
+    return NextResponse.json({ conversation });
   } catch {
-    return new Response(JSON.stringify({ error: 'Invalid request' }), {
-      status: 400,
-      headers: { 'content-type': 'application/json' },
-    });
+    return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
   }
 }
 
 export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const user = await getSessionUser();
+  if (!user) return unauthorized();
   const { id } = await ctx.params;
   try {
+    const existing = await db.conversation.findFirst({ where: { id, userId: user.id } });
+    if (!existing) {
+      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+    }
     await db.conversation.delete({ where: { id } });
-    return new Response(JSON.stringify({ ok: true }), {
-      headers: { 'content-type': 'application/json' },
-    });
+    return NextResponse.json({ ok: true });
   } catch {
-    return new Response(JSON.stringify({ error: 'Conversation not found' }), {
-      status: 404,
-      headers: { 'content-type': 'application/json' },
-    });
+    return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
   }
 }

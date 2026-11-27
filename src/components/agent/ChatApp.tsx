@@ -1,9 +1,24 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { PanelLeft, PanelRight, Sparkles } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  Loader2,
+  LogOut,
+  PanelLeft,
+  PanelRight,
+  Sparkles,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -18,18 +33,61 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import type { AttachmentRef } from "@/lib/types";
-import { useSettingsStore, useUiStore } from "@/lib/store";
+import { useAuthStore, useSettingsStore, useUiStore } from "@/lib/store";
 import Sidebar, { ThemeToggle } from "@/components/agent/Sidebar";
 import ChatMessages from "@/components/agent/ChatMessages";
 import ChatInput from "@/components/agent/ChatInput";
 import ArtifactPanel from "@/components/agent/ArtifactPanel";
+import AuthScreen, { AuthSplash } from "@/components/agent/AuthScreen";
 import { SettingsDialog } from "@/components/agent/SettingsDialog";
 import { useAgentRuntime, useIsDesktop } from "@/components/agent/use-agent-runtime";
 
 function modelBadgeLabel(provider: string, model: string): string {
-  if (provider === "zai") return "Z.ai engine";
+  if (provider === "zai") return "Frek Ai engine";
   if (model) return model;
   return provider.charAt(0).toUpperCase() + provider.slice(1);
+}
+
+function UserMenu() {
+  const user = useAuthStore((s) => s.user);
+  const signOut = useAuthStore((s) => s.signOut);
+  const displayName = user?.name || user?.email?.split("@")[0] || "You";
+  const initial = displayName.charAt(0).toUpperCase();
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-9 rounded-full"
+          aria-label="Account menu"
+        >
+          <span
+            className="flex size-7 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground"
+            aria-hidden
+          >
+            {initial}
+          </span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52">
+        <DropdownMenuLabel className="flex flex-col">
+          <span className="truncate text-sm font-medium">{displayName}</span>
+          {user?.email && (
+            <span className="truncate text-xs font-normal text-muted-foreground">
+              {user.email}
+            </span>
+          )}
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => void signOut()}>
+          <LogOut className="size-4" aria-hidden />
+          Sign out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 function ChatAppInner() {
@@ -96,7 +154,7 @@ function ChatAppInner() {
         </Button>
 
         <h1 className="min-w-0 flex-1 truncate px-1 text-sm font-medium">
-          {runtime.title ?? "Agent Studio"}
+          {runtime.title ?? "Frek Ai"}
         </h1>
 
         <Button
@@ -111,6 +169,7 @@ function ChatAppInner() {
         </Button>
 
         <ThemeToggle />
+        <UserMenu />
 
         <Button
           variant="ghost"
@@ -149,6 +208,10 @@ function ChatAppInner() {
         onSend={runtime.sendMessage}
         onStop={runtime.stopStreaming}
       />
+
+      <footer className="shrink-0 pb-2 text-center text-[11px] text-muted-foreground">
+        Frek Ai &mdash; made by Chauhan Muzammil
+      </footer>
     </div>
   );
 
@@ -211,7 +274,7 @@ function ChatAppInner() {
   );
 }
 
-export function ChatApp() {
+function ChatAppShell() {
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -225,6 +288,52 @@ export function ChatApp() {
     <QueryClientProvider client={queryClient}>
       <ChatAppInner />
     </QueryClientProvider>
+  );
+}
+
+export function ChatApp() {
+  const status = useAuthStore((s) => s.status);
+  const user = useAuthStore((s) => s.user);
+  const load = useAuthStore((s) => s.load);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      {status === "loading" ? (
+        <motion.div
+          key="splash"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+        >
+          <AuthSplash />
+        </motion.div>
+      ) : status === "guest" || !user ? (
+        <motion.div
+          key="auth"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -10 }}
+          transition={{ duration: 0.25 }}
+        >
+          <AuthScreen />
+        </motion.div>
+      ) : (
+        <motion.div
+          key={`app-${user.id}`}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.25 }}
+        >
+          <ChatAppShell />
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
