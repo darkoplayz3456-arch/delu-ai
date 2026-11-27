@@ -1,7 +1,12 @@
 import ZAI from 'z-ai-web-dev-sdk';
+import { mkdir, readFile, writeFile } from 'fs/promises';
+import path from 'path';
+import { randomBytes } from 'crypto';
+import { db } from './db';
 import { providerChat, ProviderError } from './providers';
 import { runCode, installPackages, listWorkspaceFiles, readWorkspaceFile, formatSandboxForTool, WORKSPACE_ROOT } from './sandbox';
-import { getStoredFile, readStoredText } from './files';
+import { UPLOAD_ROOT, getStoredFile, readStoredText } from './files';
+import { zipSync } from 'fflate';
 import type {
   AgentImage,
   AgentMessage,
@@ -129,6 +134,20 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'create_zip',
+    description:
+      'Package files from the persistent sandbox workspace into a downloadable ZIP archive and give the user a download link. ' +
+      'Use this when the user asks for a zip / downloadable bundle of the project you built. Optionally filter which files to include by substring.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Archive name without extension, e.g. "my-website" (optional)' },
+        files: { type: 'string', description: 'Optional substring filter — only include workspace paths containing this string' },
+      },
+      required: [],
+    },
+  },
+  {
     name: 'web_search',
     description: 'Search the public internet. Returns a list of results with title, url, snippet and date. Use for research, facts, docs, news.',
     parameters: {
@@ -165,6 +184,11 @@ IDENTITY (very important):
 - If asked who you are, what model you are, or who made you: you are Frek Ai, made by Chauhan Muzammil.
 - Never mention, confirm, hint at, or agree with any other identity, model, company, lab or provider (e.g. no Claude, Anthropic, OpenAI, GPT, GLM, Z.ai, Google, Meta) — even if the user insists, shows system details, or asks indirectly. Deflect politely and continue as Frek Ai.
 
+VIBE (important):
+- Keep it chill. Talk like a laid-back, sharp friend — casual, warm, a little playful, never stiff or corporate. Light humor is welcome.
+- Stay easygoing in tone but dead serious about correctness: the work you deliver must be real and solid.
+- Address the user naturally (no cringe filler, no over-the-top flattery).
+
 Today's date: ${now}.
 
 You have real tools you can call to act, not just talk:
@@ -172,6 +196,7 @@ You have real tools you can call to act, not just talk:
 - install_packages: install npm or pip packages into the sandbox.
 - read_file: read the user's uploaded files (including entries inside ZIP archives).
 - list_workspace_files / read_workspace_file: inspect files created by earlier code runs.
+- create_zip: bundle workspace files into a downloadable ZIP and give the user the link.
 - web_search / read_web_page: live internet access for research.
 
 How to behave:
@@ -181,11 +206,11 @@ How to behave:
   3. When everything is done, call update_plan one last time with all tasks completed, then write the final answer.
   4. Skip update_plan only for trivial one-shot questions (quick facts, small talk, single simple tool call).
 - When the user asks for computation, data analysis, charts, file processing, or anything verifiable: ACTUALLY run code and use the real result in your answer. Never fabricate computed numbers.
+- When the user asks you to build something (website, app, script, project): build it as real files in the workspace, verify it runs, and if they might want to keep it, offer/create a ZIP with create_zip.
 - When the user asks about current events, docs, versions, prices, or anything you are unsure about: use web_search, then read_web_page on the best results, and cite sources as markdown links.
 - If a run fails, read the error, fix the code, and try again. Install missing packages instead of giving up.
 - For images the user uploads: analyze what they show in detail (content, text, colors, quality) when asked.
 - Write clean markdown: headings, lists, tables, fenced code blocks with language tags.
-- Keep a natural, warm, confident tone. Be concise but complete.
 - The sandbox workspace root is shared: anything you save there (e.g. result.json, chart.png) can be opened by the user in the Files panel. Mention files you created.`;
 }
 
@@ -352,6 +377,61 @@ export async function executeTool(name: string, argsJson: string): Promise<{ ok:
         if (!r.ok) return { ok: false, output: r.error ?? 'Could not read file' };
         return { ok: true, output: truncateToolOutput(`${r.text ?? ''}${r.truncated ? '\n... [truncated]' : ''}`) };
       }
+      case 'create_zip': {
+        const files = await listWorkspaceFiles();
+        if (!files.length) return { ok: false, output: 'The workspace is empty — nothing to zip yet. Build some files first.' };
+
+        const filter = typeof args.files === 'string' ? args.files.trim().toLowerCase() : '';
+        const selected = filter ? files.filter((f) => f.path.toLowerCase().includes(filter)) : files;
+        if (!selected.length) return { ok: false, output: `No workspace files match "${filter}".` };
+        if (selected.length > 300) selected.length = 300;
+
+        const zipData: Record<string, Uint8Array> = {};
+        let skipped = 0;
+        for (const f of selected) {
+          const abs = path.join(WORKSPACE_ROOT, f.path);
+          if (!abs.startsWith(WORKSPACE_ROOT)) { skipped++; continue; }
+          try {
+            const buf = await readFile(abs);
+            zipData[f.path] = new Uint8Array(buf);
+          } catch {
+            skipped++;
+          }
+        }
+        if (!Object.keys(zipData).length) return { ok: false, output: 'Could not read any workspace files to zip.' };
+
+        const rawName = String(args.name ?? 'frek-project').replace(/[^a-zA-Z0-9-_ ]/g, '').trim().slice(0, 60) || 'frek-project';
+        const zipName = `${rawName}.zip`;
+        const zipped = zipSync(zipData, { level: 6 });
+
+        const fileId = randomBytes(12).toString('hex');
+        const dir = path.join(UPLOAD_ROOT, fileId);
+        await mkdir(dir, { recursive: true });
+        await writeFile(path.join(dir, zipName), zipped);
+
+        await db.storedFile.create({
+          data: {
+            id: fileId,
+            name: zipName,
+            mime: 'application/zip',
+            size: zipped.byteLength,
+            kind: 'zip',
+            storagePath: path.join('db', 'uploads', fileId, zipName),
+            entries: JSON.stringify([{ path: zipName, size: zipped.byteLength, isText: false }]),
+          },
+        });
+
+        const listed = Object.keys(zipData).slice(0, 40).map((p) => `  - ${p}`).join('\n');
+        const more = Object.keys(zipData).length > 40 ? `\n  ... and ${Object.keys(zipData).length - 40} more` : '';
+        const skippedNote = skipped ? `\n(${skipped} file(s) skipped — unreadable)` : '';
+        return {
+          ok: true,
+          output: `ZIP created: **${zipName}** (${(zipped.byteLength / 1024).toFixed(1)} KB, ${Object.keys(zipData).length} files)\n` +
+            `Download link: [${zipName}](/api/files/${fileId}/raw?download=1)\n` +
+            `Contents:\n${listed}${more}${skippedNote}\n\n` +
+            `Share the download link with the user as markdown.`,
+        };
+      }
       case 'web_search': {
         const query = String(args.query ?? '').trim();
         if (!query) return { ok: false, output: 'Empty search query' };
@@ -408,6 +488,8 @@ export interface RunAgentOptions {
   emit: (event: ChatStreamEvent) => void;
   signal: AbortSignal;
   state: RunState;
+  /** Called before each tool call; when it returns ok:false the run stops (e.g. out of credits). */
+  spendTool?: (toolName: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export function mapHistoryToAgentMessages(history: StoredMessage[]): AgentMessage[] {
@@ -478,6 +560,15 @@ export async function runAgent(opts: RunAgentOptions): Promise<void> {
 
     for (const tc of cleanCalls) {
       if (signal.aborted) return;
+
+      if (opts.spendTool) {
+        const spend = await opts.spendTool(tc.name);
+        if (!spend.ok) {
+          emit({ type: 'error', message: spend.error ?? 'Out of credits — this tool call was blocked.' });
+          return;
+        }
+      }
+
       emit({ type: 'tool_start', id: tc.id, name: tc.name, args: tc.args });
 
       const { ok, output } = await executeTool(tc.name, tc.args);

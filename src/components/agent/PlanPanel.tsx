@@ -76,9 +76,9 @@ export function PlanPanel({
 
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
-            <span className="truncate text-sm font-medium">Work plan</span>
+            <span className="truncate text-sm font-medium">Plan</span>
             <span className="shrink-0 text-xs text-muted-foreground">
-              {doneCount}/{tasks.length}
+              {doneCount} of {tasks.length} complete
             </span>
             {running && (
               <span className="flex shrink-0 items-center gap-1 text-xs text-primary">

@@ -2,8 +2,12 @@
 
 > Frek Ai is an autonomous, Manus-style AI agent — **made by Chauhan Muzammil**.
 > It plans, researches the live internet, writes and runs real code in a sandbox,
-> installs npm/pip packages, and analyzes your files. It works the moment you
-> open it — **no API key required**.
+> installs npm/pip packages, packages ZIPs, and analyzes your files. It works
+> the moment you open it — **no API key required**.
+>
+> Accounts are **OTP-verified real Gmail only** (no fake accounts, no alts),
+> powered by a **credits economy**: 1,500 credits on sign up + 300 free every
+> day, plus referral rewards, vouchers and premium plans.
 
 ---
 
@@ -64,6 +68,7 @@ optional `GLM (Z.ai API)` provider or any BYOK provider (see §5).
 | `install_packages` | `bun add` for npm, `pip --target` for Python — packages persist |
 | `read_file` | Reads uploaded files, including entries **inside ZIP archives** |
 | `list_workspace_files` / `read_workspace_file` | Inspects files the agent created earlier |
+| `create_zip` | **Packages workspace files into a downloadable ZIP** served from `/api/files/…/raw?download=1` |
 | `web_search` | Live internet search |
 | `read_web_page` | Fetches a URL and extracts readable text for research |
 
@@ -114,18 +119,65 @@ persisted — reopening an old conversation still shows the plan that was used.
 
 ---
 
-## 4. Accounts & data
+## 4. Accounts: OTP-verified Gmail + alt checker
 
-- **Sign-in**: email + password (scrypt-hashed, `src/lib/auth.ts`), DB-backed
-  30-day sessions delivered two ways so sign-in works everywhere — an
-  `SameSite=None; Secure` httpOnly cookie **and** a Bearer token kept in
-  `localStorage` (`Authorization: Bearer …`) for cross-site preview iframes
-  where browsers block cookies.
+Frek Ai deliberately makes fake accounts impractical:
+
+1. **Gmail only** — `/api/auth/otp/*` accepts `@gmail.com` / `@googlemail.com`
+   addresses only. Disposable domains are block-listed too.
+2. **Canonical inbox identity** — Gmail ignores dots, so `f.r.e.k@gmail.com` is
+   the same inbox as `frek@gmail.com`; Frek treats them as one account
+   (`canonicalGmail()` in `src/lib/altguard.ts`).
+3. **OTP verification** — sign-up and sign-in require a 6-digit code:
+   `POST /api/auth/otp/request` → code (hashed with SHA-256, 10-minute expiry,
+   max 5 attempts, 45 s resend cooldown) → `POST /api/auth/otp/verify`.
+   Delivery uses Resend when `RESEND_API_KEY` + `RESEND_FROM` are set; the
+   sandbox preview surfaces the code in-app instead.
+4. **Network fingerprinting** — a salted SHA-256 of IP + user-agent
+   (`networkFromRequest`) throttles sign-ups to **3 accounts / network / day**
+   and OTP requests to **5 / email / hour** and **12 / network / day**.
+   Accounts sharing a fingerprint are auto-flagged (`altFlagged`).
+5. **Sessions** — 30-day DB-backed sessions via `SameSite=None; Secure`
+   httpOnly cookie **and** a Bearer token in `localStorage` for cross-site
+   preview iframes.
+
+## 4.1 Credits economy (coins, plans, referrals, vouchers)
+
+| Rule | Value |
+| --- | --- |
+| Sign-up bonus | **1,500 credits** |
+| Daily claim (24 h cooldown) | **+300 credits** |
+| Referral (both sides) | **+500 credits** |
+| Agent run (per assistant message) | −10 credits |
+| Sandbox tool call (`run_*`, `install_*`) | −4 credits |
+| Web tools (`web_search`, `read_web_page`) | −2 credits |
+| `create_zip` | −6 credits |
+| Plan reads, file reads, `update_plan` | free |
+| Per-message spend cap | 60 credits |
+
+- Every movement is written to the `CreditLedger` (type, amount, balance
+  after, note) and visible in the **Credits & rewards** dialog.
+- **Vouchers** (`Voucher` + `VoucherRedemption` tables, one redemption per
+  user): seeded codes `FREK-WELCOME` (+1000), `FREK500` (+500),
+  `BLACKFRIDAY` (+1500), `MUZAMMIL` (+2500).
+- **Referrals**: every account gets a unique `FRK-XXXXXX` code; when a new
+  user signs up with it, both sides get +500 (`applyReferral`).
+- **Plans**: `FREE` (default), `PRO` $9.99 → 12,000 credits/mo, `MAX` $29.99
+  → 50,000 credits/mo. Checkout is mocked at `POST /api/plans/checkout`
+  (instant activation, 30 days) — attach a real payment provider there.
+- The chat route enforces the balance **before** the run and per tool call
+  (`spendCredits`); the SSE stream ends with a `credits` event so the UI
+  badge stays live.
+
+## 4.2 Data & files
+
 - Every conversation is owned by a user (`Conversation.userId`) — list,
   read, rename, delete and chat routes all verify ownership server-side.
 - Uploads (images / ZIP / text) are stored on disk (`db/uploads/…`) with
   metadata in SQLite (`StoredFile`), so they can be re-sent to the model or
   previewed later.
+- ZIPs the agent builds are stored the same way and served with
+  `content-disposition: attachment` via `?download=1`.
 - Chat history, titles (auto-generated), tool results and plans are all
   persisted, so a refresh or sign-out never loses work.
 
@@ -136,10 +188,10 @@ persisted — reopening an old conversation still shows the plan that was used.
 | Provider | Models | Key |
 | --- | --- | --- |
 | **Frek Ai engine** (default) | Auto (GLM) — picked for you | none |
-| **GLM (Z.ai API)** | `glm-4.6`, `glm-4.5-air`, `glm-4.5-flash`, `glm-4.5`, `glm-4.5v` | Z.ai key |
+| **GLM (Z.ai API)** | `glm-4.6`, `glm-4.5`, `glm-4.5-air`, `glm-4.5-flash`, `glm-4.5v`, `glm-4-plus`, `glm-4-long`, `glm-4-flash` | Z.ai key |
 | OpenAI | `gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `gpt-4.1-mini`, `o4-mini` | OpenAI key |
 | Anthropic | `claude-sonnet-4-5`, `claude-opus-4-1`, `claude-3-7-sonnet`, `claude-3-5-haiku` | Anthropic key |
-| OpenRouter | `z-ai/glm-4.6`, `openai/gpt-4o`, `anthropic/claude-sonnet-4`, `google/gemini-2.5-flash`, `deepseek/deepseek-chat` | OpenRouter key |
+| OpenRouter | `z-ai/glm-4.6`, `z-ai/glm-4.5-air`, `openai/gpt-4o`, `anthropic/claude-sonnet-4`, `google/gemini-2.5-flash`, `deepseek/deepseek-chat` | OpenRouter key |
 | Groq | Llama 3.3 / Llama 4 Scout / Maverick | Groq key |
 | DeepSeek | `deepseek-chat`, `deepseek-reasoner` | DeepSeek key |
 | Custom | Any OpenAI-compatible endpoint | your endpoint |

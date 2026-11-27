@@ -1,9 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import {
+  ChevronRight,
+  Coins,
+  Crown,
   Loader2,
   MessageSquare,
   Moon,
@@ -11,7 +14,6 @@ import {
   Plus,
   Search,
   Settings,
-  Sparkles,
   Sun,
   Trash2,
 } from "lucide-react";
@@ -48,7 +50,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { authHeaders } from "@/lib/auth-token";
 import type { ConversationSummary } from "@/lib/types";
-import { useSettingsStore, useUiStore } from "@/lib/store";
+import { PLAN_LABELS, useCreditsStore, useSettingsStore, useUiStore } from "@/lib/store";
 
 export function ThemeToggle() {
   const { setTheme } = useTheme();
@@ -78,6 +80,10 @@ export function Sidebar({
 }) {
   const queryClient = useQueryClient();
   const setSettingsOpen = useUiStore((s) => s.setSettingsOpen);
+  const setCreditsOpen = useUiStore((s) => s.setCreditsOpen);
+  const setPlansOpen = useUiStore((s) => s.setPlansOpen);
+  const wallet = useCreditsStore((s) => s.wallet);
+  const loadWallet = useCreditsStore((s) => s.load);
   const provider = useSettingsStore((s) => s.settings.provider);
   const [search, setSearch] = useState("");
   const [renaming, setRenaming] = useState<ConversationSummary | null>(null);
@@ -152,21 +158,62 @@ export function Sidebar({
     setRenameValue(c.title);
   };
 
+  useEffect(() => {
+    if (activeId !== null || conversations.length === 0) void loadWallet();
+  }, [activeId, conversations.length, loadWallet]);
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground">
       {/* Brand */}
       <div className="flex items-center gap-2.5 px-4 pb-2 pt-4">
-        <span
-          className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm"
+        <img
+          src="/logo.png"
+          alt="Frek Ai logo"
+          className="size-8 shrink-0 rounded-xl"
           aria-hidden
-        >
-          <Sparkles className="size-4" />
-        </span>
+        />
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold leading-tight">Frek Ai</p>
           <p className="truncate text-[10px] text-muted-foreground">
             by Chauhan Muzammil
           </p>
+        </div>
+      </div>
+
+      {/* Plan card (Manus-style) */}
+      <div className="px-3 pb-2 pt-1">
+        <div className="rounded-xl border bg-card p-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-sm font-semibold">
+                <Crown className="size-3.5 text-primary" aria-hidden />
+                {PLAN_LABELS[wallet?.plan ?? "FREE"] ?? "Free"}
+              </p>
+              <p className="text-[10px] text-muted-foreground">Personal workspace</p>
+            </div>
+            <Button
+              size="sm"
+              className="h-7 px-3 text-xs"
+              onClick={() => setPlansOpen(true)}
+              aria-label="Upgrade plan"
+            >
+              Upgrade
+            </Button>
+          </div>
+          <div className="my-2 border-t border-sidebar-border" />
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 text-xs font-medium transition-colors hover:text-foreground"
+            onClick={() => setCreditsOpen(true)}
+            aria-label="Open credits and rewards"
+          >
+            <Coins className="size-3.5 shrink-0 text-primary" aria-hidden />
+            Credits
+            <span className="ml-auto flex items-center gap-1 font-mono tabular-nums text-muted-foreground">
+              {wallet?.balance ?? "…"}
+              <ChevronRight className="size-3" aria-hidden />
+            </span>
+          </button>
         </div>
       </div>
 

@@ -9,6 +9,10 @@ export interface SessionUser {
   id: string;
   email: string;
   name: string | null;
+  credits: number;
+  plan: string;
+  planExpiresAt: string | null;
+  referralCode: string;
 }
 
 // ---------------- passwords ----------------
@@ -97,7 +101,15 @@ export async function getSessionUser(req?: Request): Promise<SessionUser | null>
     await destroySession(token).catch(() => {});
     return null;
   }
-  return { id: session.user.id, email: session.user.email, name: session.user.name };
+  return {
+    id: session.user.id,
+    email: session.user.email,
+    name: session.user.name,
+    credits: session.user.credits,
+    plan: session.user.plan,
+    planExpiresAt: session.user.planExpiresAt?.toISOString() ?? null,
+    referralCode: session.user.referralCode,
+  };
 }
 
 // ---------------- validation ----------------

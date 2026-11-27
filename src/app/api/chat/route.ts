@@ -4,6 +4,7 @@ import { getSessionUser } from '@/lib/auth';
 import { runAgent } from '@/lib/agent';
 import { toAttachmentRef } from '@/lib/files';
 import { ProviderError } from '@/lib/providers';
+import { COSTS, spendCredits } from '@/lib/credits';
 import type { AttachmentRef, ChatStreamEvent, ModelSettings, StoredMessage, ToolCallInfo } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -59,6 +60,13 @@ export async function POST(req: NextRequest) {
     where: { id: conversationId, userId: user.id },
   });
   if (!conversation) return jsonError('Conversation not found', 404);
+
+  // Credit gate: every agent run costs base credits upfront.
+  const pre = await spendCredits(user.id, 'chat', COSTS.CHAT_MESSAGE, 'Agent run');
+  if (!pre.ok) {
+    const res = jsonError(pre.error ?? 'Not enough credits', 402);
+    return res;
+  }
 
   // Load attachment records
   const storedFiles = attachmentIds.length ? await db.storedFile.findMany({ where: { id: { in: attachmentIds } } }) : [];
@@ -133,7 +141,15 @@ export async function POST(req: NextRequest) {
           signal: req.signal,
           state,
           emit: send,
+          spendTool: async (toolName) => {
+            const cost = COSTS.TOOL[toolName] ?? COSTS.TOOL_DEFAULT;
+            if (cost <= 0) return { ok: true };
+            const r = await spendCredits(user.id, 'tool', cost, `Tool: ${toolName}`);
+            return r.ok ? { ok: true } : { ok: false, error: r.error };
+          },
         });
+        const fresh = await db.user.findUnique({ where: { id: user.id }, select: { credits: true } });
+        if (fresh) send({ type: 'credits', balance: fresh.credits });
         send({ type: 'done', usage: state.usage });
       } catch (e) {
         const aborted = req.signal.aborted;
@@ -144,6 +160,8 @@ export async function POST(req: NextRequest) {
               : `Error: ${e instanceof Error ? e.message : String(e)}`;
           send({ type: 'error', message: msg });
         }
+        const fresh = await db.user.findUnique({ where: { id: user.id }, select: { credits: true } }).catch(() => null);
+        if (fresh) send({ type: 'credits', balance: fresh.credits });
         send({ type: 'done', usage: state.usage });
       } finally {
         // persist assistant message (partial text on abort/error is kept)

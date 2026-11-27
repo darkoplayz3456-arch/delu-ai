@@ -8,11 +8,13 @@ import {
   Check,
   Copy,
   FileText,
+  Globe,
   ImageIcon,
   LayoutTemplate,
   Newspaper,
   Sigma,
   Sparkles,
+  Terminal,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -51,6 +53,102 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// ---- Activity strip (Manus-style "Ran N commands / Worked for Xm Ys") ----
+
+const COMMAND_TOOLS = new Set(["run_javascript", "run_python", "install_packages"]);
+
+interface Activity {
+  commands: number;
+  searches: number;
+  pages: number;
+  zips: number;
+  files: number;
+  elapsedMs: number;
+}
+
+function activityFromToolCalls(toolCalls: NonNullable<StoredMessage["toolCalls"]>): Activity {
+  const a: Activity = { commands: 0, searches: 0, pages: 0, zips: 0, files: 0, elapsedMs: 0 };
+  for (const tc of toolCalls) {
+    if (COMMAND_TOOLS.has(tc.name)) a.commands++;
+    else if (tc.name === "web_search") a.searches++;
+    else if (tc.name === "read_web_page") a.pages++;
+    else if (tc.name === "create_zip") a.zips++;
+    else if (tc.name === "read_file" || tc.name === "read_workspace_file") a.files++;
+  }
+  return a;
+}
+
+function formatElapsed(ms: number): string {
+  const total = Math.floor(ms / 1000);
+  if (total < 60) return `${total}s`;
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  if (m < 60) return `${m}m ${String(s).padStart(2, "0")}s`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
+function useStreamingElapsed(startedAt: string, active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+  const start = new Date(startedAt).getTime();
+  return Math.max(0, (active ? now : start) - start);
+}
+
+function ActivityStrip({
+  activity,
+  streaming,
+  startedAt,
+}: {
+  activity: Activity;
+  streaming: boolean;
+  startedAt: string;
+}) {
+  const elapsed = useStreamingElapsed(startedAt, streaming);
+  const items: string[] = [];
+  if (activity.commands) items.push(`Ran ${activity.commands} command${activity.commands === 1 ? "" : "s"}`);
+  if (activity.searches) items.push(`Searched the web ${activity.searches}×`);
+  if (activity.pages) items.push(`Read ${activity.pages} page${activity.pages === 1 ? "" : "s"}`);
+  if (activity.files) items.push(`Read ${activity.files} file${activity.files === 1 ? "" : "s"}`);
+  if (activity.zips) items.push(`Built ${activity.zips} ZIP${activity.zips === 1 ? "" : "s"}`);
+
+  const timeLabel = streaming || activity.elapsedMs ? formatElapsed(elapsed) : null;
+  if (!items.length && !timeLabel) return null;
+
+  return (
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground",
+        streaming && "border-primary/25 bg-primary/5",
+      )}
+      aria-label="Agent activity summary"
+    >
+      <Terminal className={cn("size-3.5 shrink-0", streaming ? "animate-pulse text-primary" : "text-muted-foreground")} aria-hidden />
+      {items.length > 0 ? (
+        items.map((label, i) => (
+          <span key={label} className="flex items-center gap-2">
+            {i > 0 && <span className="text-muted-foreground/50">·</span>}
+            {label}
+          </span>
+        ))
+      ) : (
+        <span>{streaming ? "Working…" : "Done"}</span>
+      )}
+      {timeLabel && (
+        <span className="flex items-center gap-2">
+          <span className="text-muted-foreground/50">·</span>
+          {streaming ? "working for" : "worked for"} {timeLabel}
+        </span>
+      )}
+      {streaming && <Globe className="size-3.5 shrink-0 animate-pulse text-primary/70" aria-hidden />}
+    </div>
+  );
 }
 
 function AttachmentChip({ attachment }: { attachment: AttachmentRef }) {
@@ -159,6 +257,14 @@ function AssistantMessage({
       </span>
 
       <div className="min-w-0 flex-1 space-y-2">
+        {message.toolCalls && message.toolCalls.length > 0 && (
+          <ActivityStrip
+            activity={activityFromToolCalls(message.toolCalls)}
+            streaming={streaming}
+            startedAt={message.createdAt}
+          />
+        )}
+
         {message.toolCalls && message.toolCalls.length > 0 && (
           <div className="space-y-2">
             {message.toolCalls.map((tc) => (

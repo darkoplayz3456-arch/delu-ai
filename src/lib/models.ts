@@ -17,6 +17,18 @@ export const PROVIDER_LABELS: Record<ProviderId, string> = {
   custom: 'Custom (OpenAI-compatible)',
 };
 
+/** Friendly display names for models (shown in the picker). */
+export const MODEL_LABELS: Record<string, string> = {
+  'glm-4.6': 'GLM-4.6 (flagship)',
+  'glm-4.5': 'GLM-4.5',
+  'glm-4.5-air': 'GLM-4.5-Air (fast)',
+  'glm-4.5-flash': 'GLM-4.5-Flash (fastest)',
+  'glm-4.5v': 'GLM-4.5V (vision)',
+  'glm-4-flash': 'GLM-4-Flash',
+  'glm-4-plus': 'GLM-4-Plus',
+  'glm-4-long': 'GLM-4-Long (128k)',
+};
+
 export const PROVIDER_BASE_URLS: Record<ProviderId, string> = {
   zai: '',
   zai_api: 'https://api.z.ai/api/paas/v4',
@@ -30,7 +42,16 @@ export const PROVIDER_BASE_URLS: Record<ProviderId, string> = {
 
 export const PROVIDER_MODELS: Record<ProviderId, string[]> = {
   zai: [],
-  zai_api: ['glm-4.6', 'glm-4.5-air', 'glm-4.5-flash', 'glm-4.5', 'glm-4.5v'],
+  zai_api: [
+    'glm-4.6',
+    'glm-4.5',
+    'glm-4.5-air',
+    'glm-4.5-flash',
+    'glm-4.5v',
+    'glm-4-plus',
+    'glm-4-long',
+    'glm-4-flash',
+  ],
   openai: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini', 'o4-mini'],
   anthropic: [
     'claude-sonnet-4-5-20250929',
@@ -40,6 +61,7 @@ export const PROVIDER_MODELS: Record<ProviderId, string[]> = {
   ],
   openrouter: [
     'z-ai/glm-4.6',
+    'z-ai/glm-4.5-air',
     'openai/gpt-4o',
     'anthropic/claude-sonnet-4',
     'google/gemini-2.5-flash',

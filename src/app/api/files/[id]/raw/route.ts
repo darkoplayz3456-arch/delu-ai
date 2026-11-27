@@ -28,9 +28,10 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   try {
     const buf = await readFile(abs);
     const mime = entry ? guessMime(entry) : file.mime;
+    const download = req.nextUrl.searchParams.get('download') === '1';
     const headers: Record<string, string> = {
       'content-type': mime || 'application/octet-stream',
-      'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(entry ?? file.name)}`,
+      'content-disposition': `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(entry ?? file.name)}`,
       'cache-control': 'private, max-age=3600',
     };
     return new Response(new Uint8Array(buf), { headers });

@@ -6,6 +6,7 @@ import {
   sessionCookieOptions,
   verifyPassword,
 } from '@/lib/auth';
+import { canonicalGmail, isGmailAddress } from '@/lib/altguard';
 
 export const runtime = 'nodejs';
 
@@ -27,15 +28,32 @@ export async function POST(req: NextRequest) {
   if (!email || !password) {
     return NextResponse.json({ error: 'Email and password are required' }, { status: 400 });
   }
+  if (!isGmailAddress(email)) {
+    return NextResponse.json(
+      { error: 'Only real Gmail addresses work on Frek Ai — use yourname@gmail.com' },
+      { status: 400 },
+    );
+  }
 
-  const user = await db.user.findUnique({ where: { email } });
+  const user =
+    (await db.user.findUnique({ where: { email } })) ??
+    (await db.user.findUnique({ where: { email: canonicalGmail(email) } }));
+
   if (!user || !verifyPassword(password, user.passwordHash)) {
-    return NextResponse.json({ error: 'Incorrect email or password' }, { status: 401 });
+    return NextResponse.json({ error: 'Incorrect Gmail or password' }, { status: 401 });
   }
 
   const { token, expiresAt } = await createSession(user.id);
   const res = NextResponse.json({
-    user: { id: user.id, email: user.email, name: user.name },
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      credits: user.credits,
+      plan: user.plan,
+      planExpiresAt: user.planExpiresAt?.toISOString() ?? null,
+      referralCode: user.referralCode,
+    },
     token,
   });
   res.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(expiresAt));

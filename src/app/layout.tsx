@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import "highlight.js/styles/github-dark.min.css";
@@ -18,7 +18,17 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Frek Ai — by Chauhan Muzammil",
   description:
-    "Frek Ai is an autonomous AI agent by Chauhan Muzammil: it plans, researches the live web, writes and runs code in a sandbox, installs packages and analyzes your files — no API key required.",
+    "Frek Ai is an autonomous AI agent by Chauhan Muzammil: it plans, researches the live web, writes and runs code in a sandbox, packages ZIPs and analyzes your files — no API key required. OTP-verified Gmail accounts, credits, referrals and premium plans.",
+  icons: {
+    icon: "/logo.png",
+    apple: "/logo.png",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0a0a0a",
+  width: "device-width",
+  initialScale: 1,
 };
 
 export default function RootLayout({

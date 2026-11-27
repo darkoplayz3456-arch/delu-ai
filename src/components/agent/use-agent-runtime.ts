@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { streamChat, type StreamChatHandle } from "@/lib/chat-client";
 import { authHeaders } from "@/lib/auth-token";
-import { consoleEntryFromToolOutput, useSettingsStore, useUiStore } from "@/lib/store";
+import { consoleEntryFromToolOutput, useCreditsStore, useSettingsStore, useUiStore } from "@/lib/store";
 import type {
   AttachmentRef,
   ConversationDetail,
@@ -252,9 +252,13 @@ export function useAgentRuntime() {
                 setTitle(t);
                 void queryClient.invalidateQueries({ queryKey: ["conversations"] });
               },
+              onCredits: (balance) => {
+                useCreditsStore.getState().setBalance(balance);
+              },
               onDone: () => {
                 abortRef.current = null;
                 setStreaming(false);
+                void useCreditsStore.getState().load();
                 if (convId) {
                   void queryClient.invalidateQueries({ queryKey: ["conversations"] });
                   void refetchDetail(convId);

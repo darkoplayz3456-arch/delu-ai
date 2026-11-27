@@ -117,6 +117,7 @@ export type ChatStreamEvent =
   | { type: 'tool_end'; id: string; ok: boolean; output: string }
   | { type: 'error'; message: string }
   | { type: 'title'; title: string }
+  | { type: 'credits'; balance: number }
   | { type: 'done'; usage?: ChatUsage };
 
 // ---- Sandbox ----

@@ -6,12 +6,16 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Check,
   ChevronsUpDown,
+  Coins,
+  Crown,
+  Gift,
   Loader2,
   LogOut,
   PanelLeft,
   PanelRight,
   Settings2,
   Sparkles,
+  Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,21 +39,21 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { PROVIDER_LABELS, PROVIDER_MODELS } from "@/lib/models";
+import { MODEL_LABELS, PROVIDER_LABELS, PROVIDER_MODELS } from "@/lib/models";
 import type { AttachmentRef } from "@/lib/types";
-import { useAuthStore, useSettingsStore, useUiStore } from "@/lib/store";
+import { PLAN_LABELS, useAuthStore, useCreditsStore, useSettingsStore, useUiStore } from "@/lib/store";
 import Sidebar, { ThemeToggle } from "@/components/agent/Sidebar";
 import ChatMessages from "@/components/agent/ChatMessages";
 import ChatInput from "@/components/agent/ChatInput";
 import ArtifactPanel from "@/components/agent/ArtifactPanel";
 import AuthScreen, { AuthSplash } from "@/components/agent/AuthScreen";
 import { SettingsDialog } from "@/components/agent/SettingsDialog";
+import { CreditsDialog, PlansDialog } from "@/components/agent/CreditsDialog";
 import { useAgentRuntime, useIsDesktop } from "@/components/agent/use-agent-runtime";
 
 function modelBadgeLabel(provider: string, model: string): string {
-  if (provider === "zai") return "Frek Ai engine";
-  if (model) return model;
-  return PROVIDER_LABELS[provider as keyof typeof PROVIDER_LABELS] ?? provider;
+  if (provider === "zai") return "Frek Engine (Auto)";
+  return MODEL_LABELS[model] ?? model ?? "";
 }
 
 /** Quick model switcher — no need to open the full settings dialog. */
@@ -72,12 +76,16 @@ function ModelPicker() {
         >
           <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden />
           <span className="truncate text-xs">
-            {modelBadgeLabel(settings.provider, settings.model)}
+            {settings.provider === "zai"
+              ? "Frek Engine (Auto)"
+              : modelBadgeLabel(settings.provider, settings.model) ||
+                PROVIDER_LABELS[settings.provider as keyof typeof PROVIDER_LABELS] ||
+                settings.provider}
           </span>
           <ChevronsUpDown className="size-3 shrink-0 text-muted-foreground" aria-hidden />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-60">
+      <DropdownMenuContent align="end" className="w-64">
         {models.length > 0 ? (
           models.map((m) => (
             <DropdownMenuItem
@@ -85,14 +93,14 @@ function ModelPicker() {
               onClick={() => setSettings({ model: m })}
               className="justify-between"
             >
-              <span className="min-w-0 truncate">{m}</span>
+              <span className="min-w-0 truncate">{MODEL_LABELS[m] ?? m}</span>
               {current === m && <Check className="size-3.5 shrink-0 text-primary" aria-hidden />}
             </DropdownMenuItem>
           ))
         ) : (
           <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-            Auto (GLM) — the built-in engine picks the right model for you.
-            Add a provider key for explicit model selection.
+            Frek Engine (Auto) — the built-in engine picks the right GLM model
+            for you. Add a provider key for explicit model selection.
           </DropdownMenuLabel>
         )}
         <DropdownMenuSeparator />
@@ -108,8 +116,16 @@ function ModelPicker() {
 function UserMenu() {
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
+  const setCreditsOpen = useUiStore((s) => s.setCreditsOpen);
+  const setPlansOpen = useUiStore((s) => s.setPlansOpen);
+  const wallet = useCreditsStore((s) => s.wallet);
+  const loadCredits = useCreditsStore((s) => s.load);
   const displayName = user?.name || user?.email?.split("@")[0] || "You";
   const initial = displayName.charAt(0).toUpperCase();
+
+  useEffect(() => {
+    void loadCredits();
+  }, [loadCredits]);
 
   return (
     <DropdownMenu>
@@ -128,9 +144,15 @@ function UserMenu() {
           </span>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52">
+      <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuLabel className="flex flex-col">
-          <span className="truncate text-sm font-medium">{displayName}</span>
+          <span className="flex items-center gap-1.5 truncate text-sm font-medium">
+            {displayName}
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+              <Crown className="size-2.5" aria-hidden />
+              {PLAN_LABELS[wallet?.plan ?? user?.plan ?? "FREE"] ?? "Free"}
+            </span>
+          </span>
           {user?.email && (
             <span className="truncate text-xs font-normal text-muted-foreground">
               {user.email}
@@ -138,12 +160,64 @@ function UserMenu() {
           )}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => setCreditsOpen(true)}>
+          <Coins className="size-4" aria-hidden />
+          {wallet?.balance ?? user?.credits ?? "…"} credits — rewards
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => setPlansOpen(true)}>
+          <Zap className="size-4" aria-hidden />
+          Upgrade plan
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => setCreditsOpen(true)}>
+          <Gift className="size-4" aria-hidden />
+          Refer & earn +500
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => void signOut()}>
           <LogOut className="size-4" aria-hidden />
           Sign out
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+function CreditsBadge() {
+  const wallet = useCreditsStore((s) => s.wallet);
+  const load = useCreditsStore((s) => s.load);
+  const setCreditsOpen = useUiStore((s) => s.setCreditsOpen);
+  const loadCredits = useCreditsStore((s) => s.load);
+
+  useEffect(() => {
+    void loadCredits();
+  }, [loadCredits]);
+
+  useEffect(() => {
+    if (wallet?.canClaimNow) void load();
+  }, [wallet?.canClaimNow, load]);
+
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="relative h-8 gap-1.5 px-2.5"
+      onClick={() => setCreditsOpen(true)}
+      aria-label="Open credits and rewards"
+    >
+      <Coins className="size-3.5 shrink-0 text-primary" aria-hidden />
+      <span className="font-mono text-xs font-semibold tabular-nums">
+        {wallet?.balance ?? "…"}
+      </span>
+      {wallet?.canClaimNow && (
+        <span
+          className="absolute -right-0.5 -top-0.5 flex size-2.5"
+          aria-label="Daily bonus ready to claim"
+        >
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-60" />
+          <span className="relative inline-flex size-2.5 rounded-full bg-primary" />
+        </span>
+      )}
+    </Button>
   );
 }
 
@@ -216,6 +290,7 @@ function ChatAppInner() {
 
         <ModelPicker />
 
+        <CreditsBadge />
         <ThemeToggle />
         <UserMenu />
 
@@ -318,6 +393,8 @@ function ChatAppInner() {
       </Sheet>
 
       <SettingsDialog />
+      <CreditsDialog />
+      <PlansDialog />
     </div>
   );
 }
