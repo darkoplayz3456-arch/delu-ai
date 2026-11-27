@@ -118,6 +118,7 @@ export type ChatStreamEvent =
   | { type: 'error'; message: string }
   | { type: 'title'; title: string }
   | { type: 'credits'; balance: number }
+  | { type: 'voucher'; code: string; credits: number }
   | { type: 'done'; usage?: ChatUsage };
 
 // ---- Sandbox ----

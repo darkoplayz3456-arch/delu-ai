@@ -14,6 +14,7 @@ import {
   PanelLeft,
   PanelRight,
   Settings2,
+  Smartphone,
   Sparkles,
   Zap,
 } from "lucide-react";
@@ -122,10 +123,27 @@ function UserMenu() {
   const loadCredits = useCreditsStore((s) => s.load);
   const displayName = user?.name || user?.email?.split("@")[0] || "You";
   const initial = displayName.charAt(0).toUpperCase();
+  const [installEvt, setInstallEvt] = useState<Event | null>(null);
 
   useEffect(() => {
     void loadCredits();
   }, [loadCredits]);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallEvt(e);
+    };
+    window.addEventListener("beforeinstallprompt", handler);
+    return () => window.removeEventListener("beforeinstallprompt", handler);
+  }, []);
+
+  const installApp = async () => {
+    if (!installEvt) return;
+    const promptEvt = installEvt as Event & { prompt: () => Promise<void> };
+    await promptEvt.prompt();
+    setInstallEvt(null);
+  };
 
   return (
     <DropdownMenu>
@@ -172,6 +190,12 @@ function UserMenu() {
           <Gift className="size-4" aria-hidden />
           Refer & earn +500
         </DropdownMenuItem>
+        {installEvt && (
+          <DropdownMenuItem onClick={() => void installApp()}>
+            <Smartphone className="size-4" aria-hidden />
+            Install app (Android / Desktop)
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => void signOut()}>
           <LogOut className="size-4" aria-hidden />

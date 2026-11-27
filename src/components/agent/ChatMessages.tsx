@@ -64,18 +64,30 @@ interface Activity {
   searches: number;
   pages: number;
   zips: number;
-  files: number;
+  filesRead: number;
+  filesWritten: number;
   elapsedMs: number;
 }
 
+function countWorkspaceFiles(result: string | undefined): number {
+  if (!result) return 0;
+  const match = result.match(/--- workspace changes ---\n([\s\S]*?)--- end workspace changes ---/);
+  if (!match) return 0;
+  return match[1].split("\n").filter((l) => l.trim().startsWith("+")).length;
+}
+
 function activityFromToolCalls(toolCalls: NonNullable<StoredMessage["toolCalls"]>): Activity {
-  const a: Activity = { commands: 0, searches: 0, pages: 0, zips: 0, files: 0, elapsedMs: 0 };
+  const a: Activity = { commands: 0, searches: 0, pages: 0, zips: 0, filesRead: 0, filesWritten: 0, elapsedMs: 0 };
   for (const tc of toolCalls) {
     if (COMMAND_TOOLS.has(tc.name)) a.commands++;
     else if (tc.name === "web_search") a.searches++;
     else if (tc.name === "read_web_page") a.pages++;
     else if (tc.name === "create_zip") a.zips++;
-    else if (tc.name === "read_file" || tc.name === "read_workspace_file") a.files++;
+    else if (tc.name === "publish_website") a.zips += 0;
+    else if (tc.name === "read_file" || tc.name === "read_workspace_file") a.filesRead++;
+    if (tc.name === "run_javascript" || tc.name === "run_python") {
+      a.filesWritten += countWorkspaceFiles(tc.result);
+    }
   }
   return a;
 }
@@ -113,9 +125,10 @@ function ActivityStrip({
   const elapsed = useStreamingElapsed(startedAt, streaming);
   const items: string[] = [];
   if (activity.commands) items.push(`Ran ${activity.commands} command${activity.commands === 1 ? "" : "s"}`);
+  if (activity.filesWritten) items.push(`Wrote ${activity.filesWritten} file${activity.filesWritten === 1 ? "" : "s"}`);
   if (activity.searches) items.push(`Searched the web ${activity.searches}×`);
   if (activity.pages) items.push(`Read ${activity.pages} page${activity.pages === 1 ? "" : "s"}`);
-  if (activity.files) items.push(`Read ${activity.files} file${activity.files === 1 ? "" : "s"}`);
+  if (activity.filesRead) items.push(`Read ${activity.filesRead} file${activity.filesRead === 1 ? "" : "s"}`);
   if (activity.zips) items.push(`Built ${activity.zips} ZIP${activity.zips === 1 ? "" : "s"}`);
 
   const timeLabel = streaming || activity.elapsedMs ? formatElapsed(elapsed) : null;

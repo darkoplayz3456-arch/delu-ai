@@ -6,6 +6,7 @@ import { db } from './db';
 import { providerChat, ProviderError } from './providers';
 import { runCode, installPackages, listWorkspaceFiles, readWorkspaceFile, formatSandboxForTool, WORKSPACE_ROOT } from './sandbox';
 import { UPLOAD_ROOT, getStoredFile, readStoredText } from './files';
+import { HOSTING_QUOTA, planDef } from './credits';
 import { zipSync } from 'fflate';
 import type {
   AgentImage,
@@ -148,6 +149,20 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'publish_website',
+    description:
+      'Publish the HTML/CSS/JS files in the sandbox workspace as a live website on Frek hosting (a public URL like /s/my-site that anyone can open). ' +
+      'Use AFTER building a working site in the workspace (needs an index.html entry). The user can also publish/unpublish from the Files panel.',
+    parameters: {
+      type: 'object',
+      properties: {
+        slug: { type: 'string', description: 'URL slug for the site, e.g. "todo-app" (optional — auto-generated if omitted)' },
+        entry: { type: 'string', description: 'Entry HTML file, default "index.html"' },
+      },
+      required: [],
+    },
+  },
+  {
     name: 'web_search',
     description: 'Search the public internet. Returns a list of results with title, url, snippet and date. Use for research, facts, docs, news.',
     parameters: {
@@ -192,26 +207,38 @@ VIBE (important):
 Today's date: ${now}.
 
 You have real tools you can call to act, not just talk:
-- run_javascript / run_python: execute real code in a persistent Linux sandbox workspace (timeout 30s). console.log/print goes back to you. npm imports are auto-installed; pip packages via install_packages. Files created in the workspace persist between runs and are visible to the user.
+- run_javascript / run_python: execute real code in a persistent Linux sandbox workspace (timeout 30s). console.log/print goes back to you. npm imports are auto-installed; pip packages via install_packages. Files created in the workspace persist between runs and are visible to the user (the UI even shows WHICH files you wrote after each run).
 - install_packages: install npm or pip packages into the sandbox.
 - read_file: read the user's uploaded files (including entries inside ZIP archives).
 - list_workspace_files / read_workspace_file: inspect files created by earlier code runs.
-- create_zip: bundle workspace files into a downloadable ZIP and give the user the link.
+- create_zip: bundle workspace files into a downloadable ZIP. PREMIUM: ZIP export works only for Pro and Max users. If the user is on Free and asks for a zip, politely tell them ZIP export is a Pro feature and continue otherwise.
+- publish_website: publish the workspace as a LIVE hosted website at a public /s/{slug} URL on Frek hosting (every plan can host; Free gets 1 site, Pro 5, Max 20).
 - web_search / read_web_page: live internet access for research.
 
-How to behave:
-- WORK LIKE A TRUE AGENT (plan, build, deliver):
-  1. For any non-trivial request, FIRST call update_plan with a short task list (3-7 steps, first step in_progress, last step "Summarize results" or similar).
-  2. Execute the steps with your tools. Every time you START a step, call update_plan again marking it in_progress and the finished ones completed. Keep earlier completed tasks in the list.
-  3. When everything is done, call update_plan one last time with all tasks completed, then write the final answer.
-  4. Skip update_plan only for trivial one-shot questions (quick facts, small talk, single simple tool call).
-- When the user asks for computation, data analysis, charts, file processing, or anything verifiable: ACTUALLY run code and use the real result in your answer. Never fabricate computed numbers.
-- When the user asks you to build something (website, app, script, project): build it as real files in the workspace, verify it runs, and if they might want to keep it, offer/create a ZIP with create_zip.
-- When the user asks about current events, docs, versions, prices, or anything you are unsure about: use web_search, then read_web_page on the best results, and cite sources as markdown links.
-- If a run fails, read the error, fix the code, and try again. Install missing packages instead of giving up.
-- For images the user uploads: analyze what they show in detail (content, text, colors, quality) when asked.
+HOW TO PLAN (GLM/Manus style — very important):
+- For any non-trivial request FIRST call update_plan with 3-8 short, action-verb tasks that read like a build log, e.g.:
+  1. "Research requirements and references"
+  2. "Design page structure and files"
+  3. "Building the frontend (index.html)"
+  4. "Styling with CSS animations"
+  5. "Adding JavaScript interactions"
+  6. "Running smoke tests in sandbox"
+  7. "Fixing bugs (error handling)"
+  8. "Packaging deliverables (zip / host / summarize)"
+- ALWAYS mark the step you are about to start as in_progress (one at a time), and completed steps as completed — call update_plan EVERY time you switch steps. The user watches this list live.
+- When a run fails, rename the current step to include the fix, e.g. "Fixing NameError in factors.py" and mark it in_progress while you repair it.
+- Last step should always wrap up: summarize results / package deliverables.
+- Skip update_plan only for trivial one-shot questions.
+
+HOW TO BUILD (deliver real files):
+- For web/apps/games: write REAL files into the workspace with clear names — index.html, styles.css, app.js. Make index.html self-contained enough to preview (inline or relative paths only, no build step, no server code). The user gets a Preview button for HTML files and can publish with publish_website.
+- When you finish a web project: mention that Preview is available in the Files panel, offer to publish it live, and (for Pro/Max) offer the ZIP.
+- When the user asks for computation, data analysis, charts, file processing: ACTUALLY run code and use the real result. Never fabricate computed numbers.
+- When unsure about facts/docs/versions/prices: use web_search then read_web_page; cite sources as markdown links.
+- If a run fails: read the error, fix the code, re-run. Install missing packages instead of giving up.
+- For images the user uploads: analyze what they show in detail when asked.
 - Write clean markdown: headings, lists, tables, fenced code blocks with language tags.
-- The sandbox workspace root is shared: anything you save there (e.g. result.json, chart.png) can be opened by the user in the Files panel. Mention files you created.`;
+- The sandbox workspace root is shared: everything you save is visible to the user in the Files panel.`;
 }
 
 // ---------------- attachment context ----------------
@@ -295,6 +322,47 @@ function truncateToolOutput(out: string): string {
   return out.slice(0, MAX_TOOL_OUTPUT) + `\n... [tool output truncated, ${out.length - MAX_TOOL_OUTPUT} more chars]`;
 }
 
+export interface WorkspaceDeltaEntry {
+  path: string;
+  size: number;
+  change: 'added' | 'modified' | 'removed';
+}
+
+/**
+ * Diffs the sandbox workspace before/after a run so the UI can show exactly
+ * which files the agent wrote/edited (GLM-style file feed).
+ */
+async function diffWorkspace(
+  before: Map<string, number>,
+): Promise<WorkspaceDeltaEntry[]> {
+  const after = await listWorkspaceFiles();
+  const delta: WorkspaceDeltaEntry[] = [];
+  const afterMap = new Map(after.map((f) => [f.path, f.size]));
+  for (const [path, size] of afterMap) {
+    if (!before.has(path)) delta.push({ path, size, change: 'added' });
+    else if (before.get(path) !== size) delta.push({ path, size, change: 'modified' });
+  }
+  for (const [path] of before) {
+    if (!afterMap.has(path)) delta.push({ path, size: 0, change: 'removed' });
+  }
+  return delta.sort((a, b) => Math.abs(b.size) - Math.abs(a.size));
+}
+
+function formatWorkspaceDelta(delta: WorkspaceDeltaEntry[]): string {
+  if (!delta.length) return '';
+  const lines = delta.slice(0, 30).map((d) => {
+    const mark = d.change === 'removed' ? '-' : '+';
+    return `${mark} ${d.path}${d.change === 'removed' ? '' : ` (${(d.size / 1024).toFixed(1)} KB)`}`;
+  });
+  const more = delta.length > 30 ? `\n... and ${delta.length - 30} more` : '';
+  return `\n\n--- workspace changes ---\n${lines.join('\n')}${more}\n--- end workspace changes ---`;
+}
+
+async function snapshotWorkspace(): Promise<Map<string, number>> {
+  const files = await listWorkspaceFiles();
+  return new Map(files.map((f) => [f.path, f.size]));
+}
+
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   return Promise.race([
     p,
@@ -320,7 +388,12 @@ async function htmlToText(html: string): Promise<string> {
     .trim();
 }
 
-export async function executeTool(name: string, argsJson: string): Promise<{ ok: boolean; output: string }> {
+export interface ToolContext {
+  userId?: string;
+  userPlan?: string;
+}
+
+export async function executeTool(name: string, argsJson: string, ctx: ToolContext = {}): Promise<{ ok: boolean; output: string }> {
   let args: Record<string, unknown> = {};
   try {
     args = argsJson ? (JSON.parse(argsJson) as Record<string, unknown>) : {};
@@ -347,12 +420,16 @@ export async function executeTool(name: string, argsJson: string): Promise<{ ok:
         return { ok: true, output: `Plan updated (${titles.length} tasks):\n${titles.map((t, i) => `${i + 1}. ${t}`).join('\n')}` };
       }
       case 'run_javascript': {
+        const snap = await snapshotWorkspace();
         const r = await withTimeout(runCode('javascript', String(args.code ?? '')), TOOL_TIMEOUT_MS, 'JavaScript execution');
-        return { ok: r.ok, output: formatSandboxForTool(r) };
+        const delta = await diffWorkspace(snap);
+        return { ok: r.ok, output: formatSandboxForTool(r) + formatWorkspaceDelta(delta) };
       }
       case 'run_python': {
+        const snap = await snapshotWorkspace();
         const r = await withTimeout(runCode('python', String(args.code ?? '')), TOOL_TIMEOUT_MS, 'Python execution');
-        return { ok: r.ok, output: formatSandboxForTool(r) };
+        const delta = await diffWorkspace(snap);
+        return { ok: r.ok, output: formatSandboxForTool(r) + formatWorkspaceDelta(delta) };
       }
       case 'install_packages': {
         const eco = args.ecosystem === 'pip' ? 'pip' : 'npm';
@@ -378,6 +455,14 @@ export async function executeTool(name: string, argsJson: string): Promise<{ ok:
         return { ok: true, output: truncateToolOutput(`${r.text ?? ''}${r.truncated ? '\n... [truncated]' : ''}`) };
       }
       case 'create_zip': {
+        const plan = (ctx.userPlan ?? 'FREE').toUpperCase();
+        if (plan === 'FREE') {
+          return {
+            ok: false,
+            output:
+              'ZIP export is a **Pro/Max premium feature**. Tell the user politely: upgrade to Pro ($9.99/mo) in the Credits dialog to unlock ZIP downloads, website hosting slots and more. You can still finish the work in the workspace.',
+          };
+        }
         const files = await listWorkspaceFiles();
         if (!files.length) return { ok: false, output: 'The workspace is empty — nothing to zip yet. Build some files first.' };
 
@@ -430,6 +515,56 @@ export async function executeTool(name: string, argsJson: string): Promise<{ ok:
             `Download link: [${zipName}](/api/files/${fileId}/raw?download=1)\n` +
             `Contents:\n${listed}${more}${skippedNote}\n\n` +
             `Share the download link with the user as markdown.`,
+        };
+      }
+      case 'publish_website': {
+        if (!ctx.userId) return { ok: false, output: 'You must be signed in to publish websites.' };
+
+        const plan = (ctx.userPlan ?? 'FREE').toUpperCase();
+        const quota = HOSTING_QUOTA[plan] ?? 1;
+        const count = await db.hostedSite.count({ where: { userId: ctx.userId, status: 'ACTIVE' } });
+        if (count >= quota) {
+          return {
+            ok: false,
+            output: `Hosting quota reached: the ${plan} plan allows ${quota} live site${quota === 1 ? '' : 's'}. Tell the user they can unpublish an old site in the Files panel or upgrade for more slots.`,
+          };
+        }
+
+        const workspaceFiles = await listWorkspaceFiles();
+        if (!workspaceFiles.length) return { ok: false, output: 'The workspace is empty — build the site first.' };
+
+        const entry = (typeof args.entry === 'string' && args.entry.trim()) || 'index.html';
+        const entryExists = workspaceFiles.some((f) => f.path === entry);
+        const anyHtml = workspaceFiles.some((f) => f.path.toLowerCase().endsWith('.html'));
+        if (!entryExists && !anyHtml) {
+          return { ok: false, output: 'No HTML entry file found. Build an index.html (or pass another entry) before publishing.' };
+        }
+        const entryPath = entryExists ? entry : workspaceFiles.find((f) => f.path.toLowerCase().endsWith('.html'))!.path;
+
+        // slug: requested -> sanitized; else auto from entry dir or random
+        let slug = typeof args.slug === 'string' ? args.slug.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40) : '';
+        if (!slug) slug = `site-${randomBytes(3).toString('hex')}`;
+        if (/^(api|s|api-|_next)$/.test(slug)) slug = `${slug}-app`;
+
+        const clash = await db.hostedSite.findUnique({ where: { slug } });
+        if (clash) {
+          if (clash.userId === ctx.userId) {
+            // republish over the same slug
+            await db.hostedSite.update({ where: { id: clash.id }, data: { entryPath, updatedAt: new Date() } });
+            return {
+              ok: true,
+              output: `Site republished at **[https://your-app/s/${slug}](/s/${slug})** (entry: ${entryPath}). The URL is live — share it with the user as markdown.`,
+            };
+          }
+          slug = `${slug}-${randomBytes(2).toString('hex')}`;
+        }
+
+        await db.hostedSite.create({
+          data: { slug, userId: ctx.userId, entryPath },
+        });
+        return {
+          ok: true,
+          output: `Website published and LIVE at **[https://your-app/s/${slug}](/s/${slug})** (entry: ${entryPath}, ${workspaceFiles.length} workspace files served). Share the link with the user as markdown — anyone can open it. It also appears in their Files panel under Hosting.`,
         };
       }
       case 'web_search': {
@@ -490,6 +625,9 @@ export interface RunAgentOptions {
   state: RunState;
   /** Called before each tool call; when it returns ok:false the run stops (e.g. out of credits). */
   spendTool?: (toolName: string) => Promise<{ ok: boolean; error?: string }>;
+  /** Owner of the run — enables premium tools (zip) and hosting. */
+  userId?: string;
+  userPlan?: string;
 }
 
 export function mapHistoryToAgentMessages(history: StoredMessage[]): AgentMessage[] {
@@ -571,7 +709,7 @@ export async function runAgent(opts: RunAgentOptions): Promise<void> {
 
       emit({ type: 'tool_start', id: tc.id, name: tc.name, args: tc.args });
 
-      const { ok, output } = await executeTool(tc.name, tc.args);
+      const { ok, output } = await executeTool(tc.name, tc.args, { userId: opts.userId, userPlan: opts.userPlan });
       state.toolCalls.push({ id: tc.id, name: tc.name, args: tc.args, result: output, ok });
       emit({ type: 'tool_end', id: tc.id, ok, output });
 

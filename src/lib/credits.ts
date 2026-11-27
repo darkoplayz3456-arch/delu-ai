@@ -19,6 +19,7 @@ export const COSTS = {
     web_search: 2,
     read_web_page: 2,
     create_zip: 6,
+    publish_website: 8,
     read_file: 0,
     list_workspace_files: 0,
     read_workspace_file: 0,
@@ -28,6 +29,14 @@ export const COSTS = {
 };
 
 export type PlanId = 'FREE' | 'PRO' | 'MAX';
+
+export const HOSTING_QUOTA: Record<string, number> = { FREE: 1, PRO: 5, MAX: 20 };
+
+// ---- mercy vouchers (auto-granted when a user runs low) ----
+
+export const MERCY_THRESHOLD = 100;
+export const MERCY_CREDITS = 400;
+export const MERCY_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 export interface PlanDef {
   id: PlanId;
@@ -223,6 +232,9 @@ export async function redeemVoucher(userId: string, rawCode: string): Promise<{ 
   await seedVouchers();
   const voucher = await db.voucher.findUnique({ where: { code } });
   if (!voucher || !voucher.active) return { ok: false, error: 'That voucher code does not exist' };
+  if (voucher.userId && voucher.userId !== userId) {
+    return { ok: false, error: 'This voucher is locked to another account' };
+  }
   if (voucher.expiresAt && voucher.expiresAt.getTime() < Date.now()) return { ok: false, error: 'This voucher has expired' };
   if (voucher.redeemedCount >= voucher.maxRedemptions) return { ok: false, error: 'This voucher is fully redeemed' };
 
@@ -237,6 +249,40 @@ export async function redeemVoucher(userId: string, rawCode: string): Promise<{ 
   await db.voucher.update({ where: { id: voucher.id }, data: { redeemedCount: { increment: 1 } } });
   const balance = await grantCredits(userId, 'voucher', voucher.credits, `Voucher ${voucher.code}`);
   return { ok: true, credits: voucher.credits, balance };
+}
+
+/**
+ * Auto-grants a personal "mercy" voucher when the user is running low.
+ * Called after an agent run. At most one per 24h per user. The voucher is
+ * locked to the user's account (Voucher.userId) and expires in 3 days.
+ */
+export async function maybeGrantMercyVoucher(userId: string): Promise<{ code: string; credits: number } | null> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { credits: true } });
+  if (!user || user.credits > MERCY_THRESHOLD) return null;
+
+  const cooldownAgo = new Date(Date.now() - MERCY_COOLDOWN_MS);
+  const recent = await db.voucher.findFirst({ where: { userId, createdAt: { gte: cooldownAgo } } });
+  if (recent) return null;
+
+  for (let i = 0; i < 5; i++) {
+    const suffix = randomBytes(4).toString('hex').toUpperCase();
+    const code = `FREK-BOOST-${suffix}`;
+    try {
+      await db.voucher.create({
+        data: {
+          code,
+          credits: MERCY_CREDITS,
+          userId,
+          maxRedemptions: 1,
+          expiresAt: new Date(Date.now() + 3 * DAY_MS),
+        },
+      });
+      return { code, credits: MERCY_CREDITS };
+    } catch {
+      /* code clash — retry */
+    }
+  }
+  return null;
 }
 
 // ---------------- plans (mock checkout) ----------------

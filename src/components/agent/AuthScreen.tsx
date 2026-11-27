@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/input-otp";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/lib/store";
+import { TermsDialog } from "@/components/agent/TermsDialog";
 
 type Mode = "signin" | "signup";
 type SigninMethod = "password" | "otp";
@@ -85,6 +86,8 @@ export function AuthScreen() {
   const [referral, setReferral] = useState("");
   const [showReferral, setShowReferral] = useState(false);
   const [code, setCode] = useState("");
+  const [agreedTerms, setAgreedTerms] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
 
   const [devCode, setDevCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -140,6 +143,11 @@ export function AuthScreen() {
     e.preventDefault();
     if (pending) return;
     resetFormError();
+
+    if (mode === "signup" && !agreedTerms) {
+      setError("Please accept the Terms & Conditions to continue.");
+      return;
+    }
 
     if (mode === "signin" && signinMethod === "password") {
       setPending(true);
@@ -362,6 +370,33 @@ export function AuthScreen() {
                   </div>
                 )}
 
+                {mode === "signup" && (
+                  <div className="flex items-start gap-2">
+                    <input
+                      id="auth-terms"
+                      type="checkbox"
+                      checked={agreedTerms}
+                      onChange={(e) => setAgreedTerms(e.target.checked)}
+                      className="mt-0.5 size-4 shrink-0 cursor-pointer accent-[var(--primary)]"
+                      aria-label="I agree to the Terms and Conditions"
+                    />
+                    <label htmlFor="auth-terms" className="text-xs text-muted-foreground">
+                      I agree to the{" "}
+                      <button
+                        type="button"
+                        className="font-medium text-primary underline underline-offset-2"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setTermsOpen(true);
+                        }}
+                      >
+                        Terms &amp; Conditions
+                      </button>{" "}
+                      — one account per person, no alts.
+                    </label>
+                  </div>
+                )}
+
                 {error && (
                   <motion.p
                     initial={{ opacity: 0, y: -4 }}
@@ -505,6 +540,8 @@ export function AuthScreen() {
           Frek Ai &mdash; made by <span className="font-medium text-foreground">Chauhan Muzammil</span>
         </motion.p>
       </motion.div>
+
+      <TermsDialog open={termsOpen} onOpenChange={setTermsOpen} />
     </div>
   );
 }

@@ -1,13 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   Check,
   ChevronDown,
+  CloudUpload,
+  FileDown,
+  FilePlus2,
+  FilePen,
   FileSearch,
   FileText,
   FolderOpen,
   Globe,
+  ListTodo,
   Loader2,
   Package,
   RefreshCw,
@@ -23,7 +29,7 @@ import {
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import type { ToolCallInfo } from "@/lib/types";
-import { runCodeAndLog } from "@/lib/store";
+import { runCodeAndLog, useUiStore } from "@/lib/store";
 
 interface ToolMeta {
   title: string;
@@ -31,14 +37,17 @@ interface ToolMeta {
 }
 
 const TOOL_META: Record<string, ToolMeta> = {
-  run_javascript: { title: "Run JavaScript", icon: Terminal },
-  run_python: { title: "Run Python", icon: Terminal },
-  install_packages: { title: "Install packages", icon: Package },
-  read_file: { title: "Read file", icon: FileSearch },
-  read_workspace_file: { title: "Read workspace file", icon: FileText },
-  list_workspace_files: { title: "List workspace files", icon: FolderOpen },
-  web_search: { title: "Web search", icon: Globe },
-  read_web_page: { title: "Read web page", icon: Globe },
+  run_javascript: { title: "Running terminal (Node.js)", icon: Terminal },
+  run_python: { title: "Running terminal (Python)", icon: Terminal },
+  install_packages: { title: "Installing packages", icon: Package },
+  read_file: { title: "Reading uploaded file", icon: FileSearch },
+  read_workspace_file: { title: "Reading file", icon: FileText },
+  list_workspace_files: { title: "Listing workspace files", icon: FolderOpen },
+  update_plan: { title: "Updating work plan", icon: ListTodo },
+  create_zip: { title: "Packaging ZIP", icon: FileDown },
+  publish_website: { title: "Publishing website", icon: CloudUpload },
+  web_search: { title: "Searching the web", icon: Globe },
+  read_web_page: { title: "Reading web page", icon: Globe },
 };
 
 function parseArgs(raw: string): Record<string, unknown> | null {
@@ -62,7 +71,7 @@ function argSummary(name: string, args: Record<string, unknown> | null): string 
     case "install_packages": {
       const pkgs = Array.isArray(args.packages) ? args.packages.map(String) : [];
       const eco = args.ecosystem === "pip" ? "pip" : "npm";
-      return pkgs.length ? `${eco}: ${pkgs.join(", ")}` : eco;
+      return pkgs.length ? `${eco} · ${pkgs.join(", ")}` : eco;
     }
     case "read_file": {
       const p = args.path ?? args.file_id;
@@ -75,21 +84,93 @@ function argSummary(name: string, args: Record<string, unknown> | null): string 
       return typeof args.query === "string" ? args.query : "";
     }
     case "read_web_page": {
-      return typeof args.url === "string" ? args.url : "";
+      return typeof args.url === "string" ? args.url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 48) : "";
+    }
+    case "create_zip": {
+      return typeof args.name === "string" && args.name ? `${args.name}.zip` : "";
+    }
+    case "publish_website": {
+      return typeof args.slug === "string" && args.slug ? `/s/${args.slug}` : "live site";
+    }
+    case "update_plan": {
+      const tasks = Array.isArray(args.tasks) ? args.tasks.length : 0;
+      return tasks ? `${tasks} step${tasks === 1 ? "" : "s"}` : "";
     }
     default:
       return "";
   }
 }
 
+// ---- workspace changes parsed from tool output ----
+
+interface FileChange {
+  path: string;
+  size: string;
+  change: "added" | "modified" | "removed";
+}
+
+function parseWorkspaceChanges(result: string | undefined): FileChange[] {
+  if (!result) return [];
+  const match = result.match(/--- workspace changes ---\n([\s\S]*?)--- end workspace changes ---/);
+  if (!match) return [];
+  const out: FileChange[] = [];
+  for (const line of match[1].split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const m = trimmed.match(/^([+-])\s+(.+?)(?:\s+\(([\d.]+ KB)\))?$/);
+    if (m) {
+      out.push({
+        change: m[1] === "-" ? "removed" : m[2] ? "modified" : "added",
+        path: m[2],
+        size: m[3] ?? "",
+      });
+    }
+  }
+  return out;
+}
+
+// Distinguishes "added" vs "modified" is ambiguous from the +/- mark; treat
+// everything marked "+" as written (the size is what matters for the feed).
+function normalizeChanges(changes: FileChange[]): FileChange[] {
+  return changes.map((c) => (c.change === "removed" ? c : { ...c, change: "added" as const }));
+}
+
+function FileChip({ change }: { change: FileChange }) {
+  const isNew = change.change === "added";
+  const Icon = isNew ? FilePlus2 : FilePen;
+  return (
+    <motion.span
+      initial={{ opacity: 0, scale: 0.9 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: 0.18 }}
+      className={cn(
+        "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[11px]",
+        change.change === "removed"
+          ? "border-destructive/40 text-destructive"
+          : "border-emerald-600/40 text-emerald-600 dark:text-emerald-400",
+      )}
+    >
+      <Icon className="size-3" aria-hidden />
+      <span className="max-w-40 truncate">{change.path}</span>
+      {change.size && <span className="text-muted-foreground">{change.size}</span>}
+    </motion.span>
+  );
+}
+
 export function ToolCallCard({ call }: { call: ToolCallInfo }) {
   const [open, setOpen] = useState(false);
   const [rerunning, setRerunning] = useState(false);
+  const setTab = useUiStore((s) => s.setArtifactTab);
+  const setPanelOpen = useUiStore((s) => s.setArtifactPanelOpen);
 
   const meta = TOOL_META[call.name] ?? { title: call.name, icon: Terminal };
   const Icon = meta.icon;
   const args = useMemo(() => parseArgs(call.args), [call.args]);
   const summary = useMemo(() => argSummary(call.name, args), [call.name, args]);
+  const fileChanges = useMemo(
+    () => normalizeChanges(parseWorkspaceChanges(call.result)),
+    [call.result],
+  );
 
   const isRunning = call.result === undefined || call.ok === undefined;
   const prettyArgs = useMemo(() => {
@@ -105,6 +186,15 @@ export function ToolCallCard({ call }: { call: ToolCallInfo }) {
     (call.name === "run_javascript" || call.name === "run_python") &&
     !!args &&
     typeof args.code === "string";
+
+  const isHtml =
+    call.name === "run_javascript" &&
+    fileChanges.some((c) => c.path.toLowerCase().endsWith(".html"));
+
+  const openPreview = () => {
+    setTab("preview");
+    setPanelOpen(true);
+  };
 
   const rerun = async () => {
     if (!args || typeof args.code !== "string" || rerunning) return;
@@ -153,6 +243,18 @@ export function ToolCallCard({ call }: { call: ToolCallInfo }) {
                 {summary}
               </span>
             </span>
+            {fileChanges.length > 0 && (
+              <span className="mt-1 flex flex-wrap gap-1">
+                {fileChanges.slice(0, 6).map((c) => (
+                  <FileChip key={c.path} change={c} />
+                ))}
+                {fileChanges.length > 6 && (
+                  <span className="text-[11px] text-muted-foreground">
+                    +{fileChanges.length - 6} more
+                  </span>
+                )}
+              </span>
+            )}
           </span>
 
           <span className="flex shrink-0 items-center gap-1.5">
@@ -175,6 +277,20 @@ export function ToolCallCard({ call }: { call: ToolCallInfo }) {
 
         <CollapsibleContent>
           <div className="space-y-2 px-3 py-2.5">
+            {isHtml && (
+              <div className="flex justify-start">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="h-8 gap-1.5"
+                  onClick={openPreview}
+                >
+                  <Globe className="size-3.5" aria-hidden />
+                  Preview built page
+                </Button>
+              </div>
+            )}
+
             <div>
               <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                 Arguments

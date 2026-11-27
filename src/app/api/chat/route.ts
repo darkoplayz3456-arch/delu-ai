@@ -4,7 +4,7 @@ import { getSessionUser } from '@/lib/auth';
 import { runAgent } from '@/lib/agent';
 import { toAttachmentRef } from '@/lib/files';
 import { ProviderError } from '@/lib/providers';
-import { COSTS, spendCredits } from '@/lib/credits';
+import { COSTS, spendCredits, maybeGrantMercyVoucher } from '@/lib/credits';
 import type { AttachmentRef, ChatStreamEvent, ModelSettings, StoredMessage, ToolCallInfo } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -141,6 +141,8 @@ export async function POST(req: NextRequest) {
           signal: req.signal,
           state,
           emit: send,
+          userId: user.id,
+          userPlan: user.plan,
           spendTool: async (toolName) => {
             const cost = COSTS.TOOL[toolName] ?? COSTS.TOOL_DEFAULT;
             if (cost <= 0) return { ok: true };
@@ -150,6 +152,9 @@ export async function POST(req: NextRequest) {
         });
         const fresh = await db.user.findUnique({ where: { id: user.id }, select: { credits: true } });
         if (fresh) send({ type: 'credits', balance: fresh.credits });
+        // Running low? Gift a personal mercy voucher (max 1/24h).
+        const mercy = await maybeGrantMercyVoucher(user.id).catch(() => null);
+        if (mercy) send({ type: 'voucher', code: mercy.code, credits: mercy.credits });
         send({ type: 'done', usage: state.usage });
       } catch (e) {
         const aborted = req.signal.aborted;
@@ -162,6 +167,8 @@ export async function POST(req: NextRequest) {
         }
         const fresh = await db.user.findUnique({ where: { id: user.id }, select: { credits: true } }).catch(() => null);
         if (fresh) send({ type: 'credits', balance: fresh.credits });
+        const mercy = await maybeGrantMercyVoucher(user.id).catch(() => null);
+        if (mercy) send({ type: 'voucher', code: mercy.code, credits: mercy.credits });
         send({ type: 'done', usage: state.usage });
       } finally {
         // persist assistant message (partial text on abort/error is kept)

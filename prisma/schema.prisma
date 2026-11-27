@@ -29,6 +29,7 @@ model User {
   sessions         Session[]
   ledger           CreditLedger[]
   vouchers         VoucherRedemption[]
+  hostedSites      HostedSite[]
 }
 
 model OtpCode {
@@ -61,16 +62,20 @@ model CreditLedger {
 }
 
 model Voucher {
-  id             String   @id @default(cuid())
-  code           String   @unique
+  id             String    @id @default(cuid())
+  code           String    @unique
   credits        Int
-  maxRedemptions Int      @default(1000)
-  redeemedCount  Int      @default(0)
-  perUserLimit   Int      @default(1)
-  active         Boolean  @default(true)
+  maxRedemptions Int       @default(1000)
+  redeemedCount  Int       @default(0)
+  perUserLimit   Int       @default(1)
+  active         Boolean   @default(true)
   expiresAt      DateTime?
-  createdAt      DateTime @default(now())
+  // personal (mercy) vouchers are locked to one account
+  userId         String?
+  createdAt      DateTime  @default(now())
   redemptions    VoucherRedemption[]
+
+  @@index([userId])
 }
 
 model VoucherRedemption {
@@ -83,6 +88,19 @@ model VoucherRedemption {
   createdAt DateTime @default(now())
 
   @@unique([voucherId, userId])
+  @@index([userId])
+}
+
+model HostedSite {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entryPath String   @default("index.html")
+  status    String   @default("ACTIVE") // ACTIVE | SUSPENDED
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
   @@index([userId])
 }
 

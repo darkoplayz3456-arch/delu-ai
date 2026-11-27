@@ -4,6 +4,7 @@ import { ThemeProvider } from "next-themes";
 import "highlight.js/styles/github-dark.min.css";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
+import { PwaRegister } from "@/components/agent/PwaRegister";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -19,9 +20,19 @@ export const metadata: Metadata = {
   title: "Frek Ai — by Chauhan Muzammil",
   description:
     "Frek Ai is an autonomous AI agent by Chauhan Muzammil: it plans, researches the live web, writes and runs code in a sandbox, packages ZIPs and analyzes your files — no API key required. OTP-verified Gmail accounts, credits, referrals and premium plans.",
+  manifest: "/manifest.webmanifest",
+  applicationName: "Frek Ai",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Frek Ai",
+  },
   icons: {
-    icon: "/logo.png",
-    apple: "/logo.png",
+    icon: [
+      { url: "/favicon-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/logo.png", type: "image/png" },
+    ],
+    apple: "/apple-touch-icon.png",
   },
 };
 
@@ -49,6 +60,7 @@ export default function RootLayout({
         >
           {children}
           <Toaster position="bottom-right" richColors closeButton />
+          <PwaRegister />
         </ThemeProvider>
       </body>
     </html>

@@ -255,6 +255,12 @@ export function useAgentRuntime() {
               onCredits: (balance) => {
                 useCreditsStore.getState().setBalance(balance);
               },
+              onVoucher: (code, credits) => {
+                toast.success(`Bonus voucher ${code} — +${credits} credits waiting in your wallet`, {
+                  duration: 8000,
+                });
+                void useCreditsStore.getState().load();
+              },
               onDone: () => {
                 abortRef.current = null;
                 setStreaming(false);

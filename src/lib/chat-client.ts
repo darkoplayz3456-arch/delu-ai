@@ -11,6 +11,7 @@ export interface StreamChatHandlers {
   onError?: (message: string) => void;
   onTitle?: (title: string) => void;
   onCredits?: (balance: number) => void;
+  onVoucher?: (code: string, credits: number) => void;
   onDone?: (usage?: ChatUsage) => void;
 }
 
@@ -47,6 +48,9 @@ function dispatchEvent(event: ChatStreamEvent, handlers: StreamChatHandlers) {
       break;
     case "credits":
       handlers.onCredits?.(event.balance);
+      break;
+    case "voucher":
+      handlers.onVoucher?.(event.code, event.credits);
       break;
     case "done":
       handlers.onDone?.(event.usage);

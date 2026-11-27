@@ -1,15 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { motion } from "framer-motion";
 import {
   Archive,
   ArrowLeft,
   ChevronRight,
+  ExternalLink,
   FileText,
   FolderOpen,
+  Globe,
   Loader2,
+  Monitor,
   Play,
   RefreshCw,
+  Smartphone,
   Terminal,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -32,6 +37,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import type { AttachmentRef, SandboxLanguage, ZipEntryInfo } from "@/lib/types";
+import { HostingDialog } from "@/components/agent/HostingDialog";
 import {
   consoleEntryFromSandbox,
   useUiStore,
@@ -570,12 +576,16 @@ interface WorkspaceFile {
 
 function WorkspaceTab() {
   const workspaceVersion = useUiStore((s) => s.workspaceVersion);
+  const setTab = useUiStore((s) => s.setArtifactTab);
   const [files, setFiles] = useState<WorkspaceFile[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<WorkspaceFile | null>(null);
   const [content, setContent] = useState<string | null>(null);
   const [truncated, setTruncated] = useState(false);
   const [loadingFile, setLoadingFile] = useState(false);
+  const [hostingOpen, setHostingOpen] = useState(false);
+
+  const hasHtml = (files ?? []).some((f) => f.path.toLowerCase().endsWith(".html"));
 
   const loadFiles = useCallback(async () => {
     setLoading(true);
@@ -677,6 +687,18 @@ function WorkspaceTab() {
           <RefreshCw className={cn("size-3.5", loading && "animate-spin")} aria-hidden />
           Refresh
         </Button>
+        {hasHtml && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8 gap-1.5"
+            onClick={() => setHostingOpen(true)}
+            aria-label="Host workspace as live site"
+          >
+            <Globe className="size-3.5" aria-hidden />
+            Host site
+          </Button>
+        )}
         <span className="ml-auto text-[11px] text-muted-foreground">
           {files ? `${files.length} file${files.length === 1 ? "" : "s"}` : ""}
         </span>
@@ -701,24 +723,203 @@ function WorkspaceTab() {
           ) : (
             <div className="space-y-1">
               {files?.map((f) => (
-                <button
+                <div
                   key={f.path}
-                  type="button"
-                  onClick={() => void openFile(f)}
-                  className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label={`Open ${f.path}`}
+                  className="group flex items-center gap-1"
                 >
-                  <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate font-mono text-xs">{f.path}</span>
-                  <span className="shrink-0 text-[11px] text-muted-foreground">
-                    {formatBytes(f.size)}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => void openFile(f)}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={`Open ${f.path}`}
+                  >
+                    <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate font-mono text-xs">{f.path}</span>
+                    <span className="shrink-0 text-[11px] text-muted-foreground">
+                      {formatBytes(f.size)}
+                    </span>
+                  </button>
+                  {f.path.toLowerCase().endsWith(".html") && (
+                    <button
+                      type="button"
+                      onClick={() => setTab("preview")}
+                      className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:text-primary focus-visible:opacity-100 group-hover:opacity-100"
+                      aria-label={`Preview ${f.path}`}
+                    >
+                      <Play className="size-3.5" aria-hidden />
+                    </button>
+                  )}
+                </div>
               ))}
             </div>
           )}
         </div>
       </ScrollArea>
+
+      <HostingDialog open={hostingOpen} onOpenChange={setHostingOpen} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Preview tab (live iframe of workspace HTML)
+// ---------------------------------------------------------------------------
+
+interface PreviewDevice {
+  id: "desktop" | "mobile";
+  label: string;
+  icon: typeof Monitor;
+  width: string;
+}
+
+const PREVIEW_DEVICES: PreviewDevice[] = [
+  { id: "desktop", label: "Desktop", icon: Monitor, width: "100%" },
+  { id: "mobile", label: "Mobile", icon: Smartphone, width: "390px" },
+];
+
+function PreviewTab() {
+  const workspaceVersion = useUiStore((s) => s.workspaceVersion);
+  const [files, setFiles] = useState<WorkspaceFile[] | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [frameLoading, setFrameLoading] = useState(true);
+
+  const loadFiles = useCallback(async () => {
+    try {
+      const res = await fetch("/api/sandbox/files", { cache: "no-store" });
+      if (!res.ok) throw new Error("Could not list workspace files");
+      const data = (await res.json()) as { files: WorkspaceFile[] };
+      setFiles(data.files);
+      setSelected((cur) => {
+        if (cur && data.files.some((f) => f.path === cur)) return cur;
+        const html =
+          data.files.find((f) => f.path.toLowerCase() === "index.html") ??
+          data.files.find((f) => f.path.toLowerCase().endsWith(".html"));
+        return html?.path ?? null;
+      });
+    } catch {
+      setFiles([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadFiles();
+  }, [loadFiles, workspaceVersion]);
+
+  const htmlFiles = useMemo(
+    () => (files ?? []).filter((f) => f.path.toLowerCase().endsWith(".html")),
+    [files],
+  );
+  const activePath = selected ?? htmlFiles[0]?.path ?? null;
+  const deviceDef = PREVIEW_DEVICES.find((d) => d.id === device) ?? PREVIEW_DEVICES[0];
+
+  if (!activePath) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
+        <Globe className="size-8 text-muted-foreground" aria-hidden />
+        <p className="text-sm font-medium">Nothing to preview yet</p>
+        <p className="max-w-60 text-xs text-muted-foreground">
+          Ask the agent to build a web page — index.html files it writes in the
+          workspace appear here with a live preview.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-1.5 border-b px-2 py-1.5">
+        {/* entry file selector */}
+        <select
+          value={activePath}
+          onChange={(e) => {
+            setSelected(e.target.value);
+            setFrameLoading(true);
+          }}
+          aria-label="Preview entry file"
+          className="h-8 min-w-0 max-w-[45%] truncate rounded-md border bg-muted px-2 font-mono text-xs"
+        >
+          {htmlFiles.map((f) => (
+            <option key={f.path} value={f.path}>
+              {f.path}
+            </option>
+          ))}
+        </select>
+
+        {/* device toggle */}
+        <div className="ml-auto flex items-center gap-1 rounded-lg bg-muted p-0.5">
+          {PREVIEW_DEVICES.map((d) => {
+            const Icon = d.icon;
+            return (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => setDevice(d.id)}
+                aria-label={`${d.label} preview`}
+                aria-pressed={device === d.id}
+                className={cn(
+                  "flex size-7 items-center justify-center rounded-md transition-colors",
+                  device === d.id
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Icon className="size-3.5" aria-hidden />
+              </button>
+            );
+          })}
+        </div>
+
+        <Button
+          size="icon"
+          variant="ghost"
+          className="size-7"
+          onClick={() => {
+            setReloadKey((k) => k + 1);
+            setFrameLoading(true);
+          }}
+          aria-label="Reload preview"
+        >
+          <RefreshCw className="size-3.5" aria-hidden />
+        </Button>
+        <a
+          href={`/api/sandbox/preview?path=${encodeURIComponent(activePath)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-primary"
+          aria-label="Open preview in new tab"
+        >
+          <ExternalLink className="size-3.5" aria-hidden />
+        </a>
+      </div>
+
+      <div className="relative min-h-0 flex-1 overflow-auto bg-[repeating-conic-gradient(#1a1a1a_0%_25%,#111_0%_50%)] bg-[length:16px_16px] p-2">
+        <motion.div
+          key={`${activePath}-${device}`}
+          initial={{ opacity: 0, scale: 0.98 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.25, ease: "easeOut" }}
+          className="mx-auto h-full"
+          style={{ width: deviceDef.width, maxWidth: "100%" }}
+        >
+          <div className="relative h-full min-h-[320px] overflow-hidden rounded-lg border bg-white shadow-lg">
+            {frameLoading && (
+              <div className="absolute inset-0 flex items-center justify-center bg-card">
+                <Loader2 className="size-5 animate-spin text-primary" aria-hidden />
+              </div>
+            )}
+            <iframe
+              key={reloadKey}
+              src={`/api/sandbox/preview?path=${encodeURIComponent(activePath)}`}
+              title="Workspace preview"
+              className="h-full w-full"
+              sandbox="allow-scripts allow-forms allow-popups allow-modals"
+              onLoad={() => setFrameLoading(false)}
+            />
+          </div>
+        </motion.div>
+      </div>
     </div>
   );
 }
@@ -735,7 +936,7 @@ export function ArtifactPanel({ attachments }: { attachments: AttachmentRef[] })
     <div className="flex h-full min-h-0 flex-col bg-card">
       <Tabs
         value={activeTab}
-        onValueChange={(v) => setTab(v as "files" | "console" | "workspace")}
+        onValueChange={(v) => setTab(v as "files" | "console" | "workspace" | "preview")}
         className="flex h-full min-h-0 flex-col gap-0"
       >
         <div className="border-b px-3 pt-2.5">
@@ -743,6 +944,10 @@ export function ArtifactPanel({ attachments }: { attachments: AttachmentRef[] })
             <TabsTrigger value="files" className="flex-1 gap-1.5">
               <Archive className="size-3.5" aria-hidden />
               Files
+            </TabsTrigger>
+            <TabsTrigger value="preview" className="flex-1 gap-1.5">
+              <Globe className="size-3.5" aria-hidden />
+              Preview
             </TabsTrigger>
             <TabsTrigger value="console" className="flex-1 gap-1.5">
               <Terminal className="size-3.5" aria-hidden />
@@ -756,6 +961,9 @@ export function ArtifactPanel({ attachments }: { attachments: AttachmentRef[] })
         </div>
         <TabsContent value="files" className="min-h-0 flex-1 mt-0">
           <FilesTab attachments={attachments} />
+        </TabsContent>
+        <TabsContent value="preview" className="min-h-0 flex-1 mt-0">
+          <PreviewTab />
         </TabsContent>
         <TabsContent value="console" className="min-h-0 flex-1 mt-0">
           <ConsoleTab />
