@@ -19,6 +19,7 @@ export const DEFAULT_SETTINGS: ModelSettings = {
   apiKey: "",
   baseUrl: "",
   model: "",
+  deepThink: true,
 };
 
 export const useSettingsStore = create<SettingsStore>()(

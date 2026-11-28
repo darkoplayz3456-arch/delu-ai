@@ -17,6 +17,8 @@ export interface ModelSettings {
   apiKey: string;
   baseUrl: string;
   model: string;
+  /** Deep Think — reasoning mode for the built-in engine (stronger planning/research, costs more credits). */
+  deepThink?: boolean;
 }
 
 export type FileKind = 'image' | 'zip' | 'text' | 'other';
@@ -113,6 +115,8 @@ export interface ChatUsage {
 export type ChatStreamEvent =
   | { type: 'meta'; conversationId: string; userMessageId: string; assistantMessageId: string }
   | { type: 'delta'; text: string }
+  | { type: 'thinking'; text: string }
+  | { type: 'thinking_end' }
   | { type: 'tool_start'; id: string; name: string; args: string }
   | { type: 'tool_end'; id: string; ok: boolean; output: string }
   | { type: 'error'; message: string }

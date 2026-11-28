@@ -11,6 +11,7 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 /** Credit cost per agent action. */
 export const COSTS = {
   CHAT_MESSAGE: 10, // base cost per assistant run
+  DEEP_THINK_EXTRA: 6, // surcharge when Deep Think reasoning mode is on
   TOOL_DEFAULT: 1,
   TOOL: {
     run_javascript: 4,

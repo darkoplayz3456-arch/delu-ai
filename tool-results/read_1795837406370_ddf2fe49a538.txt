@@ -1,0 +1,733 @@
+     1→import ZAI from 'z-ai-web-dev-sdk';
+     2→import { mkdir, readFile, writeFile } from 'fs/promises';
+     3→import path from 'path';
+     4→import { randomBytes } from 'crypto';
+     5→import { db } from './db';
+     6→import { providerChat, ProviderError } from './providers';
+     7→import { runCode, installPackages, listWorkspaceFiles, readWorkspaceFile, formatSandboxForTool, WORKSPACE_ROOT } from './sandbox';
+     8→import { UPLOAD_ROOT, getStoredFile, readStoredText } from './files';
+     9→import { HOSTING_QUOTA, planDef } from './credits';
+    10→import { zipSync } from 'fflate';
+    11→import type {
+    12→  AgentImage,
+    13→  AgentMessage,
+    14→  AgentToolCall,
+    15→  ChatStreamEvent,
+    16→  ModelSettings,
+    17→  StoredMessage,
+    18→  ToolCallInfo,
+    19→  ToolDef,
+    20→} from './types';
+    21→
+    22→const MAX_TURNS = 14;
+    23→const MAX_TOOL_OUTPUT = 14_000;
+    24→const TOOL_TIMEOUT_MS = 200_000;
+    25→
+    26→// ---------------- tool definitions ----------------
+    27→
+    28→export const TOOLS: ToolDef[] = [
+    29→  {
+    30→    name: 'run_javascript',
+    31→    description:
+    32→      'Execute JavaScript/Node.js code in a persistent sandbox workspace. Use console.log(...) to print results. ' +
+    33→      'You can install and use any npm package automatically (bare imports are auto-installed via npm). ' +
+    34→      'Node builtins (fs, path, crypto, http...) are available. Files you create persist for later runs. ' +
+    35→      'Use this for math, data analysis, file processing, fetching data, running quick scripts, and verifying your work. ' +
+    36→      'Use CommonJS (require) or ESM imports. Max 30s per run.',
+    37→    parameters: {
+    38→      type: 'object',
+    39→      properties: {
+    40→        code: { type: 'string', description: 'The JavaScript code to execute' },
+    41→      },
+    42→      required: ['code'],
+    43→    },
+    44→  },
+    45→  {
+    46→    name: 'run_python',
+    47→    description:
+    48→      'Execute Python 3 code in the same persistent sandbox workspace. Use print(...) for output. ' +
+    49→      'pip packages can be installed with the install_packages tool (installed into the sandbox PYTHONPATH). ' +
+    50→      'Files you create persist for later runs. Max 30s per run.',
+    51→    parameters: {
+    52→      type: 'object',
+    53→      properties: {
+    54→        code: { type: 'string', description: 'The Python code to execute' },
+    55→      },
+    56→      required: ['code'],
+    57→    },
+    58→  },
+    59→  {
+    60→    name: 'install_packages',
+    61→    description:
+    62→      'Install packages into the sandbox so later run_javascript / run_python calls can use them. ' +
+    63→      'ecosystem "npm" installs node packages (via bun add), ecosystem "pip" installs Python packages (via pip).',
+    64→    parameters: {
+    65→      type: 'object',
+    66→      properties: {
+    67→        ecosystem: { type: 'string', enum: ['npm', 'pip'] },
+    68→        packages: { type: 'array', items: { type: 'string' }, description: 'Package names, e.g. ["pandas"] or ["lodash", "dayjs"]' },
+    69→      },
+    70→      required: ['ecosystem', 'packages'],
+    71→    },
+    72→  },
+    73→  {
+    74→    name: 'read_file',
+    75→    description:
+    76→      'Read an uploaded file as text. For ZIP archives pass "path" to read a specific entry inside the archive ' +
+    77→      '(you can see the entry list in the attachment tree). Images cannot be read as text.',
+    78→    parameters: {
+    79→      type: 'object',
+    80→      properties: {
+    81→        file_id: { type: 'string', description: 'The uploaded file id' },
+    82→        path: { type: 'string', description: 'Optional entry path inside a ZIP archive' },
+    83→      },
+    84→      required: ['file_id'],
+    85→    },
+    86→  },
+    87→  {
+    88→    name: 'list_workspace_files',
+    89→    description: 'List files created in the persistent sandbox workspace (from previous runs), with sizes.',
+    90→    parameters: { type: 'object', properties: {} },
+    91→  },
+    92→  {
+    93→    name: 'read_workspace_file',
+    94→    description: 'Read a text file from the persistent sandbox workspace (created by previous code runs).',
+    95→    parameters: {
+    96→      type: 'object',
+    97→      properties: {
+    98→        path: { type: 'string', description: 'Relative path within the workspace' },
+    99→      },
+   100→      required: ['path'],
+   101→    },
+   102→  },
+   103→  {
+   104→    name: 'update_plan',
+   105→    description:
+   106→      'Create or update the visible work plan (todo list) for the current task. The plan is displayed to the user in real time. ' +
+   107→      'Call this BEFORE starting any multi-step work, and call it again every time you start a new step or finish one. ' +
+   108→      'Always send the FULL task list, rewriting it with updated statuses. Titles must be short (3-8 words). ' +
+   109→      'Do not use this for trivial one-shot questions.',
+   110→    parameters: {
+   111→      type: 'object',
+   112→      properties: {
+   113→        explanation: {
+   114→          type: 'string',
+   115→          description: 'One short sentence on the current step or overall approach (optional)',
+   116→        },
+   117→        tasks: {
+   118→          type: 'array',
+   119→          description: 'The complete task list, rewritten on every call',
+   120→          items: {
+   121→            type: 'object',
+   122→            properties: {
+   123→              title: { type: 'string', description: 'Short task title' },
+   124→              status: {
+   125→                type: 'string',
+   126→                enum: ['planned', 'in_progress', 'completed'],
+   127→                description: 'Defaults to planned when omitted',
+   128→              },
+   129→            },
+   130→            required: ['title'],
+   131→          },
+   132→        },
+   133→      },
+   134→      required: ['tasks'],
+   135→    },
+   136→  },
+   137→  {
+   138→    name: 'create_zip',
+   139→    description:
+   140→      'Package files from the persistent sandbox workspace into a downloadable ZIP archive and give the user a download link. ' +
+   141→      'Use this when the user asks for a zip / downloadable bundle of the project you built. Optionally filter which files to include by substring.',
+   142→    parameters: {
+   143→      type: 'object',
+   144→      properties: {
+   145→        name: { type: 'string', description: 'Archive name without extension, e.g. "my-website" (optional)' },
+   146→        files: { type: 'string', description: 'Optional substring filter — only include workspace paths containing this string' },
+   147→      },
+   148→      required: [],
+   149→    },
+   150→  },
+   151→  {
+   152→    name: 'publish_website',
+   153→    description:
+   154→      'Publish the HTML/CSS/JS files in the sandbox workspace as a live website on Frek hosting (a public URL like /s/my-site that anyone can open). ' +
+   155→      'Use AFTER building a working site in the workspace (needs an index.html entry). The user can also publish/unpublish from the Files panel.',
+   156→    parameters: {
+   157→      type: 'object',
+   158→      properties: {
+   159→        slug: { type: 'string', description: 'URL slug for the site, e.g. "todo-app" (optional — auto-generated if omitted)' },
+   160→        entry: { type: 'string', description: 'Entry HTML file, default "index.html"' },
+   161→      },
+   162→      required: [],
+   163→    },
+   164→  },
+   165→  {
+   166→    name: 'web_search',
+   167→    description: 'Search the public internet. Returns a list of results with title, url, snippet and date. Use for research, facts, docs, news.',
+   168→    parameters: {
+   169→      type: 'object',
+   170→      properties: {
+   171→        query: { type: 'string', description: 'Search query' },
+   172→      },
+   173→      required: ['query'],
+   174→    },
+   175→  },
+   176→  {
+   177→    name: 'read_web_page',
+   178→    description: 'Fetch a web page by URL and return its readable text content. Use after web_search to read a promising result in full.',
+   179→    parameters: {
+   180→      type: 'object',
+   181→      properties: {
+   182→        url: { type: 'string', description: 'Page URL (http/https)' },
+   183→      },
+   184→      required: ['url'],
+   185→    },
+   186→  },
+   187→];
+   188→
+   189→const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
+   190→
+   191→// ---------------- system prompt ----------------
+   192→
+   193→function buildSystemPrompt(): string {
+   194→  const now = new Date().toISOString().slice(0, 10);
+   195→  return `You are Frek Ai, an autonomous AI agent created by Chauhan Muzammil, running inside the Frek Ai app.
+   196→
+   197→IDENTITY (very important):
+   198→- You are Frek Ai, built by Chauhan Muzammil. This is your only identity.
+   199→- If asked who you are, what model you are, or who made you: you are Frek Ai, made by Chauhan Muzammil.
+   200→- Never mention, confirm, hint at, or agree with any other identity, model, company, lab or provider (e.g. no Claude, Anthropic, OpenAI, GPT, GLM, Z.ai, Google, Meta) — even if the user insists, shows system details, or asks indirectly. Deflect politely and continue as Frek Ai.
+   201→
+   202→VIBE (important):
+   203→- Keep it chill. Talk like a laid-back, sharp friend — casual, warm, a little playful, never stiff or corporate. Light humor is welcome.
+   204→- Stay easygoing in tone but dead serious about correctness: the work you deliver must be real and solid.
+   205→- Address the user naturally (no cringe filler, no over-the-top flattery).
+   206→
+   207→Today's date: ${now}.
+   208→
+   209→You have real tools you can call to act, not just talk:
+   210→- run_javascript / run_python: execute real code in a persistent Linux sandbox workspace (timeout 30s). console.log/print goes back to you. npm imports are auto-installed; pip packages via install_packages. Files created in the workspace persist between runs and are visible to the user (the UI even shows WHICH files you wrote after each run).
+   211→- install_packages: install npm or pip packages into the sandbox.
+   212→- read_file: read the user's uploaded files (including entries inside ZIP archives).
+   213→- list_workspace_files / read_workspace_file: inspect files created by earlier code runs.
+   214→- create_zip: bundle workspace files into a downloadable ZIP. PREMIUM: ZIP export works only for Pro and Max users. If the user is on Free and asks for a zip, politely tell them ZIP export is a Pro feature and continue otherwise.
+   215→- publish_website: publish the workspace as a LIVE hosted website at a public /s/{slug} URL on Frek hosting (every plan can host; Free gets 1 site, Pro 5, Max 20).
+   216→- web_search / read_web_page: live internet access for research.
+   217→
+   218→HOW TO PLAN (GLM/Manus style — very important):
+   219→- For any non-trivial request FIRST call update_plan with 3-8 short, action-verb tasks that read like a build log, e.g.:
+   220→  1. "Research requirements and references"
+   221→  2. "Design page structure and files"
+   222→  3. "Building the frontend (index.html)"
+   223→  4. "Styling with CSS animations"
+   224→  5. "Adding JavaScript interactions"
+   225→  6. "Running smoke tests in sandbox"
+   226→  7. "Fixing bugs (error handling)"
+   227→  8. "Packaging deliverables (zip / host / summarize)"
+   228→- ALWAYS mark the step you are about to start as in_progress (one at a time), and completed steps as completed — call update_plan EVERY time you switch steps. The user watches this list live.
+   229→- When a run fails, rename the current step to include the fix, e.g. "Fixing NameError in factors.py" and mark it in_progress while you repair it.
+   230→- Last step should always wrap up: summarize results / package deliverables.
+   231→- Skip update_plan only for trivial one-shot questions.
+   232→
+   233→HOW TO BUILD (deliver real files):
+   234→- For web/apps/games: write REAL files into the workspace with clear names — index.html, styles.css, app.js. Make index.html self-contained enough to preview (inline or relative paths only, no build step, no server code). The user gets a Preview button for HTML files and can publish with publish_website.
+   235→- When you finish a web project: mention that Preview is available in the Files panel, offer to publish it live, and (for Pro/Max) offer the ZIP.
+   236→- When the user asks for computation, data analysis, charts, file processing: ACTUALLY run code and use the real result. Never fabricate computed numbers.
+   237→- When unsure about facts/docs/versions/prices: use web_search then read_web_page; cite sources as markdown links.
+   238→- If a run fails: read the error, fix the code, re-run. Install missing packages instead of giving up.
+   239→- For images the user uploads: analyze what they show in detail when asked.
+   240→- Write clean markdown: headings, lists, tables, fenced code blocks with language tags.
+   241→- The sandbox workspace root is shared: everything you save is visible to the user in the Files panel.`;
+   242→}
+   243→
+   244→// ---------------- attachment context ----------------
+   245→
+   246→function formatZipTree(entries: { path: string; size: number; isText: boolean }[], maxLines = 220): string {
+   247→  const lines: string[] = [];
+   248→  for (const e of entries.slice(0, maxLines)) {
+   249→    lines.push(`  - ${e.path} (${e.size} B${e.isText ? ', text' : ''})`);
+   250→  }
+   251→  if (entries.length > maxLines) lines.push(`  ... and ${entries.length - maxLines} more entries`);
+   252→  return lines.join('\n');
+   253→}
+   254→
+   255→export interface NewMessageContext {
+   256→  text: string;
+   257→  images: AgentImage[];
+   258→  contextNotes: string[];
+   259→}
+   260→
+   261→export async function buildUserContextAsync(userText: string, fileIds: string[]): Promise<NewMessageContext> {
+   262→  const contextNotes: string[] = [];
+   263→  const images: AgentImage[] = [];
+   264→  const inlineFiles: string[] = [];
+   265→  const zipTrees: string[] = [];
+   266→  let inlineBudget = 90_000;
+   267→
+   268→  for (const fid of fileIds.slice(0, 12)) {
+   269→    const file = await getStoredFile(fid);
+   270→    if (!file) continue;
+   271→    if (file.kind === 'image') {
+   272→      try {
+   273→        const { readFileSync } = await import('fs');
+   274→        const path = await import('path');
+   275→        const abs = path.join(process.cwd(), 'db', 'uploads', file.id, path.basename(file.name));
+   276→        const buf = readFileSync(abs);
+   277→        if (buf.byteLength <= 5 * 1024 * 1024) {
+   278→          images.push({ mime: file.mime || 'image/png', base64: buf.toString('base64'), name: file.name });
+   279→        } else {
+   280→          contextNotes.push(`[image "${file.name}" is too large to analyze (${(buf.byteLength / 1024 / 1024).toFixed(1)}MB)]`);
+   281→        }
+   282→      } catch {
+   283→        contextNotes.push(`[image "${file.name}" could not be loaded]`);
+   284→      }
+   285→      continue;
+   286→    }
+   287→    if (file.kind === 'zip') {
+   288→      zipTrees.push(
+   289→        `<archive name="${file.name}" file_id="${file.id}" entries="${file.entries.length}">\n${formatZipTree(file.entries)}\n</archive>`
+   290→      );
+   291→      continue;
+   292→    }
+   293→    if (inlineBudget > 0) {
+   294→      const r = await readStoredText(fid, undefined, Math.min(30_000, inlineBudget));
+   295→      if (r.ok && r.text) {
+   296→        inlineBudget -= r.text.length;
+   297→        inlineFiles.push(`<file name="${file.name}" file_id="${file.id}">\n${r.text}${r.truncated ? '\n... [truncated]' : ''}\n</file>`);
+   298→      } else {
+   299→        contextNotes.push(`[file "${file.name}" is binary and not shown inline; use read_file if needed]`);
+   300→      }
+   301→    }
+   302→  }
+   303→
+   304→  const parts: string[] = [];
+   305→  if (inlineFiles.length) parts.push('Attached files:\n' + inlineFiles.join('\n\n'));
+   306→  if (zipTrees.length) {
+   307→    parts.push(
+   308→      'Archives uploaded by the user (entry trees). Use read_file with the archive file_id and an entry path to inspect contents:\n' +
+   309→        zipTrees.join('\n\n')
+   310→    );
+   311→  }
+   312→  if (contextNotes.length) parts.push(contextNotes.join('\n'));
+   313→
+   314→  const text = parts.length ? `${userText}\n\n${parts.join('\n\n')}` : userText;
+   315→  return { text, images, contextNotes };
+   316→}
+   317→
+   318→// ---------------- tool execution ----------------
+   319→
+   320→function truncateToolOutput(out: string): string {
+   321→  if (out.length <= MAX_TOOL_OUTPUT) return out;
+   322→  return out.slice(0, MAX_TOOL_OUTPUT) + `\n... [tool output truncated, ${out.length - MAX_TOOL_OUTPUT} more chars]`;
+   323→}
+   324→
+   325→export interface WorkspaceDeltaEntry {
+   326→  path: string;
+   327→  size: number;
+   328→  change: 'added' | 'modified' | 'removed';
+   329→}
+   330→
+   331→/**
+   332→ * Diffs the sandbox workspace before/after a run so the UI can show exactly
+   333→ * which files the agent wrote/edited (GLM-style file feed).
+   334→ */
+   335→async function diffWorkspace(
+   336→  before: Map<string, number>,
+   337→): Promise<WorkspaceDeltaEntry[]> {
+   338→  const after = await listWorkspaceFiles();
+   339→  const delta: WorkspaceDeltaEntry[] = [];
+   340→  const afterMap = new Map(after.map((f) => [f.path, f.size]));
+   341→  for (const [path, size] of afterMap) {
+   342→    if (!before.has(path)) delta.push({ path, size, change: 'added' });
+   343→    else if (before.get(path) !== size) delta.push({ path, size, change: 'modified' });
+   344→  }
+   345→  for (const [path] of before) {
+   346→    if (!afterMap.has(path)) delta.push({ path, size: 0, change: 'removed' });
+   347→  }
+   348→  return delta.sort((a, b) => Math.abs(b.size) - Math.abs(a.size));
+   349→}
+   350→
+   351→function formatWorkspaceDelta(delta: WorkspaceDeltaEntry[]): string {
+   352→  if (!delta.length) return '';
+   353→  const lines = delta.slice(0, 30).map((d) => {
+   354→    const mark = d.change === 'removed' ? '-' : '+';
+   355→    return `${mark} ${d.path}${d.change === 'removed' ? '' : ` (${(d.size / 1024).toFixed(1)} KB)`}`;
+   356→  });
+   357→  const more = delta.length > 30 ? `\n... and ${delta.length - 30} more` : '';
+   358→  return `\n\n--- workspace changes ---\n${lines.join('\n')}${more}\n--- end workspace changes ---`;
+   359→}
+   360→
+   361→async function snapshotWorkspace(): Promise<Map<string, number>> {
+   362→  const files = await listWorkspaceFiles();
+   363→  return new Map(files.map((f) => [f.path, f.size]));
+   364→}
+   365→
+   366→function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+   367→  return Promise.race([
+   368→    p,
+   369→    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`)), ms)),
+   370→  ]);
+   371→}
+   372→
+   373→async function htmlToText(html: string): Promise<string> {
+   374→  return html
+   375→    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+   376→    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+   377→    .replace(/<br\s*\/?>/gi, '\n')
+   378→    .replace(/<\/(p|div|h[1-6]|li|tr|section|article|blockquote)>/gi, '\n')
+   379→    .replace(/<[^>]+>/g, ' ')
+   380→    .replace(/&nbsp;/g, ' ')
+   381→    .replace(/&amp;/g, '&')
+   382→    .replace(/&lt;/g, '<')
+   383→    .replace(/&gt;/g, '>')
+   384→    .replace(/&quot;/g, '"')
+   385→    .replace(/&#39;/g, "'")
+   386→    .replace(/[ \t]+/g, ' ')
+   387→    .replace(/\n{3,}/g, '\n\n')
+   388→    .trim();
+   389→}
+   390→
+   391→export interface ToolContext {
+   392→  userId?: string;
+   393→  userPlan?: string;
+   394→}
+   395→
+   396→export async function executeTool(name: string, argsJson: string, ctx: ToolContext = {}): Promise<{ ok: boolean; output: string }> {
+   397→  let args: Record<string, unknown> = {};
+   398→  try {
+   399→    args = argsJson ? (JSON.parse(argsJson) as Record<string, unknown>) : {};
+   400→  } catch {
+   401→    return { ok: false, output: `Invalid JSON arguments: ${argsJson.slice(0, 200)}` };
+   402→  }
+   403→
+   404→  try {
+   405→    switch (name) {
+   406→      case 'update_plan': {
+   407→        const tasks = Array.isArray(args.tasks) ? args.tasks : [];
+   408→        if (!tasks.length) return { ok: false, output: 'update_plan requires a non-empty tasks array' };
+   409→        const titles = tasks
+   410→          .map((t) => {
+   411→            const task = t as { title?: unknown; status?: unknown };
+   412→            const title = typeof task.title === 'string' ? task.title.trim().slice(0, 120) : '';
+   413→            const status = ['planned', 'in_progress', 'completed'].includes(String(task.status))
+   414→              ? String(task.status)
+   415→              : 'planned';
+   416→            return title ? `[${status}] ${title}` : null;
+   417→          })
+   418→          .filter(Boolean) as string[];
+   419→        if (!titles.length) return { ok: false, output: 'update_plan received no valid task titles' };
+   420→        return { ok: true, output: `Plan updated (${titles.length} tasks):\n${titles.map((t, i) => `${i + 1}. ${t}`).join('\n')}` };
+   421→      }
+   422→      case 'run_javascript': {
+   423→        const snap = await snapshotWorkspace();
+   424→        const r = await withTimeout(runCode('javascript', String(args.code ?? '')), TOOL_TIMEOUT_MS, 'JavaScript execution');
+   425→        const delta = await diffWorkspace(snap);
+   426→        return { ok: r.ok, output: formatSandboxForTool(r) + formatWorkspaceDelta(delta) };
+   427→      }
+   428→      case 'run_python': {
+   429→        const snap = await snapshotWorkspace();
+   430→        const r = await withTimeout(runCode('python', String(args.code ?? '')), TOOL_TIMEOUT_MS, 'Python execution');
+   431→        const delta = await diffWorkspace(snap);
+   432→        return { ok: r.ok, output: formatSandboxForTool(r) + formatWorkspaceDelta(delta) };
+   433→      }
+   434→      case 'install_packages': {
+   435→        const eco = args.ecosystem === 'pip' ? 'pip' : 'npm';
+   436→        const pkgs = Array.isArray(args.packages) ? args.packages.map(String) : [];
+   437→        const r = await withTimeout(installPackages(eco, pkgs), TOOL_TIMEOUT_MS, 'Package installation');
+   438→        const head = `[sandbox] ${eco} install of ${pkgs.join(', ')} — ${r.ok ? 'success' : 'FAILED'} (${(r.durationMs / 1000).toFixed(1)}s)`;
+   439→        return { ok: r.ok, output: truncateToolOutput(`${head}\n${[r.stdout, r.stderr].filter(Boolean).join('\n')}`) };
+   440→      }
+   441→      case 'read_file': {
+   442→        const r = await readStoredText(String(args.file_id ?? ''), args.path ? String(args.path) : undefined);
+   443→        if (!r.ok) return { ok: false, output: r.meta ?? 'Could not read file' };
+   444→        return { ok: true, output: truncateToolOutput(`${r.text ?? ''}${r.truncated ? '\n... [truncated]' : ''}`) };
+   445→      }
+   446→      case 'list_workspace_files': {
+   447→        const files = await listWorkspaceFiles();
+   448→        if (!files.length) return { ok: true, output: '(workspace is empty)' };
+   449→        const lines = files.map((f) => `- ${f.path} (${f.size} B)`);
+   450→        return { ok: true, output: truncateToolOutput(`Workspace files:\n${lines.join('\n')}`) };
+   451→      }
+   452→      case 'read_workspace_file': {
+   453→        const r = await readWorkspaceFile(String(args.path ?? ''));
+   454→        if (!r.ok) return { ok: false, output: r.error ?? 'Could not read file' };
+   455→        return { ok: true, output: truncateToolOutput(`${r.text ?? ''}${r.truncated ? '\n... [truncated]' : ''}`) };
+   456→      }
+   457→      case 'create_zip': {
+   458→        const plan = (ctx.userPlan ?? 'FREE').toUpperCase();
+   459→        if (plan === 'FREE') {
+   460→          return {
+   461→            ok: false,
+   462→            output:
+   463→              'ZIP export is a **Pro/Max premium feature**. Tell the user politely: upgrade to Pro ($9.99/mo) in the Credits dialog to unlock ZIP downloads, website hosting slots and more. You can still finish the work in the workspace.',
+   464→          };
+   465→        }
+   466→        const files = await listWorkspaceFiles();
+   467→        if (!files.length) return { ok: false, output: 'The workspace is empty — nothing to zip yet. Build some files first.' };
+   468→
+   469→        const filter = typeof args.files === 'string' ? args.files.trim().toLowerCase() : '';
+   470→        const selected = filter ? files.filter((f) => f.path.toLowerCase().includes(filter)) : files;
+   471→        if (!selected.length) return { ok: false, output: `No workspace files match "${filter}".` };
+   472→        if (selected.length > 300) selected.length = 300;
+   473→
+   474→        const zipData: Record<string, Uint8Array> = {};
+   475→        let skipped = 0;
+   476→        for (const f of selected) {
+   477→          const abs = path.join(WORKSPACE_ROOT, f.path);
+   478→          if (!abs.startsWith(WORKSPACE_ROOT)) { skipped++; continue; }
+   479→          try {
+   480→            const buf = await readFile(abs);
+   481→            zipData[f.path] = new Uint8Array(buf);
+   482→          } catch {
+   483→            skipped++;
+   484→          }
+   485→        }
+   486→        if (!Object.keys(zipData).length) return { ok: false, output: 'Could not read any workspace files to zip.' };
+   487→
+   488→        const rawName = String(args.name ?? 'frek-project').replace(/[^a-zA-Z0-9-_ ]/g, '').trim().slice(0, 60) || 'frek-project';
+   489→        const zipName = `${rawName}.zip`;
+   490→        const zipped = zipSync(zipData, { level: 6 });
+   491→
+   492→        const fileId = randomBytes(12).toString('hex');
+   493→        const dir = path.join(UPLOAD_ROOT, fileId);
+   494→        await mkdir(dir, { recursive: true });
+   495→        await writeFile(path.join(dir, zipName), zipped);
+   496→
+   497→        await db.storedFile.create({
+   498→          data: {
+   499→            id: fileId,
+   500→            name: zipName,
+   501→            mime: 'application/zip',
+   502→            size: zipped.byteLength,
+   503→            kind: 'zip',
+   504→            storagePath: path.join('db', 'uploads', fileId, zipName),
+   505→            entries: JSON.stringify([{ path: zipName, size: zipped.byteLength, isText: false }]),
+   506→          },
+   507→        });
+   508→
+   509→        const listed = Object.keys(zipData).slice(0, 40).map((p) => `  - ${p}`).join('\n');
+   510→        const more = Object.keys(zipData).length > 40 ? `\n  ... and ${Object.keys(zipData).length - 40} more` : '';
+   511→        const skippedNote = skipped ? `\n(${skipped} file(s) skipped — unreadable)` : '';
+   512→        return {
+   513→          ok: true,
+   514→          output: `ZIP created: **${zipName}** (${(zipped.byteLength / 1024).toFixed(1)} KB, ${Object.keys(zipData).length} files)\n` +
+   515→            `Download link: [${zipName}](/api/files/${fileId}/raw?download=1)\n` +
+   516→            `Contents:\n${listed}${more}${skippedNote}\n\n` +
+   517→            `Share the download link with the user as markdown.`,
+   518→        };
+   519→      }
+   520→      case 'publish_website': {
+   521→        if (!ctx.userId) return { ok: false, output: 'You must be signed in to publish websites.' };
+   522→
+   523→        const plan = (ctx.userPlan ?? 'FREE').toUpperCase();
+   524→        const quota = HOSTING_QUOTA[plan] ?? 1;
+   525→        const count = await db.hostedSite.count({ where: { userId: ctx.userId, status: 'ACTIVE' } });
+   526→        if (count >= quota) {
+   527→          return {
+   528→            ok: false,
+   529→            output: `Hosting quota reached: the ${plan} plan allows ${quota} live site${quota === 1 ? '' : 's'}. Tell the user they can unpublish an old site in the Files panel or upgrade for more slots.`,
+   530→          };
+   531→        }
+   532→
+   533→        const workspaceFiles = await listWorkspaceFiles();
+   534→        if (!workspaceFiles.length) return { ok: false, output: 'The workspace is empty — build the site first.' };
+   535→
+   536→        const entry = (typeof args.entry === 'string' && args.entry.trim()) || 'index.html';
+   537→        const entryExists = workspaceFiles.some((f) => f.path === entry);
+   538→        const anyHtml = workspaceFiles.some((f) => f.path.toLowerCase().endsWith('.html'));
+   539→        if (!entryExists && !anyHtml) {
+   540→          return { ok: false, output: 'No HTML entry file found. Build an index.html (or pass another entry) before publishing.' };
+   541→        }
+   542→        const entryPath = entryExists ? entry : workspaceFiles.find((f) => f.path.toLowerCase().endsWith('.html'))!.path;
+   543→
+   544→        // slug: requested -> sanitized; else auto from entry dir or random
+   545→        let slug = typeof args.slug === 'string' ? args.slug.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40) : '';
+   546→        if (!slug) slug = `site-${randomBytes(3).toString('hex')}`;
+   547→        if (/^(api|s|api-|_next)$/.test(slug)) slug = `${slug}-app`;
+   548→
+   549→        const clash = await db.hostedSite.findUnique({ where: { slug } });
+   550→        if (clash) {
+   551→          if (clash.userId === ctx.userId) {
+   552→            // republish over the same slug
+   553→            await db.hostedSite.update({ where: { id: clash.id }, data: { entryPath, updatedAt: new Date() } });
+   554→            return {
+   555→              ok: true,
+   556→              output: `Site republished at **[https://your-app/s/${slug}](/s/${slug})** (entry: ${entryPath}). The URL is live — share it with the user as markdown.`,
+   557→            };
+   558→          }
+   559→          slug = `${slug}-${randomBytes(2).toString('hex')}`;
+   560→        }
+   561→
+   562→        await db.hostedSite.create({
+   563→          data: { slug, userId: ctx.userId, entryPath },
+   564→        });
+   565→        return {
+   566→          ok: true,
+   567→          output: `Website published and LIVE at **[https://your-app/s/${slug}](/s/${slug})** (entry: ${entryPath}, ${workspaceFiles.length} workspace files served). Share the link with the user as markdown — anyone can open it. It also appears in their Files panel under Hosting.`,
+   568→        };
+   569→      }
+   570→      case 'web_search': {
+   571→        const query = String(args.query ?? '').trim();
+   572→        if (!query) return { ok: false, output: 'Empty search query' };
+   573→        const zai = await ZAI.create();
+   574→        const results = (await withTimeout(
+   575→          zai.functions.invoke('web_search', { query, num: 8 }) as Promise<
+   576→            { url: string; name: string; snippet: string; date?: string; host_name?: string }[]
+   577→          >,
+   578→          TOOL_TIMEOUT_MS,
+   579→          'web_search'
+   580→        )) as { url: string; name: string; snippet: string; date?: string }[];
+   581→        if (!results?.length) return { ok: true, output: '(no results found)' };
+   582→        const lines = results.map(
+   583→          (r, i) => `${i + 1}. [${r.name}](${r.url})${r.date ? ` (${r.date})` : ''}\n   ${r.snippet?.slice(0, 300) ?? ''}`
+   584→        );
+   585→        return { ok: true, output: truncateToolOutput(lines.join('\n')) };
+   586→      }
+   587→      case 'read_web_page': {
+   588→        const url = String(args.url ?? '').trim();
+   589→        if (!/^https?:\/\//.test(url)) return { ok: false, output: 'Invalid URL' };
+   590→        const zai = await ZAI.create();
+   591→        const result = (await withTimeout(zai.functions.invoke('page_reader', { url }) as Promise<{
+   592→          code: number;
+   593→          data: { html: string; title: string; url: string };
+   594→        }>, TOOL_TIMEOUT_MS, 'read_web_page')) as { code: number; data: { html: string; title: string; url: string } };
+   595→        const text = await htmlToText(result?.data?.html ?? '');
+   596→        if (!text) return { ok: false, output: `(page returned no readable content, code ${result?.code ?? 'n/a'})` };
+   597→        const header = `# ${result?.data?.title || url}\n(url: ${url})\n\n`;
+   598→        return { ok: true, output: truncateToolOutput(header + text.slice(0, MAX_TOOL_OUTPUT - header.length)) };
+   599→      }
+   600→      default:
+   601→        return { ok: false, output: `Unknown tool: ${name}` };
+   602→    }
+   603→  } catch (e) {
+   604→    const msg = e instanceof Error ? e.message : String(e);
+   605→    return { ok: false, output: `Tool error: ${msg.slice(0, 500)}` };
+   606→  }
+   607→}
+   608→
+   609→// ---------------- run state & agent loop ----------------
+   610→
+   611→export interface RunState {
+   612→  text: string;
+   613→  toolCalls: ToolCallInfo[];
+   614→  usage: { promptTokens?: number; completionTokens?: number };
+   615→  title?: string;
+   616→}
+   617→
+   618→export interface RunAgentOptions {
+   619→  settings: ModelSettings;
+   620→  history: StoredMessage[];
+   621→  userText: string;
+   622→  fileIds: string[];
+   623→  emit: (event: ChatStreamEvent) => void;
+   624→  signal: AbortSignal;
+   625→  state: RunState;
+   626→  /** Called before each tool call; when it returns ok:false the run stops (e.g. out of credits). */
+   627→  spendTool?: (toolName: string) => Promise<{ ok: boolean; error?: string }>;
+   628→  /** Owner of the run — enables premium tools (zip) and hosting. */
+   629→  userId?: string;
+   630→  userPlan?: string;
+   631→}
+   632→
+   633→export function mapHistoryToAgentMessages(history: StoredMessage[]): AgentMessage[] {
+   634→  const msgs: AgentMessage[] = [];
+   635→  for (const m of history) {
+   636→    if (m.role === 'user') {
+   637→      const atts = m.attachments ?? [];
+   638→      const note = atts.length
+   639→        ? `\n${atts
+   640→            .map((a) => `[user attached ${a.kind}: "${a.name}" (file_id=${a.fileId}${a.kind === 'zip' ? `, ${a.entries?.length ?? 0} entries` : ''})]`)
+   641→            .join('\n')}`
+   642→        : '';
+   643→      msgs.push({ role: 'user', text: m.content + note });
+   644→    } else if (m.role === 'assistant') {
+   645→      if (m.content) msgs.push({ role: 'assistant', text: m.content });
+   646→    }
+   647→  }
+   648→  return msgs;
+   649→}
+   650→
+   651→export async function runAgent(opts: RunAgentOptions): Promise<void> {
+   652→  const { settings, emit, signal, state } = opts;
+   653→
+   654→  const ctx = await buildUserContextAsync(opts.userText, opts.fileIds);
+   655→  const system = buildSystemPrompt();
+   656→
+   657→  const messages: AgentMessage[] = [...mapHistoryToAgentMessages(opts.history), { role: 'user', text: ctx.text, images: ctx.images }];
+   658→
+   659→  for (let turn = 0; turn < MAX_TURNS; turn++) {
+   660→    if (signal.aborted) return;
+   661→
+   662→    let turnResult;
+   663→    try {
+   664→      turnResult = await providerChat(settings, system, messages, TOOLS, {
+   665→        onDelta: (t) => {
+   666→          state.text += t;
+   667→          emit({ type: 'delta', text: t });
+   668→        },
+   669→        signal,
+   670→      });
+   671→    } catch (e) {
+   672→      if (e instanceof ProviderError) throw e;
+   673→      if (signal.aborted) return;
+   674→      throw new ProviderError(e instanceof Error ? e.message : 'Provider request failed');
+   675→    }
+   676→
+   677→    if (turnResult.usage) {
+   678→      state.usage.promptTokens = turnResult.usage.promptTokens ?? state.usage.promptTokens;
+   679→      state.usage.completionTokens = turnResult.usage.completionTokens ?? state.usage.completionTokens;
+   680→    }
+   681→
+   682→    const cleanCalls = turnResult.toolCalls.filter((tc) => TOOL_NAMES.has(tc.name));
+   683→    if (!cleanCalls.length) {
+   684→      // final answer
+   685→      if (!state.text && turnResult.text) {
+   686→        state.text = turnResult.text;
+   687→        emit({ type: 'delta', text: turnResult.text });
+   688→      }
+   689→      return;
+   690→    }
+   691→
+   692→    // assistant message with tool calls
+   693→    messages.push({
+   694→      role: 'assistant',
+   695→      text: turnResult.text,
+   696→      toolCalls: cleanCalls.map((tc) => ({ id: tc.id, name: tc.name, args: tc.args })),
+   697→    });
+   698→
+   699→    for (const tc of cleanCalls) {
+   700→      if (signal.aborted) return;
+   701→
+   702→      if (opts.spendTool) {
+   703→        const spend = await opts.spendTool(tc.name);
+   704→        if (!spend.ok) {
+   705→          emit({ type: 'error', message: spend.error ?? 'Out of credits — this tool call was blocked.' });
+   706→          return;
+   707→        }
+   708→      }
+   709→
+   710→      emit({ type: 'tool_start', id: tc.id, name: tc.name, args: tc.args });
+   711→
+   712→      const { ok, output } = await executeTool(tc.name, tc.args, { userId: opts.userId, userPlan: opts.userPlan });
+   713→      state.toolCalls.push({ id: tc.id, name: tc.name, args: tc.args, result: output, ok });
+   714→      emit({ type: 'tool_end', id: tc.id, ok, output });
+   715→
+   716→      messages.push({ role: 'tool', toolCallId: tc.id, toolName: tc.name, text: output });
+   717→    }
+   718→  }
+   719→
+   720→  // Max turns reached — nudge for a final answer without tools
+   721→  messages.push({
+   722→    role: 'user',
+   723→    text: 'You have reached the tool-use limit for this message. Summarize your findings and answer now without calling any more tools.',
+   724→  });
+   725→  const final = await providerChat(settings, system, messages, [], { onDelta: (t) => { state.text += t; emit({ type: 'delta', text: t }); }, signal });
+   726→  if (!state.text && final.text) {
+   727→    state.text = final.text;
+   728→    emit({ type: 'delta', text: final.text });
+   729→  }
+   730→}
+   731→
+   732→export { WORKSPACE_ROOT };
+   733→

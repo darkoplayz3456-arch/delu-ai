@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Eye, EyeOff, Info, KeyRound, Link2, Save, SlidersHorizontal } from "lucide-react";
+import { BrainCircuit, Eye, EyeOff, Info, KeyRound, Link2, Save, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -57,6 +58,7 @@ function SettingsForm() {
   const [customModel, setCustomModel] = useState(initialModelIsCustom ? saved.model : "");
   const [modelIsCustom, setModelIsCustom] = useState(initialModelIsCustom);
   const [showKey, setShowKey] = useState(false);
+  const [deepThink, setDeepThink] = useState(saved.deepThink ?? true);
 
   const presetModels = PROVIDER_MODELS[provider] ?? [];
   const presetBaseUrl = PROVIDER_BASE_URLS[provider] ?? "";
@@ -94,6 +96,7 @@ function SettingsForm() {
       apiKey: apiKey.trim(),
       baseUrl: baseUrl.trim(),
       model: finalModel,
+      deepThink,
     });
     toast.success("Settings saved");
     setOpen(false);
@@ -133,14 +136,38 @@ function SettingsForm() {
         </div>
 
         {isBuiltIn && (
-          <div className="flex items-start gap-2.5 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm">
-            <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-            <p className="text-muted-foreground">
-              Runs on GLM automatically — no configuration, no API key. For
-              explicit model selection (GLM-4.6, GLM-4.5-Air, GPT, Claude,
-              …) pick another provider below.
-            </p>
-          </div>
+          <>
+            <div className="flex items-start gap-2.5 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm">
+              <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+              <p className="text-muted-foreground">
+                Runs on the GLM flagship model automatically — no configuration,
+                no API key. For explicit model selection (GPT, Claude, Llama,
+                DeepSeek…) pick another provider below.
+              </p>
+            </div>
+
+            {/* Deep Think toggle (built-in engine) */}
+            <div className="flex items-center justify-between gap-4 rounded-lg border border-border/60 p-3">
+              <div className="flex items-start gap-2.5">
+                <BrainCircuit className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+                <div>
+                  <Label htmlFor="settings-deep-think" className="text-sm font-medium">
+                    Deep Think
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    GLM reasons before every step — much stronger planning and
+                    research. Costs 16 credits per run instead of 10.
+                  </p>
+                </div>
+              </div>
+              <Switch
+                id="settings-deep-think"
+                checked={deepThink}
+                onCheckedChange={setDeepThink}
+                aria-label="Toggle Deep Think reasoning mode"
+              />
+            </div>
+          </>
         )}
 
         {provider === "zai_api" && (

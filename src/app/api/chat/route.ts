@@ -48,6 +48,7 @@ export async function POST(req: NextRequest) {
     apiKey: settingsRaw.apiKey || '',
     baseUrl: settingsRaw.baseUrl || '',
     model: settingsRaw.model || '',
+    deepThink: settingsRaw.deepThink === true,
   };
   if (settings.provider === 'custom' && !settings.baseUrl) {
     return jsonError('Base URL is required for custom providers', 400);
@@ -61,8 +62,9 @@ export async function POST(req: NextRequest) {
   });
   if (!conversation) return jsonError('Conversation not found', 404);
 
-  // Credit gate: every agent run costs base credits upfront.
-  const pre = await spendCredits(user.id, 'chat', COSTS.CHAT_MESSAGE, 'Agent run');
+  // Credit gate: every agent run costs base credits upfront (Deep Think runs cost a bit more).
+  const runCost = COSTS.CHAT_MESSAGE + (settings.deepThink ? COSTS.DEEP_THINK_EXTRA : 0);
+  const pre = await spendCredits(user.id, 'chat', runCost, settings.deepThink ? 'Agent run (Deep Think)' : 'Agent run');
   if (!pre.ok) {
     const res = jsonError(pre.error ?? 'Not enough credits', 402);
     return res;

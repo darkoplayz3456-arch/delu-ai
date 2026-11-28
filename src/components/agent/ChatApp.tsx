@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  BrainCircuit,
   Check,
   ChevronsUpDown,
   Coins,
@@ -52,8 +53,8 @@ import { SettingsDialog } from "@/components/agent/SettingsDialog";
 import { CreditsDialog, PlansDialog } from "@/components/agent/CreditsDialog";
 import { useAgentRuntime, useIsDesktop } from "@/components/agent/use-agent-runtime";
 
-function modelBadgeLabel(provider: string, model: string): string {
-  if (provider === "zai") return "Frek Engine (Auto)";
+function modelBadgeLabel(provider: string, model: string, deepThink?: boolean): string {
+  if (provider === "zai") return deepThink ? "Frek Deep Think" : "Frek Engine (Auto)";
   return MODEL_LABELS[model] ?? model ?? "";
 }
 
@@ -65,6 +66,8 @@ function ModelPicker() {
 
   const models = PROVIDER_MODELS[settings.provider] ?? [];
   const current = settings.provider === "zai" ? "" : settings.model || models[0] || "";
+  const isBuiltIn = settings.provider === "zai";
+  const deepThink = settings.deepThink ?? true;
 
   return (
     <DropdownMenu>
@@ -77,8 +80,10 @@ function ModelPicker() {
         >
           <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden />
           <span className="truncate text-xs">
-            {settings.provider === "zai"
-              ? "Frek Engine (Auto)"
+            {isBuiltIn
+              ? deepThink
+                ? "Frek Deep Think"
+                : "Frek Engine (Auto)"
               : modelBadgeLabel(settings.provider, settings.model) ||
                 PROVIDER_LABELS[settings.provider as keyof typeof PROVIDER_LABELS] ||
                 settings.provider}
@@ -87,7 +92,44 @@ function ModelPicker() {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
-        {models.length > 0 ? (
+        {isBuiltIn ? (
+          <>
+            <DropdownMenuItem
+              onClick={() => setSettings({ deepThink: true })}
+              className="justify-between"
+            >
+              <span className="flex min-w-0 flex-col">
+                <span className="flex items-center gap-1.5">
+                  <BrainCircuit className="size-3.5 shrink-0 text-primary" aria-hidden />
+                  Frek Deep Think
+                </span>
+                <span className="truncate text-[11px] text-muted-foreground">
+                  Reasons before every step — strongest planning &amp; research
+                </span>
+              </span>
+              {deepThink && <Check className="size-3.5 shrink-0 text-primary" aria-hidden />}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => setSettings({ deepThink: false })}
+              className="justify-between"
+            >
+              <span className="flex min-w-0 flex-col">
+                <span className="flex items-center gap-1.5">
+                  <Zap className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                  Frek Engine (Fast)
+                </span>
+                <span className="truncate text-[11px] text-muted-foreground">
+                  Quick replies — 10 credits instead of 16
+                </span>
+              </span>
+              {!deepThink && <Check className="size-3.5 shrink-0 text-primary" aria-hidden />}
+            </DropdownMenuItem>
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+              The built-in engine runs the GLM flagship — no key needed. Add a
+              provider key below for explicit model selection.
+            </DropdownMenuLabel>
+          </>
+        ) : (
           models.map((m) => (
             <DropdownMenuItem
               key={m}
@@ -98,11 +140,6 @@ function ModelPicker() {
               {current === m && <Check className="size-3.5 shrink-0 text-primary" aria-hidden />}
             </DropdownMenuItem>
           ))
-        ) : (
-          <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-            Frek Engine (Auto) — the built-in engine picks the right GLM model
-            for you. Add a provider key for explicit model selection.
-          </DropdownMenuLabel>
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => setSettingsOpen(true)}>
@@ -344,6 +381,7 @@ function ChatAppInner() {
       <ChatMessages
         messages={runtime.messages}
         isStreaming={runtime.isStreaming}
+        isThinking={runtime.isThinking}
         isLoading={runtime.isLoading}
         onSuggestion={setDraft}
       />

@@ -385,14 +385,35 @@ function LoadingState() {
   );
 }
 
+// ---- Deep Think shimmer (Manus/GLM-style reasoning indicator) ----
+
+function ThinkingIndicator() {
+  return (
+    <div className="flex items-center gap-3 py-1">
+      <div className="flex items-center gap-1.5">
+        <span className="size-2 animate-bounce rounded-full bg-primary/70 [animation-delay:0ms]" />
+        <span className="size-2 animate-bounce rounded-full bg-primary/50 [animation-delay:150ms]" />
+        <span className="size-2 animate-bounce rounded-full bg-primary/30 [animation-delay:300ms]" />
+      </div>
+      <span
+        className="bg-gradient-to-r from-muted-foreground/50 via-foreground to-muted-foreground/50 bg-[length:200%_100%] bg-clip-text text-sm font-medium text-transparent animate-[shimmer_1.8s_linear_infinite]"
+      >
+        Deep thinking&hellip;
+      </span>
+    </div>
+  );
+}
+
 export function ChatMessages({
   messages,
   isStreaming,
+  isThinking,
   isLoading,
   onSuggestion,
 }: {
   messages: StoredMessage[];
   isStreaming: boolean;
+  isThinking: boolean;
   isLoading: boolean;
   onSuggestion: (prompt: string) => void;
 }) {
@@ -419,7 +440,7 @@ export function ChatMessages({
   // Keep pinned to the bottom while streaming, unless the user scrolled up.
   useEffect(() => {
     if (stickToBottom) scrollToBottom();
-  }, [messages, isStreaming, stickToBottom, scrollToBottom]);
+  }, [messages, isStreaming, isThinking, stickToBottom, scrollToBottom]);
 
   if (isLoading) {
     return (
@@ -450,11 +471,16 @@ export function ChatMessages({
               m.role === "user" ? (
                 <UserMessage key={m.id} message={m} />
               ) : m.role === "assistant" ? (
-                <AssistantMessage
-                  key={m.id}
-                  message={m}
-                  streaming={isStreaming && m === messages[messages.length - 1]}
-                />
+                <div key={m.id}>
+                  <AssistantMessage
+                    message={m}
+                    streaming={isStreaming && m === messages[messages.length - 1]}
+                  />
+                  {isThinking &&
+                    m === messages[messages.length - 1] &&
+                    !m.content &&
+                    !(m.toolCalls ?? []).length && <ThinkingIndicator />}
+                </div>
               ) : null,
             )}
             <div className="h-2" />

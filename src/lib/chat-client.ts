@@ -6,6 +6,8 @@ import { authHeaders } from "@/lib/auth-token";
 export interface StreamChatHandlers {
   onMeta?: (conversationId: string, userMessageId: string, assistantMessageId: string) => void;
   onDelta?: (text: string) => void;
+  onThinking?: (text: string) => void;
+  onThinkingEnd?: () => void;
   onToolStart?: (id: string, name: string, args: string) => void;
   onToolEnd?: (id: string, ok: boolean, output: string) => void;
   onError?: (message: string) => void;
@@ -33,6 +35,12 @@ function dispatchEvent(event: ChatStreamEvent, handlers: StreamChatHandlers) {
       break;
     case "delta":
       handlers.onDelta?.(event.text);
+      break;
+    case "thinking":
+      handlers.onThinking?.(event.text);
+      break;
+    case "thinking_end":
+      handlers.onThinkingEnd?.();
       break;
     case "tool_start":
       handlers.onToolStart?.(event.id, event.name, event.args);

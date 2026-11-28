@@ -228,6 +228,10 @@ async function readErrorBody(res: Response): Promise<string> {
 
 interface OpenAIDelta {
   content?: string | null;
+  /** GLM-4.x (Deep Think) and DeepSeek reasoner stream their chain of thought here. */
+  reasoning_content?: string | null;
+  /** OpenRouter style reasoning field. */
+  reasoning?: string | null;
   tool_calls?: { index: number; id?: string; function?: { name?: string; arguments?: string } }[];
 }
 
@@ -244,8 +248,18 @@ interface OpenAIConsumeResult {
   sawChunk: boolean;
 }
 
+export interface ProviderStreamCallbacks {
+  onDelta: (t: string) => void;
+  /** Reasoning deltas (GLM Deep Think, DeepSeek R1, Claude thinking) — surfaced to the UI as a shimmer. */
+  onThinking?: (t: string) => void;
+  signal: AbortSignal;
+}
+
 /** Shared consumer for OpenAI-format SSE payloads (used by fetch streams and the Z.ai SDK stream). */
-async function consumeOpenAISSE(payloads: AsyncGenerator<string>, onDelta: (t: string) => void): Promise<OpenAIConsumeResult> {
+async function consumeOpenAISSE(
+  payloads: AsyncGenerator<string>,
+  callbacks: { onDelta: (t: string) => void; onThinking?: (t: string) => void }
+): Promise<OpenAIConsumeResult> {
   const toolAcc = new Map<number, AgentToolCall>();
   const usage: ChatUsage = {};
   let text = '';
@@ -265,8 +279,10 @@ async function consumeOpenAISSE(payloads: AsyncGenerator<string>, onDelta: (t: s
     if (delta) sawChunk = true;
     if (delta?.content) {
       text += delta.content;
-      onDelta(delta.content);
+      callbacks.onDelta(delta.content);
     }
+    if (delta?.reasoning_content) callbacks.onThinking?.(delta.reasoning_content);
+    else if (delta?.reasoning) callbacks.onThinking?.(delta.reasoning);
     if (delta?.tool_calls) {
       for (const tc of delta.tool_calls) {
         const existing = toolAcc.get(tc.index) ?? { id: '', name: '', args: '' };
@@ -291,7 +307,7 @@ async function openaiFamilyChat(
   system: string,
   messages: AgentMessage[],
   tools: ToolDef[],
-  callbacks: { onDelta: (t: string) => void; signal: AbortSignal }
+  callbacks: ProviderStreamCallbacks
 ): Promise<ProviderTurn> {
   const baseUrl = (settings.baseUrl || DEFAULT_BASE_URLS[settings.provider]).trim();
   if (!baseUrl) throw new ProviderError('Base URL is required for this provider');
@@ -324,7 +340,7 @@ async function openaiFamilyChat(
   });
   if (!res.ok) throw new ProviderError(await readErrorBody(res), res.status);
 
-  const result = await consumeOpenAISSE(iterateSSEData(res), callbacks.onDelta);
+  const result = await consumeOpenAISSE(iterateSSEData(res), callbacks);
   if (!result.sawChunk) {
     throw new ProviderError('The provider returned an empty stream (check the model name and endpoint)');
   }
@@ -338,7 +354,7 @@ async function anthropicChat(
   system: string,
   messages: AgentMessage[],
   tools: ToolDef[],
-  callbacks: { onDelta: (t: string) => void; signal: AbortSignal }
+  callbacks: ProviderStreamCallbacks
 ): Promise<ProviderTurn> {
   const baseUrl = (settings.baseUrl || DEFAULT_BASE_URLS.anthropic).trim();
   const body: Record<string, unknown> = {
@@ -382,7 +398,7 @@ async function anthropicChat(
       type: string;
       index?: number;
       content_block?: { type: string; id?: string; name?: string };
-      delta?: { type: string; text?: string; partial_json?: string };
+      delta?: { type: string; text?: string; partial_json?: string; thinking?: string };
       message?: { usage?: { input_tokens?: number } };
       usage?: { output_tokens?: number; input_tokens?: number };
       error?: { message?: string };
@@ -401,6 +417,8 @@ async function anthropicChat(
       if (evt.delta?.type === 'text_delta' && evt.delta.text) {
         text += evt.delta.text;
         callbacks.onDelta(evt.delta.text);
+      } else if (evt.delta?.type === 'thinking_delta' && evt.delta.thinking) {
+        callbacks.onThinking?.(evt.delta.thinking);
       } else if (evt.delta?.type === 'input_json_delta' && evt.delta.partial_json) {
         const b = blocks.get(evt.index ?? blockIdx);
         if (b) b.args += evt.delta.partial_json;
@@ -426,10 +444,12 @@ async function zaiChat(
   system: string,
   messages: AgentMessage[],
   tools: ToolDef[],
-  callbacks: { onDelta: (t: string) => void; signal: AbortSignal }
+  callbacks: ProviderStreamCallbacks
 ): Promise<ProviderTurn> {
   const zai = await ZAI.create();
   const hasImages = messages.some((m) => m.images?.length);
+  // Deep Think: enable GLM reasoning for much stronger planning & research.
+  const thinkingType = settings.deepThink ? 'enabled' : 'disabled';
 
   let body: Record<string, unknown>;
   if (hasImages) {
@@ -441,7 +461,7 @@ async function zaiChat(
     body = {
       messages: visionMessages,
       stream: true,
-      thinking: { type: 'disabled' },
+      thinking: { type: thinkingType },
     };
     if (settings.model) body.model = settings.model;
     const res = (await zai.chat.completions.createVision(body as never)) as unknown;
@@ -451,7 +471,7 @@ async function zaiChat(
   body = {
     messages: buildOpenAIMessages(system, messages),
     stream: true,
-    thinking: { type: 'disabled' },
+    thinking: { type: thinkingType },
   };
   if (tools.length) {
     body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
@@ -465,7 +485,7 @@ async function zaiChat(
 
 async function finishZaiTurn(
   res: unknown,
-  callbacks: { onDelta: (t: string) => void; signal: AbortSignal }
+  callbacks: ProviderStreamCallbacks
 ): Promise<ProviderTurn> {
   const isAsyncIterable = (v: unknown): v is AsyncIterable<unknown> =>
     Boolean(v) && typeof (v as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] === 'function';
@@ -475,7 +495,7 @@ async function finishZaiTurn(
   let toolCalls: AgentToolCall[] = [];
 
   if (isAsyncIterable(res)) {
-    const result = await consumeOpenAISSE(dataPayloadsFromBytes(res), callbacks.onDelta);
+    const result = await consumeOpenAISSE(dataPayloadsFromBytes(res), callbacks);
     text = result.text;
     usageAcc = result.usage;
     toolCalls = result.toolCalls;
@@ -507,7 +527,7 @@ export async function providerChat(
   system: string,
   messages: AgentMessage[],
   tools: ToolDef[],
-  callbacks: { onDelta: (t: string) => void; signal: AbortSignal }
+  callbacks: ProviderStreamCallbacks
 ): Promise<ProviderTurn> {
   const family = providerFamily(settings.provider);
   switch (family) {

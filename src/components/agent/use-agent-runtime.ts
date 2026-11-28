@@ -47,6 +47,8 @@ export function useAgentRuntime() {
   const [messages, setMessages] = useState<StoredMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  /** True while the model streams its reasoning (Deep Think) before the visible answer. */
+  const [isThinking, setIsThinking] = useState(false);
 
   const conversationIdRef = useRef<string | null>(null);
   const abortRef = useRef<StreamChatHandle | null>(null);
@@ -96,6 +98,7 @@ export function useAgentRuntime() {
     abortRef.current?.abort();
     abortRef.current = null;
     setStreaming(false);
+    setIsThinking(false);
     setConv(null);
     setTitle(null);
     setMessages([]);
@@ -108,6 +111,7 @@ export function useAgentRuntime() {
       abortRef.current?.abort();
       abortRef.current = null;
       setStreaming(false);
+      setIsThinking(false);
       setIsLoading(true);
       setConv(id);
       await refetchDetail(id);
@@ -120,6 +124,7 @@ export function useAgentRuntime() {
     abortRef.current?.abort();
     abortRef.current = null;
     setStreaming(false);
+    setIsThinking(false);
   }, [setStreaming]);
 
   const sendMessage = useCallback(
@@ -173,6 +178,7 @@ export function useAgentRuntime() {
 
       const start = async () => {
         setStreaming(true);
+        setIsThinking(false);
         try {
           const id = await ensureConversation();
           const handle = streamChat(
@@ -199,7 +205,14 @@ export function useAgentRuntime() {
                   setConv(serverConvId);
                 }
               },
+              onThinking: () => {
+                setIsThinking(true);
+              },
+              onThinkingEnd: () => {
+                setIsThinking(false);
+              },
               onDelta: (t) => {
+                setIsThinking(false);
                 setMessages((prev) =>
                   prev.map((m) =>
                     m.id === activeAssistantId ? { ...m, content: m.content + t } : m,
@@ -207,6 +220,7 @@ export function useAgentRuntime() {
                 );
               },
               onToolStart: (toolCallId, name, args) => {
+                setIsThinking(false);
                 toolNameById.set(toolCallId, name);
                 setMessages((prev) =>
                   prev.map((m) =>
@@ -264,6 +278,7 @@ export function useAgentRuntime() {
               onDone: () => {
                 abortRef.current = null;
                 setStreaming(false);
+                setIsThinking(false);
                 void useCreditsStore.getState().load();
                 if (convId) {
                   void queryClient.invalidateQueries({ queryKey: ["conversations"] });
@@ -276,6 +291,7 @@ export function useAgentRuntime() {
         } catch (err) {
           toast.error(err instanceof Error ? err.message : "Could not send message");
           setStreaming(false);
+          setIsThinking(false);
           // drop the empty optimistic assistant placeholder
           setMessages((prev) =>
             prev.filter((m) => m.id !== tempAssistantId || m.content.length > 0),
@@ -293,6 +309,7 @@ export function useAgentRuntime() {
     title,
     messages,
     isStreaming,
+    isThinking,
     isLoading,
     newChat,
     selectConversation,

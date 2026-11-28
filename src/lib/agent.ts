@@ -19,7 +19,7 @@ import type {
   ToolDef,
 } from './types';
 
-const MAX_TURNS = 14;
+const MAX_TURNS = 24;
 const MAX_TOOL_OUTPUT = 14_000;
 const TOOL_TIMEOUT_MS = 200_000;
 
@@ -215,8 +215,9 @@ You have real tools you can call to act, not just talk:
 - publish_website: publish the workspace as a LIVE hosted website at a public /s/{slug} URL on Frek hosting (every plan can host; Free gets 1 site, Pro 5, Max 20).
 - web_search / read_web_page: live internet access for research.
 
-HOW TO PLAN (GLM/Manus style — very important):
-- For any non-trivial request FIRST call update_plan with 3-8 short, action-verb tasks that read like a build log, e.g.:
+HOW TO PLAN (GLM/Manus style — NOT optional):
+- For ANY non-trivial request you MUST call update_plan FIRST — before writing code, before searching, before anything. The user watches a live task panel; without a plan they see nothing.
+- Use 4-8 short, action-verb tasks that read like a build log, e.g.:
   1. "Research requirements and references"
   2. "Design page structure and files"
   3. "Building the frontend (index.html)"
@@ -228,7 +229,13 @@ HOW TO PLAN (GLM/Manus style — very important):
 - ALWAYS mark the step you are about to start as in_progress (one at a time), and completed steps as completed — call update_plan EVERY time you switch steps. The user watches this list live.
 - When a run fails, rename the current step to include the fix, e.g. "Fixing NameError in factors.py" and mark it in_progress while you repair it.
 - Last step should always wrap up: summarize results / package deliverables.
-- Skip update_plan only for trivial one-shot questions.
+- Skip update_plan ONLY for trivial one-shot questions (greetings, quick facts, pure conversation).
+
+HOW TO RESEARCH (never guess):
+- If a question depends on current facts — news, prices, versions, docs, releases, sports, weather, people, companies — you MUST web_search BEFORE answering, then read_web_page on the best 1-2 results. Cite sources as markdown links.
+- If the user asks you to research, compare, or find something, your FIRST tool call should be web_search (after update_plan if multi-step). Do at least 2 searches with different wording for broad topics, and read pages instead of trusting snippets.
+- Never fabricate URLs, prices, dates, or quotes. If search fails, say what you could not verify.
+- Use run_javascript for any math, data crunching, or verification of computed values — never do heavy arithmetic in your head.
 
 HOW TO BUILD (deliver real files):
 - For web/apps/games: write REAL files into the workspace with clear names — index.html, styles.css, app.js. Make index.html self-contained enough to preview (inline or relative paths only, no build step, no server code). The user gets a Preview button for HTML files and can publish with publish_website.
@@ -368,6 +375,14 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
     p,
     new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`)), ms)),
   ]);
+}
+
+/** True for transient upstream failures worth retrying (rate limits, gateway 5xx). */
+function isTransientProviderError(e: unknown): boolean {
+  const status = e instanceof ProviderError ? e.status : undefined;
+  if (status === 429 || status === 502 || status === 503 || status === 504) return true;
+  const msg = e instanceof Error ? e.message : String(e);
+  return /status\s*(429|502|503|504)/i.test(msg) || /too many requests/i.test(msg);
 }
 
 async function htmlToText(html: string): Promise<string> {
@@ -660,19 +675,42 @@ export async function runAgent(opts: RunAgentOptions): Promise<void> {
     if (signal.aborted) return;
 
     let turnResult;
+    let sawThinking = false;
+    let sawAnswer = false;
     try {
-      turnResult = await providerChat(settings, system, messages, TOOLS, {
-        onDelta: (t) => {
-          state.text += t;
-          emit({ type: 'delta', text: t });
-        },
-        signal,
-      });
+      // Retry transient upstream failures (429 rate limit, 5xx) with backoff.
+      // Only safe before any delta/thinking streamed — otherwise text would duplicate.
+      const maxAttempts = 3;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          turnResult = await providerChat(settings, system, messages, TOOLS, {
+            onDelta: (t) => {
+              if (!sawAnswer) {
+                sawAnswer = true;
+                if (sawThinking) emit({ type: 'thinking_end' });
+              }
+              state.text += t;
+              emit({ type: 'delta', text: t });
+            },
+            onThinking: (t) => {
+              sawThinking = true;
+              emit({ type: 'thinking', text: t });
+            },
+            signal,
+          });
+          break;
+        } catch (e) {
+          if (!isTransientProviderError(e) || attempt >= maxAttempts || sawAnswer || sawThinking || signal.aborted) throw e;
+          emit({ type: 'thinking', text: `\n(engine busy — retrying, attempt ${attempt + 1}/${maxAttempts})\n` });
+          await new Promise((r) => setTimeout(r, attempt === 1 ? 5000 : 12000));
+        }
+      }
     } catch (e) {
       if (e instanceof ProviderError) throw e;
       if (signal.aborted) return;
       throw new ProviderError(e instanceof Error ? e.message : 'Provider request failed');
     }
+    if (sawThinking) emit({ type: 'thinking_end' });
 
     if (turnResult.usage) {
       state.usage.promptTokens = turnResult.usage.promptTokens ?? state.usage.promptTokens;
@@ -722,7 +760,7 @@ export async function runAgent(opts: RunAgentOptions): Promise<void> {
     role: 'user',
     text: 'You have reached the tool-use limit for this message. Summarize your findings and answer now without calling any more tools.',
   });
-  const final = await providerChat(settings, system, messages, [], { onDelta: (t) => { state.text += t; emit({ type: 'delta', text: t }); }, signal });
+  const final = await providerChat(settings, system, messages, [], { onDelta: (t) => { state.text += t; emit({ type: 'delta', text: t }); }, onThinking: undefined, signal });
   if (!state.text && final.text) {
     state.text = final.text;
     emit({ type: 'delta', text: final.text });
