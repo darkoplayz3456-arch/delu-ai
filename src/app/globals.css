@@ -180,6 +180,38 @@
   letter-spacing: -0.02em;
 }
 
+/* ---- Film-grain texture overlay (global) ---- */
+
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  opacity: 0.05;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+
+/* ---- Ambient glow utilities ---- */
+
+.glow-composer {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--foreground) 6%, transparent),
+    0 8px 40px color-mix(in srgb, var(--primary) 10%, transparent),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.glow-card-hover {
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+.glow-card-hover:hover {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--primary) 30%, transparent),
+    0 12px 44px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+
 /* ---- Streaming cursor ---- */
 
 .stream-cursor {

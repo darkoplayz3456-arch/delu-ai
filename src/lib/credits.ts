@@ -19,6 +19,7 @@ export const COSTS = {
     run_shell: 4,
     write_file: 1,
     install_packages: 4,
+    generate_image: 10,
     web_search: 2,
     read_web_page: 2,
     create_zip: 6,

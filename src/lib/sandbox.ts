@@ -178,7 +178,8 @@ export async function runCode(language: SandboxLanguage, code: string): Promise<
 
 // ---------- shell (install toolchains, git, curl, SDKs — whatever the task needs) ----------
 
-const SHELL_TIMEOUT_MS = 120_000;
+// Heavy builds (JDK + Android SDK + Gradle) legitimately need long runs.
+const SHELL_TIMEOUT_MS = 600_000;
 
 /** Patterns that would wreck the host machine — refuse them outright. */
 const SHELL_BLOCKED = [

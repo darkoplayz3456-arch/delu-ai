@@ -13,6 +13,7 @@ import {
   FileText,
   FolderOpen,
   Globe,
+  ImageIcon,
   ListTodo,
   Loader2,
   Package,
@@ -50,6 +51,7 @@ const TOOL_META: Record<string, ToolMeta> = {
   publish_website: { title: "Publishing website", icon: CloudUpload },
   web_search: { title: "Searching the web", icon: Globe },
   read_web_page: { title: "Reading web page", icon: Globe },
+  generate_image: { title: "Generating image", icon: ImageIcon },
 };
 
 function parseArgs(raw: string): Record<string, unknown> | null {
@@ -95,6 +97,12 @@ function argSummary(name: string, args: Record<string, unknown> | null): string 
     }
     case "web_search": {
       return typeof args.query === "string" ? args.query : "";
+    }
+    case "generate_image": {
+      const p = typeof args.prompt === "string" ? args.prompt.replace(/\s+/g, " ").trim() : "";
+      const size = typeof args.size === "string" ? args.size : "";
+      const short = p.length > 56 ? `${p.slice(0, 56)}…` : p;
+      return size ? `${short} · ${size}` : short;
     }
     case "read_web_page": {
       return typeof args.url === "string" ? args.url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 48) : "";

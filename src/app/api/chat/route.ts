@@ -8,7 +8,7 @@ import { COSTS, spendCredits, maybeGrantMercyVoucher } from '@/lib/credits';
 import type { AttachmentRef, ChatStreamEvent, ModelSettings, StoredMessage, ToolCallInfo } from '@/lib/types';
 
 export const runtime = 'nodejs';
-export const maxDuration = 300;
+export const maxDuration = 900;
 
 interface ChatRequestBody {
   conversationId?: string;

@@ -11,7 +11,9 @@ import {
   FileText,
   FolderOpen,
   Globe,
+  ImageIcon,
   Loader2,
+  MonitorDown,
   Plug,
   Plus,
   Square,
@@ -124,11 +126,13 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
 // ---------------------------------------------------------------------------
 
 const PLUGINS: { icon: typeof Globe; name: string; desc: string }[] = [
-  { icon: Globe, name: "Web Search", desc: "Live internet research with sources" },
+  { icon: Globe, name: "Web Search", desc: "Live research with 2026 recency filters" },
   { icon: FileText, name: "Page Reader", desc: "Reads any web page in full" },
-  { icon: Terminal, name: "Code Sandbox", desc: "JavaScript + Python, 30s runs" },
+  { icon: Terminal, name: "Code Sandbox", desc: "JavaScript + Python + persistent files" },
   { icon: Archive, name: "Package Installer", desc: "npm and pip installs" },
-  { icon: Plug, name: "Shell", desc: "git, curl, SDKs, toolchains (no sudo)" },
+  { icon: Plug, name: "Shell & SDKs", desc: "git, curl, toolchains — 10 min runs" },
+  { icon: ImageIcon, name: "Image Generation", desc: "AI art saved into the workspace" },
+  { icon: MonitorDown, name: "App Packaging", desc: "Windows .exe builds, APK pipelines" },
   { icon: FolderOpen, name: "Files & ZIP", desc: "Real project files, ZIP export (Pro)" },
 ];
 
@@ -292,7 +296,7 @@ export function ChatInput({
       <div className="mx-auto w-full max-w-3xl">
         <div
           className={cn(
-            "relative rounded-3xl border bg-card shadow-[0_8px_30px_rgba(0,0,0,0.25)] transition-colors",
+            "glow-composer relative rounded-3xl border bg-card transition-colors",
             dragging && "border-primary bg-primary/5",
           )}
           onDragOver={(e) => {

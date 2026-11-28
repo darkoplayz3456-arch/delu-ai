@@ -99,7 +99,7 @@ export function HomeView({
                 className="group flex min-w-0 flex-col items-center gap-2.5 text-center focus-visible:outline-none"
                 aria-label={`Start a ${c.label} task`}
               >
-                <span className="block w-full overflow-hidden rounded-2xl border bg-card shadow-sm transition-all duration-200 group-hover:-translate-y-0.5 group-hover:border-primary/40 group-hover:shadow-lg">
+                <span className="glow-card-hover block w-full overflow-hidden rounded-2xl border bg-card shadow-sm transition-all duration-200 group-hover:-translate-y-0.5 group-hover:border-primary/40">
                   <Image
                     src={c.image}
                     alt={c.label}
