@@ -12,7 +12,7 @@ import type {
   StoredMessage,
 } from "@/lib/types";
 
-const SANDBOX_TOOLS = new Set(["run_javascript", "run_python", "install_packages"]);
+const SANDBOX_TOOLS = new Set(["run_javascript", "run_python", "run_shell", "install_packages"]);
 
 function localId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -252,7 +252,7 @@ export function useAgentRuntime() {
                 const ui = useUiStore.getState();
                 const toolName = toolNameById.get(toolCallId) ?? "";
                 if (SANDBOX_TOOLS.has(toolName)) {
-                  const sandboxTool = toolName as "run_javascript" | "run_python" | "install_packages";
+                  const sandboxTool = toolName as "run_javascript" | "run_python" | "run_shell" | "install_packages";
                   ui.pushConsoleEntry(consoleEntryFromToolOutput(sandboxTool, output, ok));
                   ui.setArtifactTab("console");
                   ui.setArtifactPanelOpen(true);

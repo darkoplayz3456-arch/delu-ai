@@ -176,6 +176,70 @@ export async function runCode(language: SandboxLanguage, code: string): Promise<
   }
 }
 
+// ---------- shell (install toolchains, git, curl, SDKs — whatever the task needs) ----------
+
+const SHELL_TIMEOUT_MS = 120_000;
+
+/** Patterns that would wreck the host machine — refuse them outright. */
+const SHELL_BLOCKED = [
+  /\brm\s+(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r)\s+[/'"`]*(\*|~|\$HOME|\/)(\s|$|\/)/i, // rm -rf /, rm -rf ~
+  /mkfs(\.|\s)/i,
+  /:\(\)\s*\{\s*:\|:\s*&\s*\}\s*;\s*:/, // fork bomb
+  /\bdd\s+[^;|&]*\bof=\/(dev\/(sd|nvme|hd)|disk)/i,
+  /\b(shutdown|reboot|halt|poweroff)\b/i,
+  /\bchmod\s+(-R\s+)?777\s+\/(\s|$)/i,
+  /\bmv\s+[^;|&]*\s+\/(\s|$)/i, // mv something /
+  /curl[^;|&]*\|\s*(ba)?sh/i, // curl | sh is how supply-chain attacks happen
+  /wget[^;|&]*-O\s*-\s*\|\s*(ba)?sh/i,
+];
+
+export async function runShell(command: string): Promise<SandboxResult> {
+  const cmd = (command ?? '').trim();
+  if (!cmd) return { ok: false, stdout: '', stderr: '', durationMs: 0, error: 'Empty command' };
+  if (cmd.length > 20_000) return { ok: false, stdout: '', stderr: '', durationMs: 0, error: 'Command too long' };
+  for (const re of SHELL_BLOCKED) {
+    if (re.test(cmd)) {
+      return {
+        ok: false,
+        stdout: '',
+        stderr: '',
+        durationMs: 0,
+        error: 'Blocked: this command could damage the host environment. Run something safer.',
+      };
+    }
+  }
+  if (/\bsudo\b/.test(cmd)) {
+    return {
+      ok: false,
+      stdout: '',
+      stderr: '',
+      durationMs: 0,
+      error: 'sudo is not available in this sandbox (no root). Use user-space installs: npm/pip with --user or --target, local binaries in ~/bin, or ask for a different approach.',
+    };
+  }
+
+  const started = Date.now();
+  await ensureWorkspace();
+  const res = await execCapture('bash', ['-c', cmd], WORKSPACE_ROOT, SHELL_TIMEOUT_MS, { CI: '1' });
+  const durationMs = Date.now() - started;
+  const out = truncate(res.stdout);
+  const errOut = truncate(res.stderr);
+  const timedOut = Boolean(res.killed);
+  let error: string | undefined;
+  if (timedOut) error = `Command timed out after ${SHELL_TIMEOUT_MS / 1000}s`;
+  else if (res.err && !errOut.text) error = res.err.message;
+
+  return {
+    ok: !timedOut && !res.err,
+    stdout: out.text,
+    stderr: errOut.text || (res.err && !timedOut ? res.err.message : ''),
+    durationMs,
+    timedOut,
+    truncated: out.truncated || errOut.truncated,
+    error,
+  };
+}
+
 const PKG_NAME_RE = /^[@a-zA-Z0-9][@a-zA-Z0-9._/-]*$/;
 
 export async function installPackages(ecosystem: 'npm' | 'pip', packages: string[]): Promise<SandboxResult> {

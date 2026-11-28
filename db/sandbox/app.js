@@ -1,176 +1,213 @@
-// DOM Elements
-const todoInput = document.getElementById('todoInput');
-const addBtn = document.getElementById('addBtn');
-const todoList = document.getElementById('todoList');
-const filterContainer = document.getElementById('filterContainer');
-const taskCount = document.getElementById('taskCount');
-const clearCompletedBtn = document.getElementById('clearCompleted');
+// Task Manager Pro - JavaScript Application
 
-// State
-let todos = JSON.parse(localStorage.getItem('neonTodos')) || [];
-let currentFilter = 'all';
+class TaskManager {
+    constructor() {
+        this.tasks = JSON.parse(localStorage.getItem('tasks')) || [];
+        this.currentFilter = 'all';
+        this.init();
+    }
 
-// Initialize app
-document.addEventListener('DOMContentLoaded', () => {
-    renderTodos();
-    updateTaskCount();
-    
-    // Add event listeners
-    addBtn.addEventListener('click', addTodo);
-    todoInput.addEventListener('keypress', (e) => {
-        if (e.key === 'Enter') addTodo();
-    });
-    
-    filterContainer.addEventListener('click', (e) => {
-        if (e.target.classList.contains('filter-btn')) {
-            setFilter(e.target.dataset.filter);
+    init() {
+        // DOM Elements
+        this.taskForm = document.getElementById('taskForm');
+        this.taskInput = document.getElementById('taskInput');
+        this.prioritySelect = document.getElementById('prioritySelect');
+        this.taskContainer = document.getElementById('taskContainer');
+        this.emptyState = document.getElementById('emptyState');
+        this.taskCount = document.getElementById('taskCount');
+        this.filterButtons = document.querySelectorAll('.filter-btn');
+
+        // Event Listeners
+        this.taskForm.addEventListener('submit', (e) => this.handleSubmit(e));
+        this.filterButtons.forEach(btn => {
+            btn.addEventListener('click', () => this.handleFilter(btn.dataset.filter));
+        });
+
+        // Initial render
+        this.render();
+    }
+
+    // Add a new task
+    handleSubmit(e) {
+        e.preventDefault();
+        
+        const taskText = this.taskInput.value.trim();
+        if (!taskText) return;
+
+        const newTask = {
+            id: Date.now(),
+            text: taskText,
+            priority: this.prioritySelect.value,
+            completed: false,
+            createdAt: new Date().toISOString()
+        };
+
+        this.tasks.unshift(newTask);
+        this.saveTasks();
+        this.render();
+        
+        // Reset form
+        this.taskForm.reset();
+        this.taskInput.focus();
+    }
+
+    // Toggle task completion
+    toggleTask(id) {
+        const task = this.tasks.find(t => t.id === id);
+        if (task) {
+            task.completed = !task.completed;
+            this.saveTasks();
+            this.render();
         }
-    });
-    
-    clearCompletedBtn.addEventListener('click', clearCompleted);
+    }
+
+    // Delete a task
+    deleteTask(id) {
+        this.tasks = this.tasks.filter(t => t.id !== id);
+        this.saveTasks();
+        this.render();
+    }
+
+    // Filter tasks
+    handleFilter(filter) {
+        this.currentFilter = filter;
+        
+        // Update active button
+        this.filterButtons.forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.filter === filter);
+        });
+        
+        this.render();
+    }
+
+    // Get filtered tasks
+    getFilteredTasks() {
+        switch (this.currentFilter) {
+            case 'active':
+                return this.tasks.filter(task => !task.completed);
+            case 'completed':
+                return this.tasks.filter(task => task.completed);
+            default:
+                return this.tasks;
+        }
+    }
+
+    // Save tasks to localStorage
+    saveTasks() {
+        localStorage.setItem('tasks', JSON.stringify(this.tasks));
+    }
+
+    // Update task count
+    updateTaskCount() {
+        const activeTasks = this.tasks.filter(task => !task.completed).length;
+        this.taskCount.textContent = `${activeTasks} ${activeTasks === 1 ? 'task' : 'tasks'} remaining`;
+    }
+
+    // Create task element
+    createTaskElement(task) {
+        const taskItem = document.createElement('div');
+        taskItem.className = `task-item ${task.completed ? 'completed' : ''} ${task.priority}-priority`;
+        
+        taskItem.innerHTML = `
+            <div class="task-content">
+                <input type="checkbox" class="task-checkbox" ${task.completed ? 'checked' : ''}>
+                <span class="task-text">${this.escapeHtml(task.text)}</span>
+                <span class="task-priority priority-${task.priority}">${task.priority}</span>
+            </div>
+            <div class="task-actions">
+                <button class="btn btn-secondary edit-btn" data-id="${task.id}">Edit</button>
+                <button class="btn btn-danger delete-btn" data-id="${task.id}">Delete</button>
+            </div>
+        `;
+
+        // Add event listeners
+        const checkbox = taskItem.querySelector('.task-checkbox');
+        checkbox.addEventListener('change', () => this.toggleTask(task.id));
+
+        const deleteBtn = taskItem.querySelector('.delete-btn');
+        deleteBtn.addEventListener('click', () => this.deleteTask(task.id));
+
+        const editBtn = taskItem.querySelector('.edit-btn');
+        editBtn.addEventListener('click', () => this.editTask(task.id));
+
+        return taskItem;
+    }
+
+    // Edit a task
+    editTask(id) {
+        const task = this.tasks.find(t => t.id === id);
+        if (!task) return;
+
+        const newText = prompt('Edit task:', task.text);
+        if (newText && newText.trim() !== task.text) {
+            task.text = newText.trim();
+            this.saveTasks();
+            this.render();
+        }
+    }
+
+    // Escape HTML to prevent XSS
+    escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    // Render tasks
+    render() {
+        const filteredTasks = this.getFilteredTasks();
+        
+        // Clear container
+        this.taskContainer.innerHTML = '';
+        
+        // Show/hide empty state
+        if (filteredTasks.length === 0) {
+            this.emptyState.style.display = 'block';
+        } else {
+            this.emptyState.style.display = 'none';
+            
+            // Add tasks to container
+            filteredTasks.forEach(task => {
+                const taskElement = this.createTaskElement(task);
+                this.taskContainer.appendChild(taskElement);
+            });
+        }
+        
+        // Update task count
+        this.updateTaskCount();
+    }
+}
+
+// Initialize the app when DOM is fully loaded
+document.addEventListener('DOMContentLoaded', () => {
+    new TaskManager();
 });
 
-// Add a new todo
-function addTodo() {
-    const text = todoInput.value.trim();
-    if (text === '') return;
-    
-    const newTodo = {
-        id: Date.now(),
-        text: text,
-        completed: false,
-        createdAt: new Date().toISOString()
-    };
-    
-    todos.unshift(newTodo);
-    saveTodos();
-    renderTodos();
-    updateTaskCount();
-    todoInput.value = '';
-    
-    // Add animation effect
-    const newItem = todoList.querySelector('.todo-item');
-    if (newItem) {
-        newItem.style.animation = 'none';
-        setTimeout(() => {
-            newItem.style.animation = 'slideIn 0.3s ease';
-        }, 10);
-    }
-}
-
-// Toggle todo completion
-function toggleTodo(id) {
-    todos = todos.map(todo => {
-        if (todo.id === id) {
-            return { ...todo, completed: !todo.completed };
+// Add some sample data if no tasks exist
+if (typeof window !== 'undefined' && localStorage.getItem('tasks') === null) {
+    const sampleTasks = [
+        {
+            id: 1,
+            text: "Welcome to Task Manager Pro! Add your own tasks.",
+            priority: "high",
+            completed: false,
+            createdAt: new Date().toISOString()
+        },
+        {
+            id: 2,
+            text: "Try adding a task with different priority levels.",
+            priority: "medium",
+            completed: false,
+            createdAt: new Date().toISOString()
+        },
+        {
+            id: 3,
+            text: "Mark tasks as completed when you're done.",
+            priority: "low",
+            completed: true,
+            createdAt: new Date().toISOString()
         }
-        return todo;
-    });
+    ];
     
-    saveTodos();
-    renderTodos();
-    updateTaskCount();
+    localStorage.setItem('tasks', JSON.stringify(sampleTasks));
 }
-
-// Delete a todo
-function deleteTodo(id) {
-    const todoItem = document.querySelector('.todo-item[data-id="' + id + '"]');
-    if (todoItem) {
-        todoItem.style.animation = 'slideOut 0.3s ease';
-        setTimeout(() => {
-            todos = todos.filter(todo => todo.id !== id);
-            saveTodos();
-            renderTodos();
-            updateTaskCount();
-        }, 300);
-    }
-}
-
-// Set filter
-function setFilter(filter) {
-    currentFilter = filter;
-    
-    // Update active filter button
-    document.querySelectorAll('.filter-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.filter === filter);
-    });
-    
-    renderTodos();
-}
-
-// Filter todos based on current filter
-function getFilteredTodos() {
-    switch (currentFilter) {
-        case 'active':
-            return todos.filter(todo => !todo.completed);
-        case 'completed':
-            return todos.filter(todo => todo.completed);
-        default:
-            return todos;
-    }
-}
-
-// Render todos
-function renderTodos() {
-    const filteredTodos = getFilteredTodos();
-    
-    if (filteredTodos.length === 0) {
-        todoList.innerHTML = '<li class="empty-message">No todos found</li>';
-        return;
-    }
-    
-    todoList.innerHTML = filteredTodos.map(todo => `
-        <li class="todo-item ${todo.completed ? 'completed' : ''}" data-id="${todo.id}">
-            <div class="todo-checkbox ${todo.completed ? 'checked' : ''}" onclick="toggleTodo(${todo.id})"></div>
-            <span class="todo-text">${escapeHtml(todo.text)}</span>
-            <button class="todo-delete" onclick="deleteTodo(${todo.id})">Delete</button>
-        </li>
-    `).join('');
-}
-
-// Update task count
-function updateTaskCount() {
-    const activeCount = todos.filter(todo => !todo.completed).length;
-    taskCount.textContent = activeCount + ' task' + (activeCount !== 1 ? 's' : '');
-}
-
-// Clear completed todos
-function clearCompleted() {
-    const completedCount = todos.filter(todo => todo.completed).length;
-    if (completedCount === 0) return;
-    
-    if (confirm('Delete ' + completedCount + ' completed task' + (completedCount !== 1 ? 's' : '') + '?')) {
-        todos = todos.filter(todo => !todo.completed);
-        saveTodos();
-        renderTodos();
-        updateTaskCount();
-    }
-}
-
-// Save todos to localStorage
-function saveTodos() {
-    localStorage.setItem('neonTodos', JSON.stringify(todos));
-}
-
-// Escape HTML to prevent XSS
-function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-}
-
-// Add slideOut animation dynamically
-const style = document.createElement('style');
-style.textContent = `
-    @keyframes slideOut {
-        from {
-            opacity: 1;
-            transform: translateX(0);
-        }
-        to {
-            opacity: 0;
-            transform: translateX(100%);
-        }
-    }
-`;
-document.head.appendChild(style);

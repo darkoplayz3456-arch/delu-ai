@@ -39,6 +39,8 @@ interface ToolMeta {
 const TOOL_META: Record<string, ToolMeta> = {
   run_javascript: { title: "Running terminal (Node.js)", icon: Terminal },
   run_python: { title: "Running terminal (Python)", icon: Terminal },
+  run_shell: { title: "Running shell command", icon: Terminal },
+  write_file: { title: "Writing file", icon: FilePlus2 },
   install_packages: { title: "Installing packages", icon: Package },
   read_file: { title: "Reading uploaded file", icon: FileSearch },
   read_workspace_file: { title: "Reading file", icon: FileText },
@@ -67,6 +69,17 @@ function argSummary(name: string, args: Record<string, unknown> | null): string 
       const code = typeof args.code === "string" ? args.code : "";
       const lines = code ? code.split("\n").length : 0;
       return lines > 0 ? `${lines} line${lines === 1 ? "" : "s"} of code` : "";
+    }
+    case "run_shell": {
+      const cmd = typeof args.command === "string" ? args.command.replace(/\s+/g, " ").trim() : "";
+      return cmd ? (cmd.length > 64 ? `${cmd.slice(0, 64)}…` : cmd) : "";
+    }
+    case "write_file": {
+      const p = typeof args.path === "string" ? args.path : "";
+      const content = typeof args.content === "string" ? args.content : "";
+      const lines = content ? content.split("\n").length : 0;
+      if (p && lines) return `${p} · ${lines} line${lines === 1 ? "" : "s"}`;
+      return p;
     }
     case "install_packages": {
       const pkgs = Array.isArray(args.packages) ? args.packages.map(String) : [];

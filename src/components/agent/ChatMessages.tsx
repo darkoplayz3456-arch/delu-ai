@@ -1,53 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "framer-motion";
-import {
-  Archive,
-  ArrowDown,
-  Check,
-  Copy,
-  FileText,
-  Globe,
-  ImageIcon,
-  LayoutTemplate,
-  Newspaper,
-  Sigma,
-  Sparkles,
-  Terminal,
-} from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ArrowDown, Check, ChevronRight, Copy, FileText, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { derivePlanFromMessages } from "@/lib/types";
-import type { AttachmentRef, StoredMessage } from "@/lib/types";
+import type { StoredMessage } from "@/lib/types";
 import Markdown from "@/components/agent/Markdown";
 import ToolCallCard from "@/components/agent/ToolCallCard";
 import PlanPanel from "@/components/agent/PlanPanel";
-
-const SUGGESTIONS: { icon: typeof Newspaper; title: string; prompt: string }[] = [
-  {
-    icon: Newspaper,
-    title: "Research AI news",
-    prompt: "Research the latest AI news and write a summary",
-  },
-  {
-    icon: ImageIcon,
-    title: "Analyze an image",
-    prompt: "Analyze an image I upload",
-  },
-  {
-    icon: Sigma,
-    title: "Crunch data",
-    prompt: "Run Python to crunch some data",
-  },
-  {
-    icon: LayoutTemplate,
-    title: "Build a web page",
-    prompt: "Build a small web page and test it in the sandbox",
-  },
-];
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -55,9 +19,9 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-// ---- Activity strip (Manus-style "Ran N commands / Worked for Xm Ys") ----
+// ---- Activity chip (z.ai-style "⚡ Explored 1 files, Ran 1 commands") ----
 
-const COMMAND_TOOLS = new Set(["run_javascript", "run_python", "install_packages"]);
+const COMMAND_TOOLS = new Set(["run_javascript", "run_python", "run_shell", "install_packages"]);
 
 interface Activity {
   commands: number;
@@ -66,29 +30,54 @@ interface Activity {
   zips: number;
   filesRead: number;
   filesWritten: number;
+  writtenNames: string[];
   elapsedMs: number;
 }
 
-function countWorkspaceFiles(result: string | undefined): number {
-  if (!result) return 0;
+function extractWrittenFiles(result: string | undefined): string[] {
+  if (!result) return [];
   const match = result.match(/--- workspace changes ---\n([\s\S]*?)--- end workspace changes ---/);
-  if (!match) return 0;
-  return match[1].split("\n").filter((l) => l.trim().startsWith("+")).length;
+  if (!match) return [];
+  const names: string[] = [];
+  for (const line of match[1].split("\n")) {
+    const m = line.trim().match(/^\+\s+(.+?)\s+\(/);
+    if (m) names.push(m[1]);
+    else {
+      const simple = line.trim().match(/^\+\s+(.+)$/);
+      if (simple) names.push(simple[1]);
+    }
+  }
+  return names;
+}
+
+function collectWrittenFiles(toolCalls: NonNullable<StoredMessage["toolCalls"]>): string[] {
+  const names: string[] = [];
+  for (const tc of toolCalls) {
+    if (tc.name === "write_file") {
+      try {
+        const p = (JSON.parse(tc.args) as { path?: string }).path;
+        if (p) names.push(p);
+      } catch {
+        /* ignore */
+      }
+    } else if (tc.name === "run_javascript" || tc.name === "run_python" || tc.name === "run_shell") {
+      names.push(...extractWrittenFiles(tc.result));
+    }
+  }
+  return [...new Set(names)];
 }
 
 function activityFromToolCalls(toolCalls: NonNullable<StoredMessage["toolCalls"]>): Activity {
-  const a: Activity = { commands: 0, searches: 0, pages: 0, zips: 0, filesRead: 0, filesWritten: 0, elapsedMs: 0 };
+  const a: Activity = { commands: 0, searches: 0, pages: 0, zips: 0, filesRead: 0, filesWritten: 0, writtenNames: [], elapsedMs: 0 };
   for (const tc of toolCalls) {
     if (COMMAND_TOOLS.has(tc.name)) a.commands++;
     else if (tc.name === "web_search") a.searches++;
     else if (tc.name === "read_web_page") a.pages++;
     else if (tc.name === "create_zip") a.zips++;
-    else if (tc.name === "publish_website") a.zips += 0;
     else if (tc.name === "read_file" || tc.name === "read_workspace_file") a.filesRead++;
-    if (tc.name === "run_javascript" || tc.name === "run_python") {
-      a.filesWritten += countWorkspaceFiles(tc.result);
-    }
   }
+  a.writtenNames = collectWrittenFiles(toolCalls);
+  a.filesWritten = a.writtenNames.length;
   return a;
 }
 
@@ -113,58 +102,107 @@ function useStreamingElapsed(startedAt: string, active: boolean): number {
   return Math.max(0, (active ? now : start) - start);
 }
 
-function ActivityStrip({
+function shortNames(names: string[], max = 2): string {
+  if (names.length <= max) return names.join(", ");
+  return `${names.slice(0, max).join(", ")} +${names.length - max} more`;
+}
+
+function ActivityChip({
   activity,
   streaming,
   startedAt,
+  toolCalls,
 }: {
   activity: Activity;
   streaming: boolean;
   startedAt: string;
+  toolCalls: NonNullable<StoredMessage["toolCalls"]>;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const elapsed = useStreamingElapsed(startedAt, streaming);
+
   const items: string[] = [];
+  if (activity.filesRead) items.push(`Explored ${activity.filesRead} file${activity.filesRead === 1 ? "" : "s"}`);
+  if (activity.filesWritten) items.push(`Wrote ${shortNames(activity.writtenNames)}`);
   if (activity.commands) items.push(`Ran ${activity.commands} command${activity.commands === 1 ? "" : "s"}`);
-  if (activity.filesWritten) items.push(`Wrote ${activity.filesWritten} file${activity.filesWritten === 1 ? "" : "s"}`);
   if (activity.searches) items.push(`Searched the web ${activity.searches}×`);
   if (activity.pages) items.push(`Read ${activity.pages} page${activity.pages === 1 ? "" : "s"}`);
-  if (activity.filesRead) items.push(`Read ${activity.filesRead} file${activity.filesRead === 1 ? "" : "s"}`);
   if (activity.zips) items.push(`Built ${activity.zips} ZIP${activity.zips === 1 ? "" : "s"}`);
 
   const timeLabel = streaming || activity.elapsedMs ? formatElapsed(elapsed) : null;
   if (!items.length && !timeLabel) return null;
 
   return (
-    <div
-      className={cn(
-        "flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground",
-        streaming && "border-primary/25 bg-primary/5",
-      )}
-      aria-label="Agent activity summary"
-    >
-      <Terminal className={cn("size-3.5 shrink-0", streaming ? "animate-pulse text-primary" : "text-muted-foreground")} aria-hidden />
-      {items.length > 0 ? (
-        items.map((label, i) => (
-          <span key={label} className="flex items-center gap-2">
-            {i > 0 && <span className="text-muted-foreground/50">·</span>}
-            {label}
+    <div className="min-w-0">
+      <button
+        type="button"
+        onClick={() => toolCalls.length && setExpanded((v) => !v)}
+        className={cn(
+          "group flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border px-3 py-2 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          streaming
+            ? "border-primary/25 bg-primary/5 text-foreground/85"
+            : "border-border bg-muted/40 text-muted-foreground hover:bg-muted/70",
+          toolCalls.length && "cursor-pointer",
+        )}
+        aria-expanded={expanded}
+        aria-label="Agent activity — click to expand tool details"
+      >
+        <Zap
+          className={cn(
+            "size-3.5 shrink-0",
+            streaming ? "animate-pulse text-primary" : "text-muted-foreground",
+          )}
+          aria-hidden
+        />
+        {items.length > 0 ? (
+          items.map((label, i) => (
+            <span key={label} className="flex min-w-0 items-center gap-2">
+              {i > 0 && <span className="text-muted-foreground/40">·</span>}
+              <span className="min-w-0 truncate">{label}</span>
+            </span>
+          ))
+        ) : (
+          <span>{streaming ? "Working…" : "Done"}</span>
+        )}
+        {timeLabel && (
+          <span className="flex items-center gap-2">
+            <span className="text-muted-foreground/40">·</span>
+            <span className="tabular-nums">{streaming ? "working" : "worked"} {timeLabel}</span>
           </span>
-        ))
-      ) : (
-        <span>{streaming ? "Working…" : "Done"}</span>
-      )}
-      {timeLabel && (
-        <span className="flex items-center gap-2">
-          <span className="text-muted-foreground/50">·</span>
-          {streaming ? "working for" : "worked for"} {timeLabel}
-        </span>
-      )}
-      {streaming && <Globe className="size-3.5 shrink-0 animate-pulse text-primary/70" aria-hidden />}
+        )}
+        {toolCalls.length > 0 && (
+          <ChevronRight
+            className={cn(
+              "size-3.5 shrink-0 text-muted-foreground/60 transition-transform",
+              expanded && "rotate-90",
+            )}
+            aria-hidden
+          />
+        )}
+      </button>
+
+      <AnimatePresence initial={false}>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.22, ease: "easeOut" }}
+            className="overflow-hidden"
+          >
+            <div className="space-y-2 pt-2.5">
+              {toolCalls.map((tc) => (
+                <ToolCallCard key={tc.id} call={tc} />
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
 
-function AttachmentChip({ attachment }: { attachment: AttachmentRef }) {
+function AttachmentChip({ attachment }: { attachment: import("@/lib/types").AttachmentRef }) {
   if (attachment.kind === "image") {
     return (
       <a
@@ -182,26 +220,15 @@ function AttachmentChip({ attachment }: { attachment: AttachmentRef }) {
       </a>
     );
   }
-  if (attachment.kind === "zip") {
-    return (
-      <span className="flex h-16 items-center gap-2 rounded-lg border bg-muted px-3">
-        <Archive className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-        <span className="flex min-w-0 flex-col">
-          <span className="max-w-40 truncate text-xs font-medium">{attachment.name}</span>
-          <span className="text-[11px] text-muted-foreground">
-            {attachment.entries ? `${attachment.entries.length} entries` : "archive"}
-          </span>
-        </span>
-      </span>
-    );
-  }
   return (
     <span className="flex h-16 items-center gap-2 rounded-lg border bg-muted px-3">
       <FileText className="size-5 shrink-0 text-muted-foreground" aria-hidden />
       <span className="flex min-w-0 flex-col">
         <span className="max-w-40 truncate text-xs font-medium">{attachment.name}</span>
         <span className="text-[11px] text-muted-foreground">
-          {formatBytes(attachment.size)}
+          {attachment.kind === "zip" && attachment.entries
+            ? `${attachment.entries.length} entries`
+            : formatBytes(attachment.size)}
         </span>
       </span>
     </span>
@@ -226,7 +253,7 @@ function UserMessage({ message }: { message: StoredMessage }) {
           </div>
         )}
         {message.content && (
-          <div className="rounded-2xl rounded-br-md border border-primary/25 bg-primary/10 px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap break-words">
+          <div className="rounded-3xl bg-secondary px-4 py-2.5 text-[15px] leading-relaxed text-secondary-foreground whitespace-pre-wrap break-words">
             {message.content}
           </div>
         )}
@@ -260,30 +287,16 @@ function AssistantMessage({
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.18 }}
-      className="group flex w-full gap-3"
+      className="group flex w-full gap-1"
     >
-      <span
-        className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
-        aria-hidden
-      >
-        <Sparkles className="size-4" />
-      </span>
-
-      <div className="min-w-0 flex-1 space-y-2">
+      <div className="min-w-0 flex-1 space-y-3">
         {message.toolCalls && message.toolCalls.length > 0 && (
-          <ActivityStrip
+          <ActivityChip
             activity={activityFromToolCalls(message.toolCalls)}
             streaming={streaming}
             startedAt={message.createdAt}
+            toolCalls={message.toolCalls}
           />
-        )}
-
-        {message.toolCalls && message.toolCalls.length > 0 && (
-          <div className="space-y-2">
-            {message.toolCalls.map((tc) => (
-              <ToolCallCard key={tc.id} call={tc} />
-            ))}
-          </div>
         )}
 
         {empty && streaming ? (
@@ -321,60 +334,13 @@ function AssistantMessage({
   );
 }
 
-function EmptyState({ onSuggestion }: { onSuggestion: (prompt: string) => void }) {
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-8 px-4 py-10">
-      <div className="flex flex-col items-center gap-3 text-center">
-        <span
-          className="flex size-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-sm"
-          aria-hidden
-        >
-          <Sparkles className="size-6" />
-        </span>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          Hi, I&apos;m Frek Ai. What should we build?
-        </h1>
-        <p className="max-w-md text-sm text-muted-foreground">
-          I plan, research the live web, run JavaScript and Python, install
-          packages and work with your files — then deliver real results.
-        </p>
-      </div>
-
-      <div className="grid w-full max-w-2xl grid-cols-1 gap-3 sm:grid-cols-2">
-        {SUGGESTIONS.map((s) => {
-          const Icon = s.icon;
-          return (
-            <button
-              key={s.prompt}
-              type="button"
-              onClick={() => onSuggestion(s.prompt)}
-              className="flex items-center gap-3 rounded-xl border bg-card p-4 text-left transition-colors hover:border-primary/40 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                <Icon className="size-4.5" aria-hidden />
-              </span>
-              <span className="min-w-0">
-                <span className="block truncate text-sm font-medium">{s.title}</span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {s.prompt}
-                </span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 function LoadingState() {
   return (
     <div className="space-y-6 px-4 py-8 sm:px-6" aria-label="Loading conversation">
       <div className="flex justify-end">
-        <Skeleton className="h-11 w-2/3 max-w-md rounded-2xl" />
+        <Skeleton className="h-11 w-2/3 max-w-md rounded-3xl" />
       </div>
       <div className="flex gap-3">
-        <Skeleton className="size-7 shrink-0 rounded-full" />
         <div className="flex-1 space-y-2.5">
           <Skeleton className="h-4 w-11/12" />
           <Skeleton className="h-4 w-9/12" />
@@ -396,7 +362,7 @@ function ThinkingIndicator() {
         <span className="size-2 animate-bounce rounded-full bg-primary/30 [animation-delay:300ms]" />
       </div>
       <span
-        className="bg-gradient-to-r from-muted-foreground/50 via-foreground to-muted-foreground/50 bg-[length:200%_100%] bg-clip-text text-sm font-medium text-transparent animate-[shimmer_1.8s_linear_infinite]"
+        className="animate-[shimmer_1.8s_linear_infinite] bg-gradient-to-r from-muted-foreground/50 via-foreground to-muted-foreground/50 bg-[length:200%_100%] bg-clip-text text-sm font-medium text-transparent"
       >
         Deep thinking&hellip;
       </span>
@@ -409,13 +375,11 @@ export function ChatMessages({
   isStreaming,
   isThinking,
   isLoading,
-  onSuggestion,
 }: {
   messages: StoredMessage[];
   isStreaming: boolean;
   isThinking: boolean;
   isLoading: boolean;
-  onSuggestion: (prompt: string) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [stickToBottom, setStickToBottom] = useState(true);
@@ -459,34 +423,30 @@ export function ChatMessages({
         onScroll={handleScroll}
         className={cn("flex-1 overflow-y-auto overscroll-contain")}
       >
-        {messages.length === 0 ? (
-          <EmptyState onSuggestion={onSuggestion} />
-        ) : (
-          <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6">
-            {plan && (
-              <PlanPanel tasks={plan.tasks} running={plan.running} />
-            )}
-            <div className="space-y-6">
-              {messages.map((m) =>
-              m.role === "user" ? (
-                <UserMessage key={m.id} message={m} />
-              ) : m.role === "assistant" ? (
-                <div key={m.id}>
-                  <AssistantMessage
-                    message={m}
-                    streaming={isStreaming && m === messages[messages.length - 1]}
-                  />
-                  {isThinking &&
-                    m === messages[messages.length - 1] &&
-                    !m.content &&
-                    !(m.toolCalls ?? []).length && <ThinkingIndicator />}
-                </div>
-              ) : null,
-            )}
-            <div className="h-2" />
-            </div>
+        <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6">
+          {plan && (
+            <PlanPanel tasks={plan.tasks} running={plan.running} />
+          )}
+          <div className="space-y-6">
+            {messages.map((m) =>
+            m.role === "user" ? (
+              <UserMessage key={m.id} message={m} />
+            ) : m.role === "assistant" ? (
+              <div key={m.id}>
+                <AssistantMessage
+                  message={m}
+                  streaming={isStreaming && m === messages[messages.length - 1]}
+                />
+                {isThinking &&
+                  m === messages[messages.length - 1] &&
+                  !m.content &&
+                  !(m.toolCalls ?? []).length && <ThinkingIndicator />}
+              </div>
+            ) : null,
+          )}
+          <div className="h-2" />
           </div>
-        )}
+        </div>
       </div>
 
       {showJump && (

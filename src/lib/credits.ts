@@ -16,6 +16,8 @@ export const COSTS = {
   TOOL: {
     run_javascript: 4,
     run_python: 4,
+    run_shell: 4,
+    write_file: 1,
     install_packages: 4,
     web_search: 2,
     read_web_page: 2,

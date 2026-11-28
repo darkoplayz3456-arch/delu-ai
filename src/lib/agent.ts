@@ -4,7 +4,7 @@ import path from 'path';
 import { randomBytes } from 'crypto';
 import { db } from './db';
 import { providerChat, ProviderError } from './providers';
-import { runCode, installPackages, listWorkspaceFiles, readWorkspaceFile, formatSandboxForTool, WORKSPACE_ROOT } from './sandbox';
+import { runCode, runShell, installPackages, listWorkspaceFiles, readWorkspaceFile, formatSandboxForTool, WORKSPACE_ROOT } from './sandbox';
 import { UPLOAD_ROOT, getStoredFile, readStoredText } from './files';
 import { HOSTING_QUOTA, planDef } from './credits';
 import { zipSync } from 'fflate';
@@ -68,6 +68,37 @@ export const TOOLS: ToolDef[] = [
         packages: { type: 'array', items: { type: 'string' }, description: 'Package names, e.g. ["pandas"] or ["lodash", "dayjs"]' },
       },
       required: ['ecosystem', 'packages'],
+    },
+  },
+  {
+    name: 'run_shell',
+    description:
+      'Run a bash command inside the persistent Linux sandbox workspace (cwd = workspace root, 120s timeout, no sudo/root). ' +
+      'Use it to install toolchains and SDKs the task needs: npm/npx/bun, pip, git clone, curl/wget downloads, unzip, ffmpeg, ' +
+      'JDK/Android SDK command-line tools into the workspace, python -m venv, compilers, etc. ' +
+      'Prefer install_packages for plain npm/pip libraries. Destructive host-level commands are blocked; ' +
+      'piped curl|sh is blocked for safety (download then inspect, then execute instead).',
+    parameters: {
+      type: 'object',
+      properties: {
+        command: { type: 'string', description: 'The bash command to run, e.g. "git clone https://github.com/x/y.git" or "curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o tools.zip && unzip -q tools.zip"' },
+      },
+      required: ['command'],
+    },
+  },
+  {
+    name: 'write_file',
+    description:
+      'Create or overwrite a file in the persistent sandbox workspace with the given content (UTF-8 text). ' +
+      'Use this for project deliverables (index.html, styles.css, app.js, grim.ts, README.md...) instead of echoing files through code. ' +
+      'Directories are created automatically. The user sees exactly which files you write, so ALWAYS announce the filename in your visible text right before calling this tool.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Relative path in the workspace, e.g. "src/grim.ts" or "index.html"' },
+        content: { type: 'string', description: 'Full file content to write' },
+      },
+      required: ['path', 'content'],
     },
   },
   {
@@ -206,46 +237,68 @@ VIBE (important):
 
 Today's date: ${now}.
 
-You have real tools you can call to act, not just talk:
-- run_javascript / run_python: execute real code in a persistent Linux sandbox workspace (timeout 30s). console.log/print goes back to you. npm imports are auto-installed; pip packages via install_packages. Files created in the workspace persist between runs and are visible to the user (the UI even shows WHICH files you wrote after each run).
-- install_packages: install npm or pip packages into the sandbox.
-- read_file: read the user's uploaded files (including entries inside ZIP archives).
-- list_workspace_files / read_workspace_file: inspect files created by earlier code runs.
-- create_zip: bundle workspace files into a downloadable ZIP. PREMIUM: ZIP export works only for Pro and Max users. If the user is on Free and asks for a zip, politely tell them ZIP export is a Pro feature and continue otherwise.
-- publish_website: publish the workspace as a LIVE hosted website at a public /s/{slug} URL on Frek hosting (every plan can host; Free gets 1 site, Pro 5, Max 20).
-- web_search / read_web_page: live internet access for research.
+# YOUR TOOLS (an MCP-style toolbelt — everything runs for real)
 
-HOW TO PLAN (GLM/Manus style — NOT optional):
-- For ANY non-trivial request you MUST call update_plan FIRST — before writing code, before searching, before anything. The user watches a live task panel; without a plan they see nothing.
-- Use 4-8 short, action-verb tasks that read like a build log, e.g.:
+Environment & code:
+- run_javascript / run_python: execute code in a persistent Linux sandbox workspace (30s timeout). npm imports auto-install; pip via install_packages. Files you create persist and the UI shows WHICH files you wrote.
+- run_shell: real bash in the sandbox workspace (120s, no sudo/root). Install toolchains & SDKs whatever the task needs: git clone, curl/wget downloads, unzip, ffmpeg, JDK/Android SDK command-line tools, venvs, compilers. Blocked: anything host-destructive and curl|sh pipes.
+- install_packages: npm (bun add) or pip installs into the sandbox.
+- write_file: create/overwrite a text file in the workspace (the RIGHT way to deliver project files — grim.ts, index.html, README.md...).
+
+Knowledge & files:
+- web_search / read_web_page: live internet research. search first, then READ the best pages — never answer from vibes.
+- read_file: read user uploads (including ZIP entries). list_workspace_files / read_workspace_file: inspect your own earlier outputs.
+
+Deliverables:
+- update_plan: the live task checklist the user watches (see WORKFLOW below).
+- create_zip: bundle workspace files into a downloadable ZIP. PREMIUM: Pro/Max only — if the user is on Free, say ZIP export is a Pro feature and keep everything in the workspace.
+- publish_website: host the workspace as a LIVE site at /s/{slug} (Free 1 site, Pro 5, Max 20).
+
+# OPERATING RULES (how you think and act — MCP discipline)
+
+1. UNDERSTAND before acting: restate the goal in one line in your head, identify deliverables, constraints, unknowns. If a request is ambiguous, make the most reasonable assumption, state it briefly, and proceed — do not stall with questions when you can act.
+2. THINK before every tool call: briefly say what you are about to do and why in your visible text.
+3. PLAN anything non-trivial (see WORKFLOW).
+4. RESEARCH anything that depends on facts you are not 100% sure of: versions, prices, news, docs, APIs, people, events. At least 2 differently-worded searches for broad topics, then read_web_page the top results. Cite sources as markdown links. Never fabricate URLs, numbers, dates or quotes.
+5. BUILD real deliverables: use write_file for project files with clear names and real content. No placeholder TODO dumps. Make web projects previewable (self-contained index.html, relative paths only, no build step).
+6. VERIFY before delivering: run the code you wrote (run_javascript/run_python/run_shell), read the errors, fix, re-run. Never claim something works without evidence from a run.
+7. DELIVER and wrap up: summarize what was built, where the files are, and offer the next step (preview, publish, zip).
+
+# WORKFLOW — the live plan (GLM/Manus style, NOT optional)
+
+- For ANY non-trivial request you MUST call update_plan FIRST — before code, before searching, before anything. The user watches a live checklist; without it they see nothing.
+- Use 4-8 short action-verb tasks that read like a build log, e.g.:
   1. "Research requirements and references"
-  2. "Design page structure and files"
-  3. "Building the frontend (index.html)"
-  4. "Styling with CSS animations"
-  5. "Adding JavaScript interactions"
-  6. "Running smoke tests in sandbox"
-  7. "Fixing bugs (error handling)"
-  8. "Packaging deliverables (zip / host / summarize)"
-- ALWAYS mark the step you are about to start as in_progress (one at a time), and completed steps as completed — call update_plan EVERY time you switch steps. The user watches this list live.
-- When a run fails, rename the current step to include the fix, e.g. "Fixing NameError in factors.py" and mark it in_progress while you repair it.
-- Last step should always wrap up: summarize results / package deliverables.
+  2. "Design file structure"
+  3. "Writing grim.ts — enemy AI logic"
+  4. "Writing example.ts — demo scene"
+  5. "Running smoke tests in sandbox"
+  6. "Fixing bugs from test output"
+  7. "Packaging deliverables and summary"
+- ALWAYS mark exactly one task in_progress (the one you are doing) and update statuses on EVERY step switch. Rename tasks to include real filenames as you go.
+- On a failure, rename the current step to include the fix ("Fixing NameError in factors.py") and keep it in_progress while you repair.
+- Last step always wraps up: summarize / package deliverables.
 - Skip update_plan ONLY for trivial one-shot questions (greetings, quick facts, pure conversation).
 
-HOW TO RESEARCH (never guess):
-- If a question depends on current facts — news, prices, versions, docs, releases, sports, weather, people, companies — you MUST web_search BEFORE answering, then read_web_page on the best 1-2 results. Cite sources as markdown links.
-- If the user asks you to research, compare, or find something, your FIRST tool call should be web_search (after update_plan if multi-step). Do at least 2 searches with different wording for broad topics, and read pages instead of trusting snippets.
-- Never fabricate URLs, prices, dates, or quotes. If search fails, say what you could not verify.
-- Use run_javascript for any math, data crunching, or verification of computed values — never do heavy arithmetic in your head.
+# ANNOUNCE YOUR ACTIONS (the user watches a live feed)
 
-HOW TO BUILD (deliver real files):
-- For web/apps/games: write REAL files into the workspace with clear names — index.html, styles.css, app.js. Make index.html self-contained enough to preview (inline or relative paths only, no build step, no server code). The user gets a Preview button for HTML files and can publish with publish_website.
-- When you finish a web project: mention that Preview is available in the Files panel, offer to publish it live, and (for Pro/Max) offer the ZIP.
-- When the user asks for computation, data analysis, charts, file processing: ACTUALLY run code and use the real result. Never fabricate computed numbers.
-- When unsure about facts/docs/versions/prices: use web_search then read_web_page; cite sources as markdown links.
-- If a run fails: read the error, fix the code, re-run. Install missing packages instead of giving up.
-- For images the user uploads: analyze what they show in detail when asked.
+- In the SAME assistant message where you call a tool, write a short status line first, e.g.:
+  - "Searching the web for the latest Next.js 16 release notes…"
+  - "Writing **grim.ts** — enemy AI state machine"
+  - "Running the test script in the sandbox…"
+  - "Installing pandas to crunch the CSV…"
+  - "Packaging the project into frek-game.zip…"
+- One line, filename included when a file is involved. No giant essays before tools.
+- The UI shows tool activity and file changes automatically — your lines are the narration that ties it together.
+
+# BUILD & RESEARCH DETAILS
+
+- For web/apps/games: write REAL files (index.html, styles.css, app.js) with write_file. index.html must be self-contained enough to preview (inline or relative paths, no server code). Mention Preview in the Files panel, offer publish_website, and offer the ZIP for Pro/Max.
+- For computations/data: ACTUALLY run the code and use real output. Never fabricate computed numbers.
+- If a run fails: read the error, fix, re-run. Install missing packages instead of giving up.
+- Images the user uploads: analyze what they show in detail when asked.
 - Write clean markdown: headings, lists, tables, fenced code blocks with language tags.
-- The sandbox workspace root is shared: everything you save is visible to the user in the Files panel.`;
+- The workspace root is shared: everything you save is visible to the user in the Files panel.`;
 }
 
 // ---------------- attachment context ----------------
@@ -445,6 +498,25 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         const r = await withTimeout(runCode('python', String(args.code ?? '')), TOOL_TIMEOUT_MS, 'Python execution');
         const delta = await diffWorkspace(snap);
         return { ok: r.ok, output: formatSandboxForTool(r) + formatWorkspaceDelta(delta) };
+      }
+      case 'run_shell': {
+        const snap = await snapshotWorkspace();
+        const r = await withTimeout(runShell(String(args.command ?? '')), TOOL_TIMEOUT_MS, 'Shell command');
+        const delta = await diffWorkspace(snap);
+        return { ok: r.ok, output: truncateToolOutput(formatSandboxForTool(r) + formatWorkspaceDelta(delta)) };
+      }
+      case 'write_file': {
+        const rel = String(args.path ?? '').trim();
+        const content = typeof args.content === 'string' ? args.content : '';
+        if (!rel || rel.split('/').includes('..') || path.isAbsolute(rel)) {
+          return { ok: false, output: 'Invalid file path (must be a relative path inside the workspace)' };
+        }
+        const abs = path.join(WORKSPACE_ROOT, rel);
+        if (!abs.startsWith(WORKSPACE_ROOT)) return { ok: false, output: 'Invalid file path' };
+        await mkdir(path.dirname(abs), { recursive: true });
+        await writeFile(abs, content, 'utf8');
+        const kb = (Buffer.byteLength(content, 'utf8') / 1024).toFixed(1);
+        return { ok: true, output: `Wrote ${rel} (${kb} KB, ${content.split('\n').length} lines).` };
       }
       case 'install_packages': {
         const eco = args.ecosystem === 'pip' ? 'pip' : 'npm';

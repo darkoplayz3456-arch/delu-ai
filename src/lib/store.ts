@@ -258,7 +258,7 @@ export const useCreditsStore = create<CreditsStore>()((set, get) => ({
 
 export type ArtifactTab = "files" | "console" | "workspace" | "preview";
 
-export type ConsoleLanguage = "javascript" | "python" | "npm" | "pip";
+export type ConsoleLanguage = "javascript" | "python" | "npm" | "pip" | "shell";
 
 export interface ConsoleEntry {
   id: string;
@@ -307,7 +307,7 @@ export function consoleEntryFromSandbox(
  * shape does not match.
  */
 export function consoleEntryFromToolOutput(
-  toolName: "run_javascript" | "run_python" | "install_packages",
+  toolName: "run_javascript" | "run_python" | "run_shell" | "install_packages",
   output: string,
   ok: boolean,
 ): ConsoleEntry {
@@ -338,7 +338,7 @@ export function consoleEntryFromToolOutput(
     };
   }
 
-  const language: ConsoleLanguage = toolName === "run_python" ? "python" : "javascript";
+  const language: ConsoleLanguage = toolName === "run_python" ? "python" : toolName === "run_shell" ? "shell" : "javascript";
   const statusMatch = output.match(/status:\s*(success|failed)(?:\s*\(([^)]*)\))?/);
   const durationMatch = output.match(/duration:\s*([\d.]+)s/);
   let stdout = "";

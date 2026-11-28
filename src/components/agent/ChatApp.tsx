@@ -4,20 +4,15 @@ import { useEffect, useMemo, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  BrainCircuit,
-  Check,
-  ChevronsUpDown,
   Coins,
   Crown,
   Gift,
-  Loader2,
   LogOut,
   PanelLeft,
   PanelRight,
-  Settings2,
   Smartphone,
   Sparkles,
-  Zap,
+  SquarePen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,115 +36,17 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { MODEL_LABELS, PROVIDER_LABELS, PROVIDER_MODELS } from "@/lib/models";
 import type { AttachmentRef } from "@/lib/types";
-import { PLAN_LABELS, useAuthStore, useCreditsStore, useSettingsStore, useUiStore } from "@/lib/store";
+import { PLAN_LABELS, useAuthStore, useCreditsStore, useUiStore } from "@/lib/store";
 import Sidebar, { ThemeToggle } from "@/components/agent/Sidebar";
 import ChatMessages from "@/components/agent/ChatMessages";
 import ChatInput from "@/components/agent/ChatInput";
+import HomeView from "@/components/agent/HomeView";
 import ArtifactPanel from "@/components/agent/ArtifactPanel";
 import AuthScreen, { AuthSplash } from "@/components/agent/AuthScreen";
 import { SettingsDialog } from "@/components/agent/SettingsDialog";
 import { CreditsDialog, PlansDialog } from "@/components/agent/CreditsDialog";
 import { useAgentRuntime, useIsDesktop } from "@/components/agent/use-agent-runtime";
-
-function modelBadgeLabel(provider: string, model: string, deepThink?: boolean): string {
-  if (provider === "zai") return deepThink ? "Frek Deep Think" : "Frek Engine (Auto)";
-  return MODEL_LABELS[model] ?? model ?? "";
-}
-
-/** Quick model switcher — no need to open the full settings dialog. */
-function ModelPicker() {
-  const settings = useSettingsStore((s) => s.settings);
-  const setSettings = useSettingsStore((s) => s.setSettings);
-  const setSettingsOpen = useUiStore((s) => s.setSettingsOpen);
-
-  const models = PROVIDER_MODELS[settings.provider] ?? [];
-  const current = settings.provider === "zai" ? "" : settings.model || models[0] || "";
-  const isBuiltIn = settings.provider === "zai";
-  const deepThink = settings.deepThink ?? true;
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8 max-w-44 gap-1.5 px-2.5 sm:max-w-56"
-          aria-label="Switch model"
-        >
-          <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden />
-          <span className="truncate text-xs">
-            {isBuiltIn
-              ? deepThink
-                ? "Frek Deep Think"
-                : "Frek Engine (Auto)"
-              : modelBadgeLabel(settings.provider, settings.model) ||
-                PROVIDER_LABELS[settings.provider as keyof typeof PROVIDER_LABELS] ||
-                settings.provider}
-          </span>
-          <ChevronsUpDown className="size-3 shrink-0 text-muted-foreground" aria-hidden />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64">
-        {isBuiltIn ? (
-          <>
-            <DropdownMenuItem
-              onClick={() => setSettings({ deepThink: true })}
-              className="justify-between"
-            >
-              <span className="flex min-w-0 flex-col">
-                <span className="flex items-center gap-1.5">
-                  <BrainCircuit className="size-3.5 shrink-0 text-primary" aria-hidden />
-                  Frek Deep Think
-                </span>
-                <span className="truncate text-[11px] text-muted-foreground">
-                  Reasons before every step — strongest planning &amp; research
-                </span>
-              </span>
-              {deepThink && <Check className="size-3.5 shrink-0 text-primary" aria-hidden />}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => setSettings({ deepThink: false })}
-              className="justify-between"
-            >
-              <span className="flex min-w-0 flex-col">
-                <span className="flex items-center gap-1.5">
-                  <Zap className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                  Frek Engine (Fast)
-                </span>
-                <span className="truncate text-[11px] text-muted-foreground">
-                  Quick replies — 10 credits instead of 16
-                </span>
-              </span>
-              {!deepThink && <Check className="size-3.5 shrink-0 text-primary" aria-hidden />}
-            </DropdownMenuItem>
-            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-              The built-in engine runs the GLM flagship — no key needed. Add a
-              provider key below for explicit model selection.
-            </DropdownMenuLabel>
-          </>
-        ) : (
-          models.map((m) => (
-            <DropdownMenuItem
-              key={m}
-              onClick={() => setSettings({ model: m })}
-              className="justify-between"
-            >
-              <span className="min-w-0 truncate">{MODEL_LABELS[m] ?? m}</span>
-              {current === m && <Check className="size-3.5 shrink-0 text-primary" aria-hidden />}
-            </DropdownMenuItem>
-          ))
-        )}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => setSettingsOpen(true)}>
-          <Settings2 className="size-4" aria-hidden />
-          Model settings…
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
 
 function UserMenu() {
   const user = useAuthStore((s) => s.user);
@@ -217,10 +114,10 @@ function UserMenu() {
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => setCreditsOpen(true)}>
           <Coins className="size-4" aria-hidden />
-          {wallet?.balance ?? user?.credits ?? "…"} credits — rewards
+          {wallet?.balance ?? "…"} credits — rewards
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => setPlansOpen(true)}>
-          <Zap className="size-4" aria-hidden />
+          <Sparkles className="size-4" aria-hidden />
           Upgrade plan
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => setCreditsOpen(true)}>
@@ -259,14 +156,14 @@ function CreditsBadge() {
 
   return (
     <Button
-      variant="outline"
+      variant="ghost"
       size="sm"
-      className="relative h-8 gap-1.5 px-2.5"
+      className="relative h-9 gap-1.5 rounded-full px-2.5 text-muted-foreground hover:bg-accent hover:text-foreground"
       onClick={() => setCreditsOpen(true)}
       aria-label="Open credits and rewards"
     >
-      <Coins className="size-3.5 shrink-0 text-primary" aria-hidden />
-      <span className="font-mono text-xs font-semibold tabular-nums">
+      <Coins className="size-4 shrink-0" aria-hidden />
+      <span className="font-mono text-[13px] font-medium tabular-nums">
         {wallet?.balance ?? "…"}
       </span>
       {wallet?.canClaimNow && (
@@ -294,8 +191,6 @@ function ChatAppInner() {
   const setMobileSidebarOpen = useUiStore((s) => s.setMobileSidebarOpen);
   const artifactPanelOpen = useUiStore((s) => s.artifactPanelOpen);
   const setArtifactPanelOpen = useUiStore((s) => s.setArtifactPanelOpen);
-  const setSettingsOpen = useUiStore((s) => s.setSettingsOpen);
-  const settings = useSettingsStore((s) => s.settings);
 
   // Unique attachments across the active conversation (order preserved).
   const attachments = useMemo<AttachmentRef[]>(() => {
@@ -323,13 +218,15 @@ function ChatAppInner() {
     setDraft("");
   };
 
+  const isHome = runtime.conversationId === null && runtime.messages.length === 0;
+
   const chatColumn = (
     <div className="flex h-full min-w-0 flex-1 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-1 border-b px-2 sm:gap-1.5 sm:px-3">
+      <header className="flex h-14 shrink-0 items-center gap-1 px-2 sm:gap-1.5 sm:px-3">
         <Button
           variant="ghost"
           size="icon"
-          className="size-9 lg:hidden"
+          className="size-9 rounded-full text-muted-foreground hover:text-foreground lg:hidden"
           onClick={() => setMobileSidebarOpen(true)}
           aria-label="Open conversations"
         >
@@ -338,65 +235,92 @@ function ChatAppInner() {
         <Button
           variant="ghost"
           size="icon"
-          className="hidden size-9 lg:inline-flex"
+          className="hidden size-9 rounded-full text-muted-foreground hover:text-foreground lg:inline-flex"
           onClick={toggleSidebar}
           aria-label={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
         >
           <PanelLeft className="size-4.5" aria-hidden />
         </Button>
 
-        <h1 className="min-w-0 flex-1 truncate px-1 text-sm font-medium">
-          {runtime.title ?? "Frek Ai"}
-        </h1>
-
-        <ModelPicker />
+        {!isHome && (
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="hidden size-9 rounded-full text-muted-foreground hover:text-foreground sm:inline-flex"
+              onClick={onNewChat}
+              aria-label="Start a new chat"
+            >
+              <SquarePen className="size-4.5" aria-hidden />
+            </Button>
+            <h1 className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground/90">
+              {runtime.title ?? "New chat"}
+            </h1>
+          </>
+        )}
+        {isHome && <div className="min-w-0 flex-1" />}
 
         <CreditsBadge />
         <ThemeToggle />
         <UserMenu />
 
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-9 lg:hidden"
-          onClick={() => setArtifactSheetOpen(true)}
-          aria-label="Open files panel"
-        >
-          <PanelRight className="size-4.5" aria-hidden />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className={cn(
-            "hidden size-9 lg:inline-flex",
-            artifactPanelOpen && "text-primary",
-          )}
-          onClick={() => setArtifactPanelOpen(!artifactPanelOpen)}
-          aria-label={artifactPanelOpen ? "Hide files panel" : "Show files panel"}
-        >
-          <PanelRight className="size-4.5" aria-hidden />
-        </Button>
+        {!isHome && (
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-9 rounded-full text-muted-foreground hover:text-foreground lg:hidden"
+              onClick={() => setArtifactSheetOpen(true)}
+              aria-label="Open files panel"
+            >
+              <PanelRight className="size-4.5" aria-hidden />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className={cn(
+                "hidden size-9 rounded-full text-muted-foreground hover:text-foreground lg:inline-flex",
+                artifactPanelOpen && "text-primary",
+              )}
+              onClick={() => setArtifactPanelOpen(!artifactPanelOpen)}
+              aria-label={artifactPanelOpen ? "Hide files panel" : "Show files panel"}
+            >
+              <PanelRight className="size-4.5" aria-hidden />
+            </Button>
+          </>
+        )}
       </header>
 
-      <ChatMessages
-        messages={runtime.messages}
-        isStreaming={runtime.isStreaming}
-        isThinking={runtime.isThinking}
-        isLoading={runtime.isLoading}
-        onSuggestion={setDraft}
-      />
+      {isHome ? (
+        <HomeView
+          draft={draft}
+          onDraftChange={setDraft}
+          isStreaming={runtime.isStreaming}
+          onSend={runtime.sendMessage}
+          onStop={runtime.stopStreaming}
+        />
+      ) : (
+        <>
+          <ChatMessages
+            messages={runtime.messages}
+            isStreaming={runtime.isStreaming}
+            isThinking={runtime.isThinking}
+            isLoading={runtime.isLoading}
+          />
 
-      <ChatInput
-        draft={draft}
-        onDraftChange={setDraft}
-        isStreaming={runtime.isStreaming}
-        onSend={runtime.sendMessage}
-        onStop={runtime.stopStreaming}
-      />
+          <ChatInput
+            draft={draft}
+            onDraftChange={setDraft}
+            isStreaming={runtime.isStreaming}
+            onSend={runtime.sendMessage}
+            onStop={runtime.stopStreaming}
+          />
 
-      <footer className="shrink-0 pb-2 text-center text-[11px] text-muted-foreground">
-        Frek Ai &mdash; made by Chauhan Muzammil
-      </footer>
+          <footer className="shrink-0 pb-2 text-center text-[11px] text-muted-foreground">
+            Frek Ai &mdash; made by Chauhan Muzammil
+          </footer>
+        </>
+      )}
     </div>
   );
 
@@ -415,7 +339,7 @@ function ChatAppInner() {
 
       {/* Mobile sidebar (overlay sheet) */}
       <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
-        <SheetContent side="left" className="w-[280px] gap-0 p-0">
+        <SheetContent side="left" className="w-[280px] gap-0 border-r-0 p-0">
           <SheetHeader className="sr-only">
             <SheetTitle>Conversations</SheetTitle>
             <SheetDescription>Your chat history</SheetDescription>
@@ -429,7 +353,7 @@ function ChatAppInner() {
       </Sheet>
 
       {/* Main column + artifact panel */}
-      {isDesktop && artifactPanelOpen ? (
+      {isDesktop && artifactPanelOpen && !isHome ? (
         <ResizablePanelGroup direction="horizontal" className="min-w-0 flex-1">
           <ResizablePanel defaultSize={64} minSize={40}>
             {chatColumn}
@@ -445,7 +369,7 @@ function ChatAppInner() {
 
       {/* Mobile artifact panel (overlay sheet) */}
       <Sheet open={artifactSheetOpen} onOpenChange={setArtifactSheetOpen}>
-        <SheetContent side="right" className="w-[88vw] max-w-md gap-0 p-0">
+        <SheetContent side="right" className="w-[88vw] max-w-md gap-0 border-r-0 p-0">
           <SheetHeader className="sr-only">
             <SheetTitle>Files, console and workspace</SheetTitle>
             <SheetDescription>Agent artifacts panel</SheetDescription>

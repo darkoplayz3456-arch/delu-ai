@@ -2,22 +2,24 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { formatDistanceToNow } from "date-fns";
 import {
-  ChevronRight,
+  ChevronDown,
+  Clock,
+  Cloud,
   Coins,
   Crown,
+  FolderPlus,
+  Gift,
+  Home,
   Loader2,
-  MessageSquare,
-  Moon,
+  LogOut,
   Pencil,
+  Plug,
   Plus,
-  Search,
   Settings,
-  Sun,
+  Smartphone,
   Trash2,
 } from "lucide-react";
-import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -42,6 +44,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -50,7 +53,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { authHeaders } from "@/lib/auth-token";
 import type { ConversationSummary } from "@/lib/types";
-import { PLAN_LABELS, useCreditsStore, useSettingsStore, useUiStore } from "@/lib/store";
+import { PLAN_LABELS, useAuthStore, useCreditsStore, useUiStore } from "@/lib/store";
+import { Moon, Sun } from "lucide-react";
+import { useTheme } from "next-themes";
 
 export function ThemeToggle() {
   const { setTheme } = useTheme();
@@ -69,6 +74,68 @@ export function ThemeToggle() {
   );
 }
 
+function NavItem({
+  icon: Icon,
+  label,
+  active,
+  onClick,
+  trailing,
+}: {
+  icon: typeof Home;
+  label: string;
+  active?: boolean;
+  onClick: () => void;
+  trailing?: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        active
+          ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+          : "text-sidebar-foreground/85 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+      )}
+      aria-current={active ? "page" : undefined}
+    >
+      <Icon className="size-[18px] shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {trailing}
+    </button>
+  );
+}
+
+function SectionHeader({
+  label,
+  onAdd,
+  addLabel,
+}: {
+  label: string;
+  onAdd?: () => void;
+  addLabel?: string;
+}) {
+  return (
+    <div className="flex items-center justify-between px-3 pb-1 pt-5">
+      <span className="flex items-center gap-1 text-[13px] font-medium text-muted-foreground">
+        {label}
+        <ChevronDown className="size-3.5 opacity-60" aria-hidden />
+      </span>
+      {onAdd && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-7 text-muted-foreground hover:text-foreground"
+          onClick={onAdd}
+          aria-label={addLabel ?? `Add to ${label}`}
+        >
+          <FolderPlus className="size-4" aria-hidden />
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function Sidebar({
   activeId,
   onSelect,
@@ -79,16 +146,17 @@ export function Sidebar({
   onNewChat: () => void;
 }) {
   const queryClient = useQueryClient();
+  const user = useAuthStore((s) => s.user);
+  const signOut = useAuthStore((s) => s.signOut);
   const setSettingsOpen = useUiStore((s) => s.setSettingsOpen);
   const setCreditsOpen = useUiStore((s) => s.setCreditsOpen);
   const setPlansOpen = useUiStore((s) => s.setPlansOpen);
   const wallet = useCreditsStore((s) => s.wallet);
   const loadWallet = useCreditsStore((s) => s.load);
-  const provider = useSettingsStore((s) => s.settings.provider);
-  const [search, setSearch] = useState("");
   const [renaming, setRenaming] = useState<ConversationSummary | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [deleting, setDeleting] = useState<ConversationSummary | null>(null);
+  const [installEvt, setInstallEvt] = useState<Event | null>(null);
 
   const conversationsQuery = useQuery({
     queryKey: ["conversations"],
@@ -147,161 +215,122 @@ export function Sidebar({
   });
 
   const conversations = conversationsQuery.data ?? [];
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return conversations;
-    return conversations.filter((c) => c.title.toLowerCase().includes(q));
-  }, [conversations, search]);
+  const recents = useMemo(() => conversations.slice(0, 40), [conversations]);
+
+  useEffect(() => {
+    if (activeId !== null || conversations.length === 0) void loadWallet();
+  }, [activeId, conversations.length, loadWallet]);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallEvt(e);
+    };
+    window.addEventListener("beforeinstallprompt", handler);
+    return () => window.removeEventListener("beforeinstallprompt", handler);
+  }, []);
+
+  const installApp = async () => {
+    if (!installEvt) return;
+    const promptEvt = installEvt as Event & { prompt: () => Promise<void> };
+    await promptEvt.prompt();
+    setInstallEvt(null);
+  };
+
+  const displayName = user?.name || user?.email?.split("@")[0] || "You";
+  const planLabel = PLAN_LABELS[wallet?.plan ?? user?.plan ?? "FREE"] ?? "Free";
 
   const openRename = (c: ConversationSummary) => {
     setRenaming(c);
     setRenameValue(c.title);
   };
 
-  useEffect(() => {
-    if (activeId !== null || conversations.length === 0) void loadWallet();
-  }, [activeId, conversations.length, loadWallet]);
+  const comingSoon = () => toast("Coming soon — this space is reserved.");
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground">
       {/* Brand */}
-      <div className="flex items-center gap-2.5 px-4 pb-2 pt-4">
+      <div className="flex items-center gap-2.5 px-4 pb-1.5 pt-4">
         <img
           src="/logo.png"
           alt="Frek Ai logo"
-          className="size-8 shrink-0 rounded-xl"
+          className="size-8 shrink-0 rounded-lg"
           aria-hidden
         />
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold leading-tight">Frek Ai</p>
-          <p className="truncate text-[10px] text-muted-foreground">
-            by Chauhan Muzammil
-          </p>
-        </div>
+        <span className="truncate text-[15px] font-semibold tracking-tight">Frek Ai</span>
       </div>
 
-      {/* Plan card (Manus-style) */}
-      <div className="px-3 pb-2 pt-1">
-        <div className="rounded-xl border bg-card p-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-sm font-semibold">
-                <Crown className="size-3.5 text-primary" aria-hidden />
-                {PLAN_LABELS[wallet?.plan ?? "FREE"] ?? "Free"}
-              </p>
-              <p className="text-[10px] text-muted-foreground">Personal workspace</p>
-            </div>
-            <Button
-              size="sm"
-              className="h-7 px-3 text-xs"
-              onClick={() => setPlansOpen(true)}
-              aria-label="Upgrade plan"
-            >
-              Upgrade
-            </Button>
-          </div>
-          <div className="my-2 border-t border-sidebar-border" />
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 text-xs font-medium transition-colors hover:text-foreground"
-            onClick={() => setCreditsOpen(true)}
-            aria-label="Open credits and rewards"
-          >
-            <Coins className="size-3.5 shrink-0 text-primary" aria-hidden />
-            Credits
-            <span className="ml-auto flex items-center gap-1 font-mono tabular-nums text-muted-foreground">
-              {wallet?.balance ?? "…"}
-              <ChevronRight className="size-3" aria-hidden />
-            </span>
-          </button>
-        </div>
-      </div>
+      {/* Primary nav */}
+      <nav className="mt-2 px-2" aria-label="Main navigation">
+        <NavItem icon={Home} label="Home" active={activeId === null} onClick={onNewChat} />
+        <NavItem icon={Clock} label="Scheduled" onClick={comingSoon} />
+        <NavItem icon={Cloud} label="Cloud" onClick={comingSoon} />
+        <NavItem icon={Plug} label="Plugins" onClick={comingSoon} />
+      </nav>
 
-      {/* New chat */}
-      <div className="p-3">
-        <Button
-          onClick={onNewChat}
-          className="w-full justify-start gap-2 font-medium"
-          aria-label="Start a new chat"
-        >
-          <Plus className="size-4" aria-hidden />
-          New chat
-        </Button>
-      </div>
+      {/* Projects */}
+      <SectionHeader label="Projects" onAdd={comingSoon} addLabel="New project" />
+      <button
+        type="button"
+        onClick={comingSoon}
+        className="mx-2 flex items-center gap-3 rounded-xl px-3 py-2 text-left text-[14px] text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
+      >
+        <Plus className="size-4 shrink-0" aria-hidden />
+        <span className="min-w-0 flex-1 truncate">New project</span>
+      </button>
 
-      {/* Search */}
-      <div className="px-3 pb-2">
-        <div className="relative">
-          <Search
-            className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search chats…"
-            aria-label="Search conversations"
-            className="h-9 bg-background/60 pl-8 text-sm"
-          />
-        </div>
-      </div>
-
-      {/* Conversation list */}
-      <nav className="min-h-0 flex-1" aria-label="Conversations">
+      {/* Recents */}
+      <SectionHeader label="Recents" />
+      <nav className="min-h-0 flex-1" aria-label="Recent conversations">
         <ScrollArea className="h-full">
-          <div className="flex flex-col gap-0.5 px-3 pb-3">
+          <div className="flex flex-col gap-0.5 px-2 pb-3">
             {conversationsQuery.isLoading && (
-              <div className="space-y-2 pt-1">
+              <div className="space-y-2 px-1 pt-1">
                 {Array.from({ length: 6 }).map((_, i) => (
-                  <Skeleton key={i} className="h-12 w-full rounded-lg" />
+                  <Skeleton key={i} className="h-9 w-full rounded-lg" />
                 ))}
               </div>
             )}
 
             {conversationsQuery.isError && (
-              <p className="px-1 py-4 text-xs text-destructive">
-                Could not load conversations. Pull to retry later.
+              <p className="px-2 py-4 text-xs text-destructive">
+                Could not load conversations.
               </p>
             )}
 
             {!conversationsQuery.isLoading &&
               !conversationsQuery.isError &&
-              filtered.length === 0 && (
-                <p className="px-1 py-6 text-center text-xs text-muted-foreground">
-                  {search.trim() ? "No chats match your search." : "No conversations yet."}
+              recents.length === 0 && (
+                <p className="px-2 py-6 text-center text-xs text-muted-foreground">
+                  No conversations yet.
                 </p>
               )}
 
-            {filtered.map((c) => {
+            {recents.map((c) => {
               const active = c.id === activeId;
               return (
                 <div
                   key={c.id}
                   className={cn(
-                    "group relative flex items-center rounded-lg transition-colors",
+                    "group relative flex items-center rounded-xl transition-colors",
                     active ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/60",
                   )}
                 >
                   <button
                     type="button"
                     onClick={() => onSelect(c.id)}
-                    className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     aria-current={active ? "true" : undefined}
                   >
-                    <MessageSquare
+                    <span
                       className={cn(
-                        "size-4 shrink-0",
-                        active ? "text-primary" : "text-muted-foreground",
+                        "size-2 shrink-0 rounded-full",
+                        active ? "bg-primary" : "bg-muted-foreground/35",
                       )}
                       aria-hidden
                     />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium leading-tight">
-                        {c.title || "Untitled"}
-                      </span>
-                      <span className="block text-[11px] text-muted-foreground">
-                        {formatDistanceToNow(new Date(c.updatedAt), { addSuffix: true })}
-                      </span>
+                    <span className="min-w-0 flex-1 truncate text-sm leading-snug">
+                      {c.title || "Untitled"}
                     </span>
                   </button>
 
@@ -337,24 +366,72 @@ export function Sidebar({
         </ScrollArea>
       </nav>
 
-      {/* Footer */}
-      <div className="border-t border-sidebar-border p-3">
-        <div className="flex items-center justify-between gap-2">
+      {/* Profile footer */}
+      <div className="border-t border-sidebar-border p-2.5">
+        <div className="flex items-center gap-1">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-1.5 text-left transition-colors hover:bg-sidebar-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="Account menu"
+              >
+                <span
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground"
+                  aria-hidden
+                >
+                  {displayName.charAt(0).toUpperCase()}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium leading-tight">
+                    {displayName}
+                  </span>
+                  <span className="block truncate text-[11px] text-muted-foreground">
+                    {planLabel}
+                    {wallet ? ` · ${wallet.balance} credits` : ""}
+                  </span>
+                </span>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" side="top" className="w-60">
+              <DropdownMenuItem onClick={() => setCreditsOpen(true)}>
+                <Coins className="size-4" aria-hidden />
+                {wallet?.balance ?? "…"} credits — rewards
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setPlansOpen(true)}>
+                <Crown className="size-4" aria-hidden />
+                Upgrade plan
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setCreditsOpen(true)}>
+                <Gift className="size-4" aria-hidden />
+                Refer &amp; earn +500
+              </DropdownMenuItem>
+              {installEvt && (
+                <DropdownMenuItem onClick={() => void installApp()}>
+                  <Smartphone className="size-4" aria-hidden />
+                  Install app
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => void signOut()}>
+                <LogOut className="size-4" aria-hidden />
+                Sign out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
           <Button
             variant="ghost"
-            className="h-9 flex-1 justify-start gap-2 text-sm"
+            size="icon"
+            className="size-9 shrink-0 text-muted-foreground hover:text-foreground"
             onClick={() => setSettingsOpen(true)}
+            aria-label="Settings"
           >
-            <Settings className="size-4" aria-hidden />
-            Settings
-            <span className="ml-auto text-[11px] capitalize text-muted-foreground">
-              {provider}
-            </span>
+            <Settings className="size-4.5" aria-hidden />
           </Button>
-          <ThemeToggle />
         </div>
-        <p className="mt-1.5 text-center text-[10px] text-muted-foreground">
-          Made by <span className="font-medium">Chauhan Muzammil</span>
+        <p className="pb-0.5 pt-1.5 text-center text-[10px] text-muted-foreground">
+          Frek Ai — made by <span className="font-medium">Chauhan Muzammil</span>
         </p>
       </div>
 

@@ -4,17 +4,39 @@ import { useCallback, useRef, useState, type ClipboardEvent, type KeyboardEvent 
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Archive,
+  ArrowUp,
+  BrainCircuit,
+  Check,
+  ChevronsUpDown,
   FileText,
+  FolderOpen,
+  Globe,
   Loader2,
-  Paperclip,
-  SendHorizontal,
+  Plug,
+  Plus,
   Square,
+  Terminal,
   X,
+  Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { authHeaders } from "@/lib/auth-token";
+import { useSettingsStore } from "@/lib/store";
 import type { AttachmentRef } from "@/lib/types";
 
 interface PendingAttachment {
@@ -27,18 +49,147 @@ function makeLocalId(): string {
   return `pending-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+// ---------------------------------------------------------------------------
+// Model chip (z.ai-style "GLM-5.3-Flash Max ▾" inside the composer)
+// ---------------------------------------------------------------------------
+
+export function ModelPicker({ compact = false }: { compact?: boolean }) {
+  const settings = useSettingsStore((s) => s.settings);
+  const setSettings = useSettingsStore((s) => s.setSettings);
+  const deepThink = settings.deepThink ?? true;
+  const label = deepThink ? "Frek-5.3-Max" : "Frek-5.3-Flash";
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          className={cn(
+            "h-9 gap-1.5 rounded-full px-2.5 text-muted-foreground hover:text-foreground hover:bg-accent",
+            compact && "h-8 px-2",
+          )}
+          aria-label="Switch model"
+        >
+          <span className={cn("truncate text-[13px] font-medium", deepThink ? "text-foreground" : "text-foreground")}>
+            {label}
+          </span>
+          {!deepThink && <span className="text-[13px] text-muted-foreground">Turbo</span>}
+          <ChevronsUpDown className="size-3.5 shrink-0 opacity-60" aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-72">
+        <DropdownMenuItem
+          onClick={() => setSettings({ deepThink: true })}
+          className="justify-between gap-2"
+        >
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="flex items-center gap-1.5 text-sm font-medium">
+              <BrainCircuit className="size-4 shrink-0 text-primary" aria-hidden />
+              Frek-5.3-Max
+            </span>
+            <span className="text-[11px] leading-snug text-muted-foreground">
+              Deep Think — reasons before every step. Strongest planning, research &amp; building.
+            </span>
+          </span>
+          {deepThink && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => setSettings({ deepThink: false })}
+          className="justify-between gap-2"
+        >
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="flex items-center gap-1.5 text-sm font-medium">
+              <Zap className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              Frek-5.3-Flash <span className="text-xs font-normal text-muted-foreground">Turbo</span>
+            </span>
+            <span className="text-[11px] leading-snug text-muted-foreground">
+              Quick replies without deep reasoning — costs fewer credits.
+            </span>
+          </span>
+          {!deepThink && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-[11px] font-normal leading-snug text-muted-foreground">
+          The built-in Frek engine plans, researches the live web, runs code and
+          installs real toolchains — no API key needed.
+        </DropdownMenuLabel>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Plugins popover — the agent's MCP-style toolbelt
+// ---------------------------------------------------------------------------
+
+const PLUGINS: { icon: typeof Globe; name: string; desc: string }[] = [
+  { icon: Globe, name: "Web Search", desc: "Live internet research with sources" },
+  { icon: FileText, name: "Page Reader", desc: "Reads any web page in full" },
+  { icon: Terminal, name: "Code Sandbox", desc: "JavaScript + Python, 30s runs" },
+  { icon: Archive, name: "Package Installer", desc: "npm and pip installs" },
+  { icon: Plug, name: "Shell", desc: "git, curl, SDKs, toolchains (no sudo)" },
+  { icon: FolderOpen, name: "Files & ZIP", desc: "Real project files, ZIP export (Pro)" },
+];
+
+function PluginsButton() {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-8 gap-1.5 rounded-full px-2.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+          aria-label="Agent plugins and tools"
+        >
+          <Plug className="size-4" aria-hidden />
+          Plugins
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-80 p-2">
+        <p className="px-2 pb-1.5 pt-1 text-xs font-medium text-muted-foreground">
+          Built-in tools — Frek uses these automatically
+        </p>
+        <div className="grid gap-0.5">
+          {PLUGINS.map((p) => {
+            const Icon = p.icon;
+            return (
+              <div key={p.name} className="flex items-start gap-2.5 rounded-lg px-2 py-1.5 hover:bg-accent/60">
+                <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                  <Icon className="size-3.5" aria-hidden />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[13px] font-medium leading-tight">{p.name}</span>
+                  <span className="block truncate text-[11px] text-muted-foreground">{p.desc}</span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The composer
+// ---------------------------------------------------------------------------
+
 export function ChatInput({
   draft,
   onDraftChange,
   isStreaming,
   onSend,
   onStop,
+  variant = "chat",
 }: {
   draft: string;
   onDraftChange: (value: string) => void;
   isStreaming: boolean;
   onSend: (text: string, attachmentIds: string[], attachments: AttachmentRef[]) => void;
   onStop: () => void;
+  variant?: "home" | "chat";
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -137,11 +288,11 @@ export function ChatInput({
   };
 
   return (
-    <div className="shrink-0 px-3 pb-3 sm:px-6 sm:pb-4">
+    <div className={cn("w-full", variant === "chat" && "shrink-0 px-3 pb-3 sm:px-6 sm:pb-4")}>
       <div className="mx-auto w-full max-w-3xl">
         <div
           className={cn(
-            "relative rounded-2xl border bg-card shadow-sm transition-colors",
+            "relative rounded-3xl border bg-card shadow-[0_8px_30px_rgba(0,0,0,0.25)] transition-colors",
             dragging && "border-primary bg-primary/5",
           )}
           onDragOver={(e) => {
@@ -158,10 +309,24 @@ export function ChatInput({
           }}
         >
           {dragging && (
-            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary bg-background/80 text-sm font-medium text-primary">
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-3xl border-2 border-dashed border-primary bg-background/80 text-sm font-medium text-primary">
               Drop files to attach
             </div>
           )}
+
+          {/* top action row */}
+          <div className="flex items-center gap-1 px-3 pt-2.5">
+            <PluginsButton />
+            <button
+              type="button"
+              onClick={() => toast("Projects are coming soon — for now every chat has its own workspace.")}
+              className="hidden h-8 items-center gap-1.5 rounded-full px-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:flex"
+              aria-label="Choose project"
+            >
+              <FolderOpen className="size-4" aria-hidden />
+              Choose project
+            </button>
+          </div>
 
           {/* attachment chips */}
           <AnimatePresence>
@@ -226,8 +391,25 @@ export function ChatInput({
             )}
           </AnimatePresence>
 
-          {/* composer row */}
-          <div className="flex items-end gap-1.5 p-2">
+          {/* textarea */}
+          <textarea
+            ref={textareaRef}
+            value={draft}
+            onChange={(e) => {
+              onDraftChange(e.target.value);
+              adjustHeight();
+            }}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+            rows={1}
+            placeholder={variant === "home" ? "Send a Message" : "Reply to Frek Ai…"}
+            aria-label={variant === "home" ? "Send a message" : "Reply to Frek Ai"}
+            className="max-h-48 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] leading-relaxed placeholder:text-muted-foreground/70 focus-visible:outline-none"
+            onClick={adjustHeight}
+          />
+
+          {/* bottom action row */}
+          <div className="flex items-center gap-1 px-2.5 pb-2.5 pt-1">
             <input
               ref={fileInputRef}
               type="file"
@@ -244,44 +426,33 @@ export function ChatInput({
               type="button"
               variant="ghost"
               size="icon"
-              className="size-11 shrink-0 text-muted-foreground hover:text-foreground"
+              className="size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
               onClick={() => fileInputRef.current?.click()}
               disabled={isStreaming}
               aria-label="Attach files"
             >
-              <Paperclip className="size-5" aria-hidden />
+              <Plus className="size-5" aria-hidden />
             </Button>
 
-            <textarea
-              ref={textareaRef}
-              value={draft}
-              onChange={(e) => {
-                onDraftChange(e.target.value);
-                adjustHeight();
-              }}
-              onKeyDown={onKeyDown}
-              onPaste={onPaste}
-              rows={1}
-              placeholder="Message Frek Ai…"
-              aria-label="Message Frek Ai"
-              className="max-h-48 min-h-11 flex-1 resize-none bg-transparent px-1.5 py-2.5 text-[15px] leading-relaxed placeholder:text-muted-foreground focus-visible:outline-none"
-            />
+            <div className="min-w-0 flex-1" />
+
+            <ModelPicker compact />
 
             {isStreaming ? (
               <Button
                 type="button"
                 size="icon"
-                className="size-11 shrink-0"
+                className="size-9 shrink-0 rounded-full bg-secondary text-secondary-foreground hover:bg-secondary/80"
                 onClick={onStop}
                 aria-label="Stop generating"
               >
-                <Square className="size-4 fill-current" aria-hidden />
+                <Square className="size-3.5 fill-current" aria-hidden />
               </Button>
             ) : (
               <Button
                 type="button"
                 size="icon"
-                className="size-11 shrink-0"
+                className="size-9 shrink-0 rounded-full bg-foreground text-background hover:bg-foreground/85"
                 onClick={doSend}
                 disabled={!canSend}
                 aria-label="Send message"
@@ -289,7 +460,7 @@ export function ChatInput({
                 {anyUploading ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden />
                 ) : (
-                  <SendHorizontal className="size-4" aria-hidden />
+                  <ArrowUp className="size-4" aria-hidden />
                 )}
               </Button>
             )}
@@ -297,8 +468,8 @@ export function ChatInput({
         </div>
 
         <p className="mt-2 text-center text-[11px] text-muted-foreground">
-          Frek Ai can browse the web, run code and install packages in its
-          sandbox. Made by Chauhan Muzammil.
+          Frek plans, researches the live web, writes real files and runs code in
+          its sandbox. Made by Chauhan Muzammil.
         </p>
       </div>
     </div>
