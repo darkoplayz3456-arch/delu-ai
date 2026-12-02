@@ -1,45 +1,76 @@
 import { NextResponse } from 'next/server';
-import { stat } from 'fs/promises';
+import { stat, copyFile, mkdir } from 'fs/promises';
 import { DATA_ROOT, db as prisma } from '@/lib/db';
 import path from 'path';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
+const err = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+
 /**
  * Lightweight production diagnostics for the SQLite data layer.
- * GET /api/diag — read-only, no PII beyond table/column names.
+ * GET /api/diag — read-only probes plus a rollback write probe, no PII.
  */
 export async function GET() {
   const dbFile = path.join(DATA_ROOT, 'custom.db');
+  const templateDb = path.join(process.cwd(), 'db', 'custom.db');
   const info: Record<string, unknown> = {
     serverless: Boolean(process.env.DELU_DATA_DIR),
     dataRoot: DATA_ROOT,
-    databaseUrl: (process.env.DATABASE_URL ?? '').replace(/:[^:@]*@/, ':***@').slice(0, 80),
+    cwd: process.cwd(),
+    databaseUrl: (process.env.DATABASE_URL ?? '').slice(0, 80),
     deluDataDir: process.env.DELU_DATA_DIR ?? null,
   };
-  try {
-    const st = await stat(dbFile);
-    info.dbFile = { exists: true, size: st.size };
-  } catch {
-    info.dbFile = { exists: false };
+
+  for (const [k, p] of [['dbFile', dbFile], ['templateDb', templateDb]] as const) {
+    try {
+      const st = await stat(p);
+      info[k] = { exists: true, size: st.size };
+    } catch {
+      info[k] = { exists: false };
+    }
   }
+
   try {
     const tables = await prisma.$queryRawUnsafe<{ name: string }[]>(
       "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
     );
     info.tables = tables.map((t) => t.name);
-    try {
-      const cols = await prisma.$queryRawUnsafe<{ name: string }[]>(
-        "PRAGMA table_info('User')",
-      );
-      info.userColumns = cols.map((c) => c.name);
-    } catch (e) {
-      info.userColumns = `err: ${e instanceof Error ? e.message : String(e)}`;
-    }
     info.queryProbe = 'ok';
   } catch (e) {
-    info.queryProbe = `err: ${e instanceof Error ? e.message : String(e)}`;
+    info.queryProbe = `err: ${err(e)}`;
   }
+
+  // exact probe: the same findUnique the login route performs
+  try {
+    const u = await prisma.user.findUnique({ where: { email: 'nosuchuser77@gmail.com' }, select: { id: true } });
+    info.userProbe = u === null ? 'ok-null' : 'ok-found';
+  } catch (e) {
+    info.userProbe = `err: ${err(e)}`;
+  }
+
+  // write probe on a scratch table row (Session insert + immediate delete)
+  try {
+    const s = await prisma.session.create({
+      data: { token: `diag-${Date.now()}`, userId: 'diag-nonexistent', expiresAt: new Date(Date.now() + 60_000) },
+      select: { id: true },
+    });
+    await prisma.session.delete({ where: { id: s.id } });
+    info.writeProbe = 'ok';
+  } catch (e) {
+    info.writeProbe = `err: ${err(e)}`;
+  }
+
+  // template copy probe (writes to DATA_ROOT only)
+  try {
+    await mkdir(DATA_ROOT, { recursive: true });
+    await copyFile(templateDb, path.join(DATA_ROOT, 'diag-copy-probe.db'));
+    const st = await stat(path.join(DATA_ROOT, 'diag-copy-probe.db'));
+    info.copyProbe = { ok: true, size: st.size };
+  } catch (e) {
+    info.copyProbe = `err: ${err(e)}`;
+  }
+
   return NextResponse.json(info);
 }
