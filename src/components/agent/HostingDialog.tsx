@@ -38,7 +38,6 @@ export interface HostedSiteInfo {
 interface HostListResponse {
   sites: HostedSiteInfo[];
   quota: number;
-  plan: string;
 }
 
 export function HostingDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -153,7 +152,7 @@ export function HostingDialog({ open, onOpenChange }: { open: boolean; onOpenCha
           </Button>
         </div>
         <p className="text-[11px] text-muted-foreground">
-          Publishes the workspace with its index.html (or first HTML file). {used}/{quota} slots used on the {data?.plan ?? "FREE"} plan.
+          Publishes the workspace with its index.html (or first HTML file). {used}/{quota} slots used.
         </p>
 
         <ScrollArea className="max-h-56">

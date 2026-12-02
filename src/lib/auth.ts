@@ -9,10 +9,7 @@ export interface SessionUser {
   id: string;
   email: string;
   name: string | null;
-  credits: number;
   plan: string;
-  planExpiresAt: string | null;
-  referralCode: string;
 }
 
 // ---------------- passwords ----------------
@@ -105,6 +102,7 @@ export async function getSessionUser(req?: Request): Promise<SessionUser | null>
     id: session.user.id,
     email: session.user.email,
     name: session.user.name,
+    plan: session.user.plan ?? 'FREE',
   };
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BrainCircuit, Download, Eye, EyeOff, Info, KeyRound, Link2, Loader2, MonitorSmartphone, Plus, RefreshCw, Save, SlidersHorizontal } from "lucide-react";
+import { BrainCircuit, Check, Download, Eye, EyeOff, Info, KeyRound, Link2, Loader2, MonitorSmartphone, Plus, RefreshCw, Save, SlidersHorizontal, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -46,23 +46,51 @@ interface PcRow {
   lastSeen: string | null;
 }
 
-/** Local Computer — pair the user's own PC so the agent can act on it. */
+interface PcRow {
+  code: string;
+  name: string;
+  connected: boolean;
+  createdAt: string;
+  lastSeen: string | null;
+}
+
+interface TokenRow {
+  id: string;
+  name: string;
+  token: string;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
+/** Local Computer — connect the user's own PC via the Delu Connector (token + EXE). */
 function LocalComputerCard() {
   const [pcs, setPcs] = useState<PcRow[] | null>(null);
   const [available, setAvailable] = useState(true);
   const [loading, setLoading] = useState(false);
-  const [pairing, setPairing] = useState(false);
-  const [newCode, setNewCode] = useState<{ code: string; name: string } | null>(null);
-  const [pcName, setPcName] = useState("");
+  const [tokens, setTokens] = useState<TokenRow[] | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/pc/list");
-      if (!res.ok) throw new Error("Could not list computers");
-      const data = (await res.json()) as { pcs: PcRow[]; available: boolean };
-      setPcs(data.pcs);
-      setAvailable(data.available);
+      const [pcRes, tkRes] = await Promise.all([
+        fetch("/api/pc/list"),
+        fetch("/api/pc/token"),
+      ]);
+      if (pcRes.ok) {
+        const data = (await pcRes.json()) as { pcs: PcRow[]; available: boolean };
+        setPcs(data.pcs);
+        setAvailable(data.available !== false);
+      } else {
+        setAvailable(false);
+      }
+      if (tkRes.ok) {
+        const data = (await tkRes.json()) as { tokens: TokenRow[] };
+        setTokens(data.tokens);
+      }
     } catch {
       setAvailable(false);
     } finally {
@@ -74,22 +102,46 @@ function LocalComputerCard() {
     void load();
   }, [load]);
 
-  const pair = async () => {
-    setPairing(true);
+  const createToken = async () => {
+    setCreating(true);
     try {
-      const res = await fetch("/api/pc/pair", {
+      const res = await fetch("/api/pc/token", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: pcName.trim() || "My PC" }),
+        body: JSON.stringify({ name: newName.trim() || "My computer" }),
       });
-      const data = (await res.json()) as { code?: string; name?: string; error?: string };
-      if (!res.ok || !data.code) throw new Error(data.error ?? "Pairing failed");
-      setNewCode({ code: data.code, name: data.name ?? "My PC" });
+      const data = (await res.json()) as { token?: TokenRow; error?: string };
+      if (!res.ok || !data.token) throw new Error(data.error ?? "Could not create token");
+      setRevealed(data.token.token);
+      setNewName("");
+      await load();
+      toast.success("Connector token created — download the app and paste it in");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not create token");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const revokeToken = async (id: string) => {
+    try {
+      const res = await fetch(`/api/pc/token?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Revoke failed");
+      toast.success("Token revoked — that computer can no longer connect");
       await load();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Pairing failed");
-    } finally {
-      setPairing(false);
+      toast.error(err instanceof Error ? err.message : "Revoke failed");
+    }
+  };
+
+  const copyToken = async (t: TokenRow) => {
+    try {
+      await navigator.clipboard.writeText(t.token);
+      setCopiedId(t.id);
+      setTimeout(() => setCopiedId(null), 1500);
+      toast.success("Token copied");
+    } catch {
+      toast.error("Could not copy");
     }
   };
 
@@ -100,7 +152,7 @@ function LocalComputerCard() {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium">Local computer</p>
           <p className="text-xs text-muted-foreground">
-            Give the agent real access to your own PC — files, commands, installs — while the connector runs.
+            Run the Delu Connector on your PC and the agent can run commands, manage files, open apps — anything you can do, with your permission.
           </p>
         </div>
         <Button size="icon" variant="ghost" className="size-7 shrink-0" onClick={() => void load()} disabled={loading} aria-label="Refresh computers">
@@ -108,12 +160,13 @@ function LocalComputerCard() {
         </Button>
       </div>
 
-      {!available && pcs && pcs.length === 0 && (
+      {!available && (
         <p className="rounded-md border border-amber-600/40 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-700 dark:text-amber-400">
-          Local bridge is offline in this deployment — PC control works when the Delu Ai bridge is running.
+          The Local Computer bridge is offline in this deployment — PC control activates when the bridge service is running.
         </p>
       )}
 
+      {/* Connected PCs */}
       {pcs && pcs.length > 0 && (
         <div className="space-y-1.5">
           {pcs.map((p) => (
@@ -123,7 +176,6 @@ function LocalComputerCard() {
                 aria-hidden
               />
               <span className="min-w-0 flex-1 truncate text-sm">{p.name}</span>
-              <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{p.code}</span>
               <span className={"shrink-0 text-[11px] " + (p.connected ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground")}>
                 {p.connected ? "connected" : "offline"}
               </span>
@@ -132,42 +184,99 @@ function LocalComputerCard() {
         </div>
       )}
 
-      {newCode ? (
-        <div className="space-y-2 rounded-md border border-primary/40 bg-primary/10 p-2.5">
-          <p className="text-xs text-muted-foreground">
-            1. Download the connector · 2. Run it on your PC (<code className="font-mono">bun delu-connector.mjs</code> or <code className="font-mono">node delu-connector.mjs</code>, Node 22+) · 3. It connects automatically. Stop the script (Ctrl+C) any time to revoke access.
-          </p>
-          <div className="flex items-center gap-2">
-            <span className="rounded-md bg-background px-2 py-1 font-mono text-sm font-semibold tracking-widest">{newCode.code}</span>
-            <a
-              href={`/api/pc/connector?code=${encodeURIComponent(newCode.code)}&name=${encodeURIComponent(newCode.name)}`}
-              download
-              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-              aria-label="Download connector script"
-            >
-              <Download className="size-3.5" aria-hidden />
-              Download connector
-            </a>
-            <Button size="sm" variant="ghost" className="ml-auto h-8" onClick={() => setNewCode(null)} aria-label="Done with pairing">
-              Done
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex items-center gap-2">
-          <Input
-            value={pcName}
-            onChange={(e) => setPcName(e.target.value)}
-            placeholder="PC name (e.g. Gaming rig)"
-            className="h-8 flex-1 text-xs"
-            aria-label="PC name"
-          />
-          <Button size="sm" className="h-8 shrink-0 gap-1.5" onClick={() => void pair()} disabled={pairing} aria-label="Pair a new computer">
-            {pairing ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Plus className="size-3.5" aria-hidden />}
-            Pair PC
-          </Button>
+      {/* Create token */}
+      <div className="flex items-center gap-2">
+        <Input
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+          placeholder="PC name (e.g. Gaming rig)"
+          className="h-8 flex-1 text-xs"
+          aria-label="PC name for the new connector token"
+        />
+        <Button size="sm" className="h-8 shrink-0 gap-1.5" onClick={() => void createToken()} disabled={creating} aria-label="Create connector token">
+          {creating ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Plus className="size-3.5" aria-hidden />}
+          Create token
+        </Button>
+      </div>
+
+      {/* Token list */}
+      {tokens && tokens.length > 0 && (
+        <div className="space-y-1.5">
+          {tokens.map((t) => (
+            <div key={t.id} className="space-y-1.5 rounded-md border bg-card px-2.5 py-2">
+              <div className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">{t.name}</span>
+                {t.lastUsedAt && (
+                  <span className="shrink-0 text-[10px] text-muted-foreground">
+                    last used {new Date(t.lastUsedAt).toLocaleDateString()}
+                  </span>
+                )}
+                <Button size="icon" variant="ghost" className="size-7" onClick={() => void copyToken(t)} aria-label={`Copy token for ${t.name}`}>
+                  {copiedId === t.id ? <Check className="size-3.5 text-emerald-500" aria-hidden /> : <KeyRound className="size-3.5" aria-hidden />}
+                </Button>
+                <Button size="icon" variant="ghost" className="size-7" onClick={() => void revokeToken(t.id)} aria-label={`Revoke token for ${t.name}`}>
+                  <Trash2 className="size-3.5 text-destructive" aria-hidden />
+                </Button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-[11px]">
+                  {revealed === t.token ? t.token : `${t.token.slice(0, 12)}…${t.token.slice(-4)}`}
+                </code>
+                <Button size="icon" variant="ghost" className="size-7" onClick={() => setRevealed(revealed === t.token ? null : t.token)} aria-label={revealed === t.token ? "Hide token" : "Reveal token"}>
+                  {revealed === t.token ? <EyeOff className="size-3.5" aria-hidden /> : <Eye className="size-3.5" aria-hidden />}
+                </Button>
+                <a
+                  href={`/api/pc/connector?token=${encodeURIComponent(t.token)}&name=${encodeURIComponent(t.name)}`}
+                  download
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-primary px-2 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                  aria-label={`Download configured connector script for ${t.name}`}
+                >
+                  <Download className="size-3" aria-hidden />
+                  script
+                </a>
+              </div>
+            </div>
+          ))}
         </div>
       )}
+
+      {/* Downloads + instructions */}
+      <div className="space-y-2 rounded-md border border-border/60 bg-muted/30 p-2.5">
+        <p className="text-xs font-medium">1. Download the Delu Connector for your OS</p>
+        <div className="flex flex-wrap gap-1.5">
+          <a
+            href="/downloads/Delu-Connector-Setup.exe"
+            download
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs font-medium transition-colors hover:border-primary/50 hover:text-foreground"
+          >
+            <Download className="size-3.5" aria-hidden />
+            Windows (exe)
+          </a>
+          <a
+            href="/downloads/delu-connector-macos"
+            download
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs font-medium transition-colors hover:border-primary/50 hover:text-foreground"
+          >
+            <Download className="size-3.5" aria-hidden />
+            macOS
+          </a>
+          <a
+            href="/downloads/delu-connector-linux"
+            download
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs font-medium transition-colors hover:border-primary/50 hover:text-foreground"
+          >
+            <Download className="size-3.5" aria-hidden />
+            Linux
+          </a>
+        </div>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          2. Run it and paste your token (or download the pre-configured{" "}
+          <span className="font-mono text-[11px]">script</span> next to a token above — then just{" "}
+          <span className="font-mono text-[11px]">node script.mjs</span> with Node 22+). The connector connects instantly and
+          shows <span className="text-emerald-600 dark:text-emerald-400">Connected</span> here. Ctrl+C to stop access any time;
+          revoke a token to cut a lost device off.
+        </p>
+      </div>
     </div>
   );
 }
@@ -289,8 +398,8 @@ function SettingsForm() {
                     Deep Think
                   </Label>
                   <p className="text-xs text-muted-foreground">
-                    GLM reasons before every step — much stronger planning and
-                    research. Costs 16 credits per run instead of 10.
+                    GLM reasons before every step — much stronger planning,
+                    research and multi-agent coordination.
                   </p>
                 </div>
               </div>

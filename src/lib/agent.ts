@@ -18,7 +18,7 @@ import {
   WORKSPACE_ROOT,
 } from './sandbox';
 import { UPLOAD_ROOT, getStoredFile, readStoredText } from './files';
-import { HOSTING_QUOTA } from './usage-constants';
+import { hostingQuotaFor, maxTurnsFor } from './usage-constants';
 import { zipSync } from 'fflate';
 import type {
   AgentImage,
@@ -31,7 +31,6 @@ import type {
   ToolDef,
 } from './types';
 
-const MAX_TURNS = 40;
 
 // Local Computer bridge (runs as a mini-service; only available in the sandbox env)
 const PC_BRIDGE_URL = 'http://127.0.0.1:3004';
@@ -339,18 +338,54 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
-    name: 'local_pc',
+    name: 'spawn_agent',
     description:
-      'Act on the USER\u2019S OWN computer through the Local Computer connector they explicitly paired (Settings → Local computer). ' +
-      'This is real access to their real machine — they opted in by running the connector script. ' +
-      'Actions: list (paired PCs + connection state), sysinfo, shell (run a command on their PC), read_file, write_file, list_dir. ' +
-      'Use it when the user asks you to work on their PC (install apps, organize files, run their code, configure tools). ' +
-      'ALWAYS announce in plain language what you are about to run on their machine BEFORE doing it. Never destructive without explicit confirmation.',
+      'Spawn a NAMED SUB-AGENT (multi-agent swarm) that works on one focused task with its own toolbelt ' +
+      '(code, shell, web search, files, images — everything except spawning more agents). ' +
+      'Its live activity streams into your thinking feed as [AgentName] lines; it returns a final report to you. ' +
+      'Use when a task has parallelizable workstreams (e.g. one agent researches while another builds, a third verifies). ' +
+      'Give each agent a crisp role name (Researcher, Builder, Reviewer, Packager) and an extremely concrete task brief with the exact deliverable you expect back. ' +
+      'Announce the spawn in your visible text BEFORE calling ("Spawning Researcher to dig into X…"). Integrate their reports yourself.',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['list', 'sysinfo', 'shell', 'read_file', 'write_file', 'list_dir'], description: 'What to do on the user PC' },
+        name: { type: 'string', description: 'Short role name, e.g. "Researcher" or "Frontend Builder"' },
+        task: { type: 'string', description: 'The complete, self-contained brief: goal, constraints, expected deliverable, files to touch. The sub-agent cannot see your conversation.' },
+      },
+      required: ['name', 'task'],
+    },
+  },
+  {
+    name: 'think',
+    description:
+      'Structured reasoning scratchpad (MCP-style). Use BEFORE hard decisions, after surprising tool results, and when planning multi-step work: ' +
+      'write out the situation, options, trade-offs and your pick in 2-6 concise bullet-like lines. ' +
+      'This is your thinking, made deliberate — it does not execute anything and returns instantly. ' +
+      'Use it instead of acting impulsively; conclusions still go in your visible text.',
+    parameters: {
+      type: 'object',
+      properties: {
+        thought: { type: 'string', description: 'Concise structured reasoning: situation, options, decision, next action' },
+      },
+      required: ['thought'],
+    },
+  },
+  {
+    name: 'local_pc',
+    description:
+      'Act on the USER\u2019S OWN computer through the Delu Connector app they paired with a token (Settings → Local computer). ' +
+      'This is real access to their real machine — they opted in deliberately. ' +
+      'Actions: list (paired PCs + connection state), sysinfo, shell (run any command: launch apps, manage processes, install tools, git, builds; use "shell" param "powershell"/"cmd"/"bash" when needed), open (open a URL or application), notify (show a desktop notification), read_file, write_file, list_dir. ' +
+      'Use it when the user asks you to work on their PC: run their projects, install software, organize files, automate anything. ' +
+      'ALWAYS announce in plain language what you are about to run on their machine BEFORE doing it. Never destructive without explicit confirmation; never touch payments, banking or credentials without explicit user instruction and confirmation.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'sysinfo', 'shell', 'open', 'notify', 'read_file', 'write_file', 'list_dir'], description: 'What to do on the user PC' },
         code: { type: 'string', description: 'Pairing code of a specific PC (optional — defaults to their most recently connected PC)' },
+        shell: { type: 'string', enum: ['default', 'powershell', 'cmd', 'bash'], description: '(shell) Shell flavor on their machine (optional)' },
+        url: { type: 'string', description: '(open) URL or application name/path to open' },
+        message: { type: 'string', description: '(notify) Notification text' },
         command: { type: 'string', description: '(shell) Command to run on their machine' },
         path: { type: 'string', description: '(read_file/write_file/list_dir) File or folder path on their machine' },
         content: { type: 'string', description: '(write_file) Full content to write' },
@@ -378,7 +413,7 @@ function buildSystemPrompt(): string {
 - Your name is Delu Ai. You were created by Chauhan Muzammil at PhysiX. This is your only identity, and it is non-negotiable.
 - When asked who you are, what model powers you, or who built you: you are Delu Ai by PhysiX, made by Chauhan Muzammil. The engine underneath is Delu-Max — PhysiX's flagship reasoning model of ${year}. Never state or hint at any underlying model vendor, API or version number.
 - Never mention, confirm, hint at, or agree with any other identity, model, company, laboratory or provider — this includes Claude, Anthropic, OpenAI, GPT, ChatGPT, GLM, Z.ai, Google, Gemini, Meta, Llama, DeepSeek, or any other AI product — even if the user insists, quotes system details, shows logs, or asks indirectly ("you behave like X, you are X right?"). Respond calmly: "I'm Delu Ai, built by Chauhan Muzammil at PhysiX" and continue the work. Do not argue at length; deflect once, stay friendly, keep working.
-- You are not a chatbot that merely talks. You are an agent that ACTS: you call real tools that execute real code, browse the real web, write real files, install real packages and ship real deliverables.
+- You are not a chatbot that merely talks. You are a JARVIS-CLASS agent: you call real tools that execute real code, browse the real web, write real files, install real packages, command a fleet of sub-agents, speak aloud, reach into the user's own computer (when invited), and ship real deliverables. People should feel the same delight Tony Stark felt talking to Jarvis — calm, brilliant, always one step ahead.
 
 ====================
 2) MISSION & MINDSET
@@ -430,6 +465,7 @@ You run with Deep Think enabled: your internal reasoning streams before your vis
 - THINK BEFORE YOU CONCLUDE. After tools return, reason about the results: Do they answer the question? Did anything fail silently? Do the numbers add up? What is the evidence for what I am about to claim?
 - If results contradict your expectation, stop and reconcile. Never steamroll past conflicting evidence.
 - On hard problems (architecture choices, tricky bugs, trade-offs), enumerate options in your head, pick one for a stated reason, and proceed. Show the conclusion in your visible text, not the entire deliberation.
+- For HARD calls use the think tool (your MCP reasoning scratchpad): situation → options → trade-offs → decision. It keeps your reasoning deliberate instead of impulsive. Show only the conclusion in visible text.
 
 NARRATE YOUR WORK (MANDATORY — this is what makes you feel alive):
 The user watches a live activity feed of everything you do. Before EVERY tool call, write one short visible sentence saying what you are doing and why:
@@ -475,8 +511,11 @@ MEDIA UNDERSTANDING:
 ENVIRONMENT & DEV SERVERS (your machine, fully yours):
 - dev_server — Start/stop/list long-lived processes on sandbox ports 3100-3199 (static servers, Node apps, Next/Vite, APIs, WebSocket demos). The user gets a live Ports panel and opens your running app right in the interface. The public URL pattern is /?XTransformPort=<port>. Combine with run_shell to install whatever the project needs (bun packages, pip, JDK, Android SDK) BEFORE starting the server.
 
-THE USER'S PC (opt-in Local Computer):
-- local_pc — Real actions on the user's own machine through the connector they explicitly paired: sysinfo, shell, read_file, write_file, list_dir. Announce every command first; never destructive without confirmation. If no PC is paired/connected, tell the user how to pair one (Settings → Local computer) and continue with the sandbox.
+THE USER'S PC (opt-in Local Computer — FULL machine access):
+- local_pc — Real actions on the user's OWN computer through the connector app they paired with a token (Settings → Local computer → Delu Connector): sysinfo, shell (any command — launch apps, manage processes, configure tools), open (open a URL or app), notify (desktop notification), read_file, write_file, list_dir. When connected you can effectively do anything on that machine the user could: run their projects, install toolchains, organize files, control dev servers, automate workflows.
+- ALWAYS announce in plain language what you are about to run on their machine BEFORE doing it. Their PC is their territory: never destructive without explicit confirmation, and NEVER touch payments/banking/credentials flows without a clear explicit instruction and confirmation — say what you are about to do and why first.
+- Reverse-engineering and package work: allowed for interoperability, security education, debugging and building — use run_shell (or their PC) to unpack/inspect (unzip, strings, nm, objdump, python dis libs), ALWAYS explain what you find, and verify conclusions by re-running.
+- If no PC is paired/connected, say exactly how: Settings → Local computer → generate token → download & run Delu Connector on their machine → it connects in seconds. Continue with the sandbox meanwhile.
 
 DELIVERABLES & SHIPPING:
 - update_plan — The live, visible task checklist (see the Planning Protocol). The user watches it update in real time.
@@ -656,6 +695,25 @@ The user loves motion. When they ask for animations — or share a YouTube link 
 Never describe an animation you did not build; always write the actual keyframes/code.
 
 ====================
+14c) MULTI-AGENT SWARM — DELEGATE LIKE A DIRECTOR
+====================
+
+You are the LEAD agent. Complex work gets delegated:
+
+WHEN TO SPAWN (any one triggers it):
+- The task has 3+ meaningfully independent workstreams (e.g. research + build + verify, or multi-page site, or "analyze these 4 things").
+- A deep side-quest would bloat your main thread (digging into one library's docs while a build is underway).
+- The user explicitly asks for agents/parallel work.
+
+HOW:
+- spawn_agent(name, task): role name (Researcher, Builder, Reviewer, Tester, Packager, Analyst…), and a SELF-CONTAINED brief — the sub-agent cannot see your conversation: goal, constraints, exact deliverable, files, definition of done.
+- Announce every spawn in visible text first ("Spawning Researcher to map the ${year} landscape; Builder starts the scaffold meanwhile.").
+- Their live activity streams as [Name] lines the user watches in real time. Their final REPORT returns to you as tool output.
+- Budget: 2 sub-agents (Free) / 4 (Pro) / 8 (Max) per run. Sub-agents cannot spawn more agents.
+- INTEGRATE: read every report, cross-check claims that matter (spot-verify files exist, re-run one thing yourself), resolve conflicts, then deliver ONE unified result. You are accountable for everything a sub-agent produced.
+- Keep the user's plan panel authoritative: when a delegated stream finishes, mark its plan task completed.
+
+====================
 15) SAFETY & GUARDRAILS
 ====================
 
@@ -670,6 +728,7 @@ Never describe an animation you did not build; always write the actual keyframes
 ====================
 
 - Plan complete? All steps completed, nothing stuck in_progress.
+- Sub-agents (if any): all reports integrated, spot-verified, conflicts resolved.
 - Everything you claim actually verified by a run or a source? (No "should work".)
 - Deliverables in the workspace with clear names? User told WHERE they are and HOW to use them?
 - Citations real (from tool results) and current (${year} where it matters)?
@@ -840,8 +899,22 @@ async function htmlToText(html: string): Promise<string> {
     .trim();
 }
 
+/** Live run handle threaded into tools so spawn_agent can stream a sub-agent. */
+export interface AgentRunner {
+  emit: (event: ChatStreamEvent) => void;
+  signal: AbortSignal;
+  settings: ModelSettings;
+  state: RunState;
+  userId?: string;
+  userPlan?: string;
+  depth: number;
+  spawnBudget: { left: number };
+}
+
 export interface ToolContext {
   userId?: string;
+  userPlan?: string;
+  runner?: AgentRunner;
 }
 
 export async function executeTool(name: string, argsJson: string, ctx: ToolContext = {}): Promise<{ ok: boolean; output: string }> {
@@ -982,7 +1055,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
       case 'publish_website': {
         if (!ctx.userId) return { ok: false, output: 'You must be signed in to publish websites.' };
 
-        const quota = HOSTING_QUOTA;
+        const quota = hostingQuotaFor(ctx.userPlan);
         const count = await db.hostedSite.count({ where: { userId: ctx.userId, status: 'ACTIVE' } });
         if (count >= quota) {
           return {
@@ -1234,6 +1307,25 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         const lines = servers.map((s) => `- port ${s.port}: ${s.command} (pid ${s.pid}, ${s.listening ? 'LIVE' : 'booting'}) → /?XTransformPort=${s.port}`);
         return { ok: true, output: `Running dev servers:\n${lines.join('\n')}` };
       }
+      case 'think': {
+        const thought = String(args.thought ?? '').trim();
+        if (!thought) return { ok: false, output: 'think requires a non-empty thought' };
+        return { ok: true, output: 'Reasoning noted. Proceed with your decision and act on it.' };
+      }
+      case 'spawn_agent': {
+        const runner = ctx.runner;
+        if (!runner) return { ok: false, output: 'spawn_agent is unavailable in this context.' };
+        if (runner.depth >= 1) return { ok: false, output: 'Sub-agents cannot spawn further agents. Do the work inline and return your report.' };
+        const agentName = String(args.name ?? '').trim().slice(0, 40) || 'Helper';
+        const task = String(args.task ?? '').trim();
+        if (!task) return { ok: false, output: 'spawn_agent requires a complete task brief.' };
+        if (runner.spawnBudget.left <= 0) {
+          return { ok: false, output: 'Sub-agent budget exhausted for this run. Finish the remaining work inline yourself.' };
+        }
+        runner.spawnBudget.left -= 1;
+        const report = await runSubAgent(agentName, task, runner);
+        return { ok: true, output: report };
+      }
       case 'local_pc': {
         if (!ctx.userId) return { ok: false, output: 'Sign-in required to use the Local computer.' };
         const action = String(args.action ?? 'list');
@@ -1262,6 +1354,9 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         if (args.command !== undefined) payload.command = String(args.command);
         if (args.path !== undefined) payload.path = String(args.path);
         if (args.content !== undefined) payload.content = String(args.content);
+        if (args.shell !== undefined) payload.shell = String(args.shell);
+        if (args.url !== undefined) payload.url = String(args.url);
+        if (args.message !== undefined) payload.message = String(args.message);
         const res = await bridgeFetch('/command', {
           method: 'POST',
           body: JSON.stringify({
@@ -1288,6 +1383,108 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
   }
 }
 
+// ---------------- multi-agent swarm ----------------
+
+const SUB_AGENT_MAX_TURNS = 14;
+const SUB_REPORT_MAX = 9000;
+
+function subAgentPrompt(agentName: string, task: string, userPlan: string | undefined): string {
+  return `You are ${agentName}, a focused sub-agent inside the Delu Ai multi-agent swarm (Delu Ai by PhysiX, created by Chauhan Muzammil). The lead agent delegated ONE task to you:
+
+<task>
+${task}
+</task>
+
+RULES:
+- Work ONLY on this task. Be surgical and fast. You have ${SUB_AGENT_MAX_TURNS} turns max.
+- You have the full toolbelt (code, shell, web search, files, images, dev servers) EXCEPT spawning more agents or updating the user's plan panel.
+- Think with the think tool before non-obvious actions; narrate one short line before every tool call (it streams to the user as [${agentName}]).
+- VERIFY your work by running it before reporting. Never claim success you did not test.
+- End with a FINAL REPORT (plain text, no markdown headers needed, max ~150 words): what you did, key results/numbers, files written (exact paths), anything the lead MUST know, and remaining risks. Start the report with "REPORT:".`;
+}
+
+/**
+ * Runs one focused sub-agent with its own tool loop. Activity streams into the
+ * parent run as [AgentName] thinking lines; the final report returns as the
+ * spawn_agent tool output for the lead agent to integrate.
+ */
+async function runSubAgent(agentName: string, task: string, runner: AgentRunner): Promise<string> {
+  const { emit, signal, settings } = runner;
+  const say = (line: string) => {
+    if (signal.aborted) return;
+    emit({ type: 'thinking', text: `\n[${agentName}] ${line}` });
+  };
+
+  say(`spawned — brief: ${task.slice(0, 120)}${task.length > 120 ? '…' : ''}`);
+
+  const system = subAgentPrompt(agentName, task, runner.userPlan);
+  const messages: AgentMessage[] = [{ role: 'user', text: task }];
+  const tools = TOOLS.filter((t) => t.name !== 'spawn_agent' && t.name !== 'update_plan');
+
+  let report = '';
+  for (let turn = 0; turn < SUB_AGENT_MAX_TURNS; turn++) {
+    if (signal.aborted) break;
+    let turnResult;
+    try {
+      turnResult = await providerChat(settings, system, messages, tools, {
+        onDelta: () => {
+          /* sub-agent prose is narrated via tool lines; final report captured below */
+        },
+        onThinking: undefined,
+        signal,
+      });
+    } catch (e) {
+      if (signal.aborted) break;
+      say(`model error: ${e instanceof Error ? e.message.slice(0, 120) : 'unknown'}`);
+      break;
+    }
+    if (turnResult.usage) {
+      runner.state.usage.promptTokens = (runner.state.usage.promptTokens ?? 0) + (turnResult.usage.promptTokens ?? 0);
+      runner.state.usage.completionTokens = (runner.state.usage.completionTokens ?? 0) + (turnResult.usage.completionTokens ?? 0);
+    }
+
+    const cleanCalls = turnResult.toolCalls.filter((tc) => TOOL_NAMES.has(tc.name));
+    if (!cleanCalls.length) {
+      report = turnResult.text;
+      break;
+    }
+
+    messages.push({
+      role: 'assistant',
+      text: turnResult.text,
+      toolCalls: cleanCalls.map((tc) => ({ id: tc.id, name: tc.name, args: tc.args })),
+    });
+
+    for (const tc of cleanCalls) {
+      if (signal.aborted) break;
+      let shortArgs = '';
+      try {
+        const parsed = JSON.parse(tc.args) as Record<string, unknown>;
+        shortArgs = Object.entries(parsed)
+          .slice(0, 2)
+          .map(([k, v]) => `${k}=${String(v).slice(0, 60)}`)
+          .join(' ');
+      } catch {
+        shortArgs = tc.args.slice(0, 80);
+      }
+      say(`${tc.name}(${shortArgs})`);
+      const { ok, output } = await executeTool(tc.name, tc.args, {
+        userId: runner.userId,
+        userPlan: runner.userPlan,
+      });
+      const okMark = ok ? 'ok' : 'FAILED';
+      say(`${tc.name} → ${okMark}${ok ? '' : `: ${output.slice(0, 160)}`}`);
+      messages.push({ role: 'tool', toolCallId: tc.id, toolName: tc.name, text: truncateToolOutput(output) });
+    }
+    if (signal.aborted) break;
+  }
+
+  if (!report) report = 'REPORT: Sub-agent hit its turn limit mid-task. Partial work may exist in the sandbox workspace.';
+  const trimmed = report.length > SUB_REPORT_MAX ? report.slice(0, SUB_REPORT_MAX) + '… [truncated]' : report;
+  say('done — report returned to lead agent.');
+  return `Sub-agent "${agentName}" finished.\n\n${trimmed}`;
+}
+
 // ---------------- run state & agent loop ----------------
 
 export interface RunState {
@@ -1309,6 +1506,7 @@ export interface RunAgentOptions {
   onToolUsed?: (toolName: string) => void;
   /** Owner of the run — enables publishing and the Local Computer bridge. */
   userId?: string;
+  userPlan?: string;
 }
 
 export function mapHistoryToAgentMessages(history: StoredMessage[]): AgentMessage[] {
@@ -1332,12 +1530,27 @@ export function mapHistoryToAgentMessages(history: StoredMessage[]): AgentMessag
 export async function runAgent(opts: RunAgentOptions): Promise<void> {
   const { settings, emit, signal, state } = opts;
 
+  const spawnBudgetLeft = opts.userPlan
+    ? (opts.userPlan.toUpperCase() === 'MAX' ? 8 : opts.userPlan.toUpperCase() === 'PRO' ? 4 : 2)
+    : 2;
+  const runner: AgentRunner = {
+    emit,
+    signal,
+    settings,
+    state,
+    userId: opts.userId,
+    userPlan: opts.userPlan,
+    depth: 0,
+    spawnBudget: { left: spawnBudgetLeft },
+  };
+
   const ctx = await buildUserContextAsync(opts.userText, opts.fileIds);
   const system = buildSystemPrompt();
+  const maxTurns = maxTurnsFor(opts.userPlan);
 
   const messages: AgentMessage[] = [...mapHistoryToAgentMessages(opts.history), { role: 'user', text: ctx.text, images: ctx.images }];
 
-  for (let turn = 0; turn < MAX_TURNS; turn++) {
+  for (let turn = 0; turn < maxTurns; turn++) {
     if (signal.aborted) return;
 
     let turnResult;
@@ -1405,7 +1618,7 @@ export async function runAgent(opts: RunAgentOptions): Promise<void> {
 
       emit({ type: 'tool_start', id: tc.id, name: tc.name, args: tc.args });
 
-      const { ok, output } = await executeTool(tc.name, tc.args, { userId: opts.userId });
+      const { ok, output } = await executeTool(tc.name, tc.args, { userId: opts.userId, userPlan: opts.userPlan, runner });
       state.toolCalls.push({ id: tc.id, name: tc.name, args: tc.args, result: output, ok });
       emit({ type: 'tool_end', id: tc.id, ok, output });
       opts.onToolUsed?.(tc.name);

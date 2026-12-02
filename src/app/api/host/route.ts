@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
 import { listWorkspaceFiles } from '@/lib/sandbox';
-import { HOSTING_QUOTA } from '@/lib/usage-constants';
+import { hostingQuotaFor } from '@/lib/usage-constants';
 import { randomBytes } from 'crypto';
 
 export const runtime = 'nodejs';
@@ -46,9 +46,9 @@ export async function POST(req: NextRequest) {
   }
 
   const count = await db.hostedSite.count({ where: { userId: user.id, status: 'ACTIVE' } });
-  if (count >= HOSTING_QUOTA) {
+  if (count >= hostingQuotaFor(user.plan)) {
     return NextResponse.json(
-      { error: `Hosting quota reached — ${HOSTING_QUOTA} live sites per account. Unpublish one in the Files panel to free a slot.` },
+      { error: 'Hosting quota reached for your plan — unpublish one in the Files panel to free a slot, or upgrade.' },
       { status: 402 },
     );
   }
@@ -91,6 +91,6 @@ export async function POST(req: NextRequest) {
       status: site.status,
       createdAt: site.createdAt.toISOString(),
     },
-    quota: 5,
+    quota: hostingQuotaFor(user.plan),
   });
 }

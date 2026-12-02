@@ -1,168 +1,68 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { readFile } from 'fs/promises';
+import path from 'path';
+import { db } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 
+const TOKEN_RE = /^dlx_live_[a-f0-9]+$/;
+
 /**
- * Serves the Delu Ai Local Computer connector — a single-file, zero-dependency
- * script the user runs on their own machine (`bun connector.mjs` / `node connector.mjs`).
- * It connects back to this app's bridge over WebSocket with the user's pairing
- * code and executes agent-approved actions (shell, files, sysinfo) locally.
+ * Serves the Delu Connector script with the user's token and this deployment's
+ * origin PRE-CONFIGURED — the user just runs it, no flags needed.
+ * GET /api/pc/connector?token=dlx_live_...&name=My%20PC
  */
 export async function GET(req: NextRequest) {
+  const token = (req.nextUrl.searchParams.get('token') ?? '').trim();
+  const name = (req.nextUrl.searchParams.get('name') ?? 'My PC').slice(0, 60);
+
+  if (!TOKEN_RE.test(token)) {
+    return NextResponse.json({ error: 'Invalid token' }, { status: 400 });
+  }
+
+  // The token must belong to the signed-in user (browser download).
   const user = await getSessionUser(req);
-  if (!user) return new Response('Not signed in', { status: 401 });
-
-  const code = (req.nextUrl.searchParams.get('code') ?? '').trim().toUpperCase();
-  const name = (req.nextUrl.searchParams.get('name') ?? 'My PC').replace(/[^a-zA-Z0-9 _-]/g, '').slice(0, 60) || 'My PC';
-  if (!/^[A-Z0-9]{3}-[A-Z0-9]{3}$/.test(code)) {
-    return new Response('Missing or invalid pairing code — pair first from Settings → Local computer', { status: 400 });
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+  const record = await db.connectorToken.findUnique({ where: { token }, select: { userId: true, revoked: true } });
+  if (!record || record.revoked || record.userId !== user.id) {
+    return NextResponse.json({ error: 'Token not found for this account' }, { status: 404 });
   }
 
-  // Public origin of THIS app so the connector knows where to dial back.
-  const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host') ?? 'localhost:3000';
-  const httpProto = req.headers.get('x-forwarded-proto') ?? (host.startsWith('localhost') || host.startsWith('127.') ? 'http' : 'https');
-  const wsProto = httpProto === 'https' ? 'wss' : 'ws';
-  const serverUrl = `${wsProto}://${host}/?XTransformPort=3004`;
+  const origin = req.nextUrl.origin;
 
-  const script = `#!/usr/bin/env node
-/**
- * Delu Ai — Local Computer connector (PhysiX)
- * -------------------------------------------
- * Gives YOUR Delu Ai agent safe access to THIS computer, only while this
- * script runs. Stop it (Ctrl+C) at any time to revoke access instantly.
- *
- * Run with:  bun ${'connector.mjs'}    or    node ${'connector.mjs'}   (Node 22+)
- */
-
-const SERVER = ${JSON.stringify(serverUrl)};
-const CODE = ${JSON.stringify(code)};
-const NAME = ${JSON.stringify(name)};
-const MAX_OUTPUT = 200000;
-
-import { exec } from 'node:child_process';
-import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { mkdirSync } from 'node:fs';
-import os from 'node:os';
-
-if (typeof WebSocket === 'undefined') {
-  console.error('[delu-connector] This runtime has no WebSocket. Use Bun, or Node 22+.');
-  process.exit(1);
-}
-
-let ws = null;
-let stopped = false;
-
-function connect() {
-  if (stopped) return;
-  const url = SERVER + '&name=' + encodeURIComponent(NAME) + '&code=' + encodeURIComponent(CODE);
-  console.log('[delu-connector] Connecting to ' + SERVER.replace(/\\\\?.*$/, '') + ' as "' + NAME + '" (' + CODE + ') ...');
+  const scriptPath = path.join(process.cwd(), 'connector', 'delu-connector.mjs');
+  let script: string;
   try {
-    ws = new WebSocket(url);
-  } catch (e) {
-    console.error('[delu-connector] connect failed:', e.message);
-    return scheduleReconnect();
+    script = await readFile(scriptPath, 'utf8');
+  } catch {
+    // deployed environments may not ship the connector source; fall back to the public copy
+    try {
+      script = await readFile(path.join(process.cwd(), 'public', 'downloads', 'delu-connector.mjs'), 'utf8');
+    } catch {
+      return NextResponse.json({ error: 'Connector script not available in this deployment' }, { status: 404 });
+    }
   }
 
-  ws.onopen = () => console.log('[delu-connector] Connected. Your Delu Ai agent can now use this PC. Ctrl+C to stop.');
-
-  ws.onmessage = (event) => {
-    let msg;
-    try { msg = JSON.parse(typeof event.data === 'string' ? event.data : event.data.toString()); }
-    catch { return; }
-    if (msg.type === 'exec' && msg.requestId) {
-      handleAction(msg)
-        .then((output) => send({ type: 'result', requestId: msg.requestId, ok: true, output }))
-        .catch((err) => send({ type: 'result', requestId: msg.requestId, ok: false, output: String(err && err.message || err) }));
-    }
-  };
-
-  ws.onclose = () => { if (!stopped) { console.log('[delu-connector] Disconnected — reconnecting in 5s...'); scheduleReconnect(); } };
-  ws.onerror = () => { try { ws.close(); } catch {} };
-}
-
-function scheduleReconnect() { setTimeout(connect, 5000); }
-
-function send(obj) { try { ws && ws.readyState === 1 && ws.send(JSON.stringify(obj)); } catch {} }
-
-function clip(s) {
-  s = String(s ?? '');
-  return s.length > MAX_OUTPUT ? s.slice(0, MAX_OUTPUT) + '\\n... [truncated, ' + (s.length - MAX_OUTPUT) + ' more chars]' : s;
-}
-
-function handleAction(msg) {
-  const { action, payload = {} } = msg;
-  switch (action) {
-    case 'shell': {
-      const cmd = String(payload.command ?? '');
-      if (!cmd) return Promise.reject(new Error('Empty command'));
-      const timeout = Math.min(Math.max(Number(payload.timeoutMs) || 60000, 1000), 600000);
-      console.log('[delu-connector] shell:', cmd.slice(0, 200));
-      return new Promise((res, rej) => {
-        exec(cmd, { timeout, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
-          if (err && !stdout && !stderr) return rej(new Error(err.message));
-          const parts = [];
-          if (err) parts.push('[exit code ' + (err.code ?? '?') + (err.killed ? ', timed out' : '') + ']');
-          if (stdout) parts.push('--- stdout ---\\n' + stdout);
-          if (stderr) parts.push('--- stderr ---\\n' + stderr);
-          res(clip(parts.join('\\n') || '(no output)'));
-        });
-      });
-    }
-    case 'read_file': {
-      const p = String(payload.path ?? '');
-      const abs = resolve(p);
-      const buf = readFileSync(abs);
-      if (buf.byteLength > 500 * 1024) throw new Error('File too large to read over the bridge (max 500 KB)');
-      return Promise.resolve(clip(buf.toString('utf8')));
-    }
-    case 'write_file': {
-      const p = String(payload.path ?? '');
-      const content = String(payload.content ?? '');
-      const abs = resolve(p);
-      mkdirSync(dirname(abs), { recursive: true });
-      writeFileSync(abs, content, 'utf8');
-      return Promise.resolve('Wrote ' + abs + ' (' + Buffer.byteLength(content, 'utf8') + ' bytes)');
-    }
-    case 'list_dir': {
-      const p = String(payload.path ?? '.');
-      const abs = resolve(p);
-      const entries = readdirSync(abs, { withFileTypes: true }).slice(0, 500).map((e) => {
-        try {
-          const st = statSync(join(abs, e.name));
-          return (e.isDirectory() ? 'd ' : '- ') + e.name + (e.isDirectory() ? '/' : ' (' + st.size + ' B)');
-        } catch { return '? ' + e.name; }
-      });
-      return Promise.resolve(clip(abs + '\\n' + (entries.join('\\n') || '(empty)')));
-    }
-    case 'sysinfo': {
-      return Promise.resolve(clip(JSON.stringify({
-        platform: os.platform() + ' ' + os.arch(),
-        hostname: os.hostname(),
-        user: os.userInfo().username,
-        cwd: process.cwd(),
-        cpus: os.cpus().length,
-        memoryGB: Math.round(os.totalmem() / 1073741824 * 10) / 10,
-        uptimeHours: Math.round(os.uptime() / 3600),
-        runtime: (globalThis.Bun ? 'Bun ' + Bun.version : 'Node ' + process.version),
-        home: os.homedir(),
-      }, null, 2)));
-    }
-    default:
-      return Promise.reject(new Error('Unknown action: ' + action));
-  }
-}
-
-process.on('SIGINT', () => { stopped = true; console.log('\\n[delu-connector] Stopped — PC access revoked.'); process.exit(0); });
-
-connect();
+  const preset = `// Delu Connector — pre-configured for ${user.email} (${name})
+// Generated by Delu Ai (${origin}). Treat this file like a password: it contains your connector token.
+process.env.DELU_TOKEN = ${JSON.stringify(token)};
+process.env.DELU_SERVER = ${JSON.stringify(origin)};
+process.env.DELU_NAME = ${JSON.stringify(name)};
 `;
 
-  return new Response(script, {
+  // name override support inside the script: prefer DELU_NAME over hostname
+  const patched = script.replace(
+    "const pcName = args.name || os.hostname();",
+    "const pcName = args.name || process.env.DELU_NAME || os.hostname();"
+  );
+
+  const body = `${preset}\n${patched}`;
+
+  return new NextResponse(body, {
     headers: {
       'content-type': 'text/javascript; charset=utf-8',
-      'content-disposition': `attachment; filename="delu-connector.mjs"`,
+      'content-disposition': `attachment; filename="delu-connector-${name.replace(/[^a-zA-Z0-9-_]+/g, '-').toLowerCase() || 'pc'}.mjs"`,
       'cache-control': 'no-store',
     },
   });

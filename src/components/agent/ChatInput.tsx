@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+} from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Archive,
@@ -13,11 +20,14 @@ import {
   Globe,
   ImageIcon,
   Loader2,
+  Mic,
   MonitorDown,
   Plug,
   Plus,
   Square,
   Terminal,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from "lucide-react";
@@ -38,6 +48,12 @@ import {
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { authHeaders } from "@/lib/auth-token";
+import {
+  AUTO_SPEAK_KEY,
+  initVoiceSpeak,
+  isAutoSpeakEnabled,
+  stopSpeaking,
+} from "@/components/agent/voice-speak";
 import { useSettingsStore } from "@/lib/store";
 import type { AttachmentRef } from "@/lib/types";
 
@@ -106,7 +122,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
               Delu-Flash <span className="text-xs font-normal text-muted-foreground">Turbo</span>
             </span>
             <span className="text-[11px] leading-snug text-muted-foreground">
-              Quick replies without deep reasoning — costs fewer credits.
+              Quick replies without deep reasoning — faster and lighter.
             </span>
           </span>
           {!deepThink && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
@@ -177,6 +193,232 @@ function PluginsButton() {
 }
 
 // ---------------------------------------------------------------------------
+// Voice input (Jarvis mode) — MediaRecorder + /api/voice/transcribe
+// ---------------------------------------------------------------------------
+
+const MIN_RECORD_MS = 400;
+const SILENCE_STOP_MS = 1200;
+const NO_SPEECH_TIMEOUT_MS = 6000;
+const RMS_THRESHOLD = 12;
+
+function pickMimeType(): string {
+  if (typeof MediaRecorder === "undefined") return "";
+  const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+  for (const mime of candidates) {
+    try {
+      if (MediaRecorder.isTypeSupported(mime)) return mime;
+    } catch {
+      /* keep looking */
+    }
+  }
+  return "";
+}
+
+function useVoiceInput(draft: string, onDraftChange: (value: string) => void) {
+  const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const rafRef = useRef<number | null>(null);
+  const startedAtRef = useRef(0);
+  const mimeRef = useRef("");
+  const spokeRef = useRef(false);
+  const stopScheduledRef = useRef(false);
+  const draftRef = useRef(draft);
+  const onDraftChangeRef = useRef(onDraftChange);
+
+  useEffect(() => {
+    draftRef.current = draft;
+    onDraftChangeRef.current = onDraftChange;
+  }, [draft, onDraftChange]);
+
+  const releaseMic = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    const ctx = audioCtxRef.current;
+    audioCtxRef.current = null;
+    if (ctx) void ctx.close().catch(() => undefined);
+  }, []);
+
+  const finalize = useCallback(async () => {
+    releaseMic();
+    recorderRef.current = null;
+    const chunks = chunksRef.current;
+    chunksRef.current = [];
+    spokeRef.current = false;
+    if (!chunks.length) return;
+    const blob = new Blob(chunks, { type: mimeRef.current || "audio/webm" });
+    if (blob.size === 0) return;
+
+    setTranscribing(true);
+    try {
+      const form = new FormData();
+      form.append("audio", blob, "speech.webm");
+      const res = await fetch("/api/voice/transcribe", {
+        method: "POST",
+        headers: authHeaders(),
+        body: form,
+      });
+      const data = (await res.json().catch(() => null)) as
+        | { text?: string; error?: string }
+        | null;
+      if (!res.ok) {
+        throw new Error(
+          data?.error || `Transcription failed (HTTP ${res.status})`,
+        );
+      }
+      const text = (data?.text ?? "").trim();
+      if (!text) {
+        toast("Nothing heard — try speaking a bit louder.");
+        return;
+      }
+      const existing = draftRef.current.trim();
+      onDraftChangeRef.current(existing ? `${existing} ${text}` : text);
+      toast("Voice captured");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not transcribe audio",
+      );
+    } finally {
+      setTranscribing(false);
+    }
+  }, [releaseMic]);
+
+  const stopRecording = useCallback(() => {
+    if (stopScheduledRef.current) return;
+    const elapsed = Date.now() - startedAtRef.current;
+    const finish = () => {
+      stopScheduledRef.current = false;
+      setRecording(false);
+      const recorder = recorderRef.current;
+      if (recorder && recorder.state !== "inactive") {
+        recorder.stop(); // onstop -> finalize
+      } else {
+        releaseMic();
+        recorderRef.current = null;
+      }
+    };
+    // Keep every recording at least MIN_RECORD_MS long.
+    if (elapsed < MIN_RECORD_MS) {
+      stopScheduledRef.current = true;
+      window.setTimeout(finish, MIN_RECORD_MS - elapsed);
+    } else {
+      finish();
+    }
+  }, [releaseMic]);
+
+  const startSilenceWatcher = useCallback(
+    (stream: MediaStream) => {
+      try {
+        const Ctor =
+          window.AudioContext ??
+          (window as unknown as { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext;
+        if (!Ctor) return;
+        const ctx = new Ctor();
+        audioCtxRef.current = ctx;
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 512;
+        ctx.createMediaStreamSource(stream).connect(analyser);
+        const bins = new Uint8Array(analyser.frequencyBinCount);
+        const started = Date.now();
+        let lastVoice = 0;
+
+        const tick = () => {
+          const recorder = recorderRef.current;
+          if (!recorder || recorder.state === "inactive") return;
+          analyser.getByteFrequencyData(bins);
+          let sum = 0;
+          for (let i = 0; i < bins.length; i += 1) sum += bins[i] * bins[i];
+          const rms = Math.sqrt(sum / bins.length);
+          const now = Date.now();
+          if (rms > RMS_THRESHOLD) {
+            spokeRef.current = true;
+            lastVoice = now;
+          }
+          if (now - started > MIN_RECORD_MS) {
+            if (spokeRef.current && lastVoice && now - lastVoice > SILENCE_STOP_MS) {
+              stopRecording();
+              return;
+            }
+            if (!spokeRef.current && now - started > NO_SPEECH_TIMEOUT_MS) {
+              stopRecording();
+              return;
+            }
+          }
+          rafRef.current = requestAnimationFrame(tick);
+        };
+        rafRef.current = requestAnimationFrame(tick);
+      } catch {
+        /* analyser unavailable — manual stop still works */
+      }
+    },
+    [stopRecording],
+  );
+
+  const startRecording = useCallback(async () => {
+    if (
+      typeof MediaRecorder === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia
+    ) {
+      toast.error("Voice input is not supported in this browser.");
+      return;
+    }
+    if (recorderRef.current) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const mimeType = pickMimeType();
+      mimeRef.current = mimeType;
+      chunksRef.current = [];
+      spokeRef.current = false;
+      stopScheduledRef.current = false;
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunksRef.current.push(e.data);
+      };
+      recorder.onstop = () => {
+        void finalize();
+      };
+      recorder.start();
+      recorderRef.current = recorder;
+      startedAtRef.current = Date.now();
+      setRecording(true);
+      startSilenceWatcher(stream);
+    } catch {
+      releaseMic();
+      toast.error("Microphone access denied — check browser permissions.");
+    }
+  }, [finalize, releaseMic, startSilenceWatcher]);
+
+  // Release the mic and cancel playback when the composer unmounts.
+  useEffect(() => {
+    return () => {
+      const rec = recorderRef.current;
+      if (rec) {
+        rec.onstop = null;
+        if (rec.state !== "inactive") rec.stop();
+      }
+      recorderRef.current = null;
+      chunksRef.current = [];
+      releaseMic();
+      stopSpeaking();
+    };
+  }, [releaseMic]);
+
+  return { recording, transcribing, startRecording, stopRecording };
+}
+
+// ---------------------------------------------------------------------------
 // The composer
 // ---------------------------------------------------------------------------
 
@@ -199,6 +441,26 @@ export function ChatInput({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [dragging, setDragging] = useState(false);
+  const { recording, transcribing, startRecording, stopRecording } =
+    useVoiceInput(draft, onDraftChange);
+
+  const [autoSpeak, setAutoSpeak] = useState(false);
+  useEffect(() => {
+    initVoiceSpeak();
+    setAutoSpeak(isAutoSpeakEnabled());
+  }, []);
+
+  const toggleAutoSpeak = () => {
+    const next = !autoSpeak;
+    setAutoSpeak(next);
+    try {
+      window.localStorage.setItem(AUTO_SPEAK_KEY, next ? "1" : "0");
+    } catch {
+      /* storage unavailable */
+    }
+    if (!next) stopSpeaking();
+    toast(next ? "Delu will speak replies aloud" : "Voice replies muted");
+  };
 
   const adjustHeight = useCallback(() => {
     const el = textareaRef.current;
@@ -441,6 +703,62 @@ export function ChatInput({
             <div className="min-w-0 flex-1" />
 
             <ModelPicker compact />
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+              onClick={toggleAutoSpeak}
+              aria-label={
+                autoSpeak
+                  ? "Mute Delu voice replies"
+                  : "Speak Delu replies aloud"
+              }
+              aria-pressed={autoSpeak}
+            >
+              {autoSpeak ? (
+                <Volume2 className="size-5" aria-hidden />
+              ) : (
+                <VolumeX className="size-5" aria-hidden />
+              )}
+            </Button>
+
+            {recording ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-9 shrink-0 gap-1.5 rounded-full px-2.5 text-sm font-medium text-red-500 hover:bg-red-500/10 hover:text-red-400"
+                onClick={stopRecording}
+                aria-label="Stop voice capture"
+              >
+                <span className="relative flex size-4 items-center justify-center">
+                  <span
+                    className="absolute inline-flex size-4 animate-ping rounded-full bg-red-500/50"
+                    aria-hidden
+                  />
+                  <Square className="relative size-3 fill-current" aria-hidden />
+                </span>
+                Listening…
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                onClick={() => void startRecording()}
+                disabled={transcribing}
+                aria-label={transcribing ? "Transcribing voice" : "Speak to Delu"}
+              >
+                {transcribing ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                ) : (
+                  <Mic className="size-5" aria-hidden />
+                )}
+              </Button>
+            )}
 
             {isStreaming ? (
               <Button

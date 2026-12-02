@@ -43,6 +43,7 @@ import ArtifactPanel from "@/components/agent/ArtifactPanel";
 import AuthScreen, { AuthSplash } from "@/components/agent/AuthScreen";
 import { SettingsDialog } from "@/components/agent/SettingsDialog";
 import { UsageDialog } from "@/components/agent/UsageDialog";
+import { PlansDialog } from "@/components/agent/PlansDialog";
 import { useAgentRuntime, useIsDesktop } from "@/components/agent/use-agent-runtime";
 
 function UserMenu() {
@@ -349,6 +350,7 @@ function ChatAppInner() {
 
       <SettingsDialog />
       <UsageDialog />
+      <PlansDialog />
     </div>
   );
 }

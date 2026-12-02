@@ -137,6 +137,7 @@ export async function POST(req: NextRequest) {
           state,
           emit: send,
           userId: user.id,
+          userPlan: user.plan,
           onToolUsed: (toolName) => {
             void recordUsage({ userId: user.id, kind: 'tool', tool: toolName, model: settings.model || undefined });
           },

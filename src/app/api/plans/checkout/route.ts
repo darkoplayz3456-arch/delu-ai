@@ -1,17 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/auth';
-import { purchasePlan } from '@/lib/credits';
+import { db } from '@/lib/db';
+import { planDef } from '@/lib/usage-constants';
 
 export const runtime = 'nodejs';
+export const maxDuration = 30;
 
 interface CheckoutBody {
   plan?: string;
 }
 
+const PLAN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+
 /**
- * Mock checkout. In this sandbox there is no payment processor, so "buying"
- * a plan activates it instantly (30 days) and grants the plan credits.
- * Wire a real provider (Stripe/Razorpay) inside this route later.
+ * Mock checkout (sandbox preview — no real payments). Validates the requested
+ * plan and activates it instantly for 30 days by writing it to the user row.
+ * Wire a real provider (Stripe/Razorpay) inside this route later; the client
+ * only depends on the { ok, plan } response shape.
  */
 export async function POST(req: NextRequest) {
   const user = await getSessionUser(req);
@@ -24,7 +29,21 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
 
-  const result = await purchasePlan(user.id, body.plan ?? '');
-  if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
-  return NextResponse.json({ ok: true, plan: result.plan?.id, balance: result.balance });
+  const requested = (body.plan ?? '').toUpperCase();
+  if (requested !== 'PRO' && requested !== 'MAX') {
+    return NextResponse.json({ error: 'Choose the Pro or Max plan' }, { status: 400 });
+  }
+
+  const def = planDef(requested);
+
+  // Mock checkout: activate instantly — no payment processor in this preview.
+  await db.user.update({
+    where: { id: user.id },
+    data: {
+      plan: def.id,
+      planExpiresAt: new Date(Date.now() + PLAN_TTL_MS),
+    },
+  });
+
+  return NextResponse.json({ ok: true, plan: def.id });
 }

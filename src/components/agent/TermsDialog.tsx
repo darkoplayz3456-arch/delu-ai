@@ -46,11 +46,13 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               </p>
             </section>
             <section className="space-y-1">
-              <h3 className="font-semibold text-foreground">3. Credits &amp; plans</h3>
+              <h3 className="font-semibold text-foreground">3. Usage &amp; plans</h3>
               <p>
-                Agent usage consumes credits. Free accounts receive a signup
-                bonus and a daily claim; paid plans (Pro, Max) grant larger
-                monthly packs. Credits are a usage meter, have no cash value,
+                Delu tracks usage (runs, tool calls, tokens) transparently in
+                your Usage dashboard — usage never gates your access. Optional
+                paid plans (Pro, Max) unlock longer autonomous runs, larger
+                sub-agent swarms and more hosting slots. Plan purchases are
+                simulated in this preview and have no cash value,
                 are non-transferable, and expire with the account. Purchases
                 activated through the demo checkout are non-refundable in this
                 preview environment.

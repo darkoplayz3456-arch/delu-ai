@@ -83,36 +83,36 @@
 /* ---- Delu black theme (Manus-style) ---- */
 
 .dark {
-  --background: #0a0a0a;
-  --foreground: #f2f2f0;
-  --card: #141414;
-  --card-foreground: #f2f2f0;
-  --popover: #161616;
-  --popover-foreground: #f2f2f0;
+  --background: #000000;
+  --foreground: #ededea;
+  --card: #0a0a0a;
+  --card-foreground: #ededea;
+  --popover: #0d0d0d;
+  --popover-foreground: #ededea;
   --primary: #e0763c;
   --primary-foreground: #ffffff;
-  --secondary: #1c1c1c;
-  --secondary-foreground: #f2f2f0;
-  --muted: #1c1c1c;
-  --muted-foreground: #8f8d86;
-  --accent: #1e1e1e;
-  --accent-foreground: #f2f2f0;
+  --secondary: #141414;
+  --secondary-foreground: #ededea;
+  --muted: #141414;
+  --muted-foreground: #8a887f;
+  --accent: #191919;
+  --accent-foreground: #ededea;
   --destructive: oklch(0.704 0.191 22.216);
-  --border: #262626;
-  --input: #262626;
+  --border: #1c1c1c;
+  --input: #1c1c1c;
   --ring: #e0763c;
   --chart-1: #e0763c;
   --chart-2: #8a9a5b;
   --chart-3: #d9a441;
   --chart-4: #7a6e5d;
   --chart-5: #a44a3f;
-  --sidebar: #0d0d0d;
-  --sidebar-foreground: #f2f2f0;
+  --sidebar: #030303;
+  --sidebar-foreground: #ededea;
   --sidebar-primary: #e0763c;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #1a1a1a;
-  --sidebar-accent-foreground: #f2f2f0;
-  --sidebar-border: #242424;
+  --sidebar-accent: #141414;
+  --sidebar-accent-foreground: #ededea;
+  --sidebar-border: #1a1a1a;
   --sidebar-ring: #e0763c;
 }
 
@@ -458,3 +458,16 @@ body::after {
   background: transparent;
   padding: 0;
 }
+
+/* ---- Plan card texture ---- */
+.plan-texture {
+  background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--foreground) 14%, transparent) 1px, transparent 0);
+  background-size: 14px 14px;
+  mask-image: linear-gradient(to bottom, black 0%, transparent 100%);
+}
+/* ---- Voice listening pulse ---- */
+@keyframes voice-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--destructive) 45%, transparent); }
+  50% { box-shadow: 0 0 0 7px transparent; }
+}
+.voice-pulse { animation: voice-pulse 1.4s ease-in-out infinite; }

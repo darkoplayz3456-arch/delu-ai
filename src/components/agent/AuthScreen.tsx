@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   BadgeCheck,
   Coins,
-  Gift,
   Loader2,
   Lock,
   Mail,
@@ -83,8 +82,6 @@ export function AuthScreen() {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
-  const [referral, setReferral] = useState("");
-  const [showReferral, setShowReferral] = useState(false);
   const [code, setCode] = useState("");
   const [agreedTerms, setAgreedTerms] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
@@ -124,7 +121,6 @@ export function AuthScreen() {
         mode: mode === "signup" ? "signup" : "login",
         name: mode === "signup" ? name.trim() : undefined,
         password: mode === "signup" ? password : undefined,
-        referral: mode === "signup" && referral.trim() ? referral.trim().toUpperCase() : undefined,
       });
       if (!result.ok) {
         setError(result.error ?? "Could not send the code");
@@ -252,8 +248,8 @@ export function AuthScreen() {
                   animate={{ opacity: 1, height: "auto" }}
                   className="mb-4 flex items-center gap-2 overflow-hidden rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary"
                 >
-                  <Gift className="size-4 shrink-0" aria-hidden />
-                  1,500 credits on sign up + 300 every day, free
+                  <Sparkles className="size-4 shrink-0" aria-hidden />
+                  Free daily agent — plans, researches, builds and ships
                 </motion.div>
               )}
 
@@ -344,37 +340,7 @@ export function AuthScreen() {
                   </div>
                 )}
 
-                {mode === "signup" && (
-                  <div className="space-y-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowReferral((v) => !v)}
-                      className="flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-                    >
-                      <Gift className="size-3.5" aria-hidden />
-                      {showReferral ? "Hide referral code" : "Have a referral code?"}
-                    </button>
-                    {showReferral && (
-                      <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: "auto" }}
-                        className="overflow-hidden"
-                      >
-                        <Input
-                          value={referral}
-                          onChange={(e) => setReferral(e.target.value.toUpperCase())}
-                          placeholder="DLX-XXXXXX"
-                          className="font-mono uppercase"
-                          maxLength={12}
-                          aria-label="Referral code"
-                        />
-                        <p className="mt-1 text-[11px] text-muted-foreground">
-                          Both of you get +500 credits when you sign up.
-                        </p>
-                      </motion.div>
-                    )}
-                  </div>
-                )}
+
 
                 {mode === "signup" && (
                   <div className="flex items-start gap-2">

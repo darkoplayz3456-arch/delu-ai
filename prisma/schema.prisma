@@ -12,6 +12,9 @@ model User {
   email         String    @unique
   name          String?
   passwordHash  String
+  // plan (usage-based pricing; no credits)
+  plan          String    @default("FREE") // FREE | PRO | MAX
+  planExpiresAt DateTime?
   // alt guard
   ipHash        String?
   altFlagged    Boolean   @default(false)

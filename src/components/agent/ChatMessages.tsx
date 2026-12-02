@@ -406,6 +406,26 @@ export function ChatMessages({
     if (stickToBottom) scrollToBottom();
   }, [messages, isStreaming, isThinking, stickToBottom, scrollToBottom]);
 
+  // Jarvis voice: when a run finishes, speak the final assistant reply (if auto-speak is on).
+  const wasStreaming = useRef(false);
+  useEffect(() => {
+    if (wasStreaming.current && !isStreaming) {
+      const last = messages[messages.length - 1];
+      if (last && last.role === "assistant" && last.content.trim().length > 0) {
+        // strip markdown noise for a natural voice reading
+        const spoken = last.content
+          .replace(/```[\s\S]*?```/g, " code block. ")
+          .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+          .replace(/[#*_>`~|-]+/g, " ")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 1200);
+        if (spoken) window.dispatchEvent(new CustomEvent("delu-speak", { detail: { text: spoken } }));
+      }
+    }
+    wasStreaming.current = isStreaming;
+  }, [isStreaming, messages]);
+
   if (isLoading) {
     return (
       <div className="flex flex-1 flex-col overflow-hidden">
