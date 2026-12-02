@@ -52,3 +52,6 @@ prompt
 server.log
 # Skills directory
 /skills/
+# runtime data (agent sandbox workspace + dev servers)
+db/sandbox
+db/uploads

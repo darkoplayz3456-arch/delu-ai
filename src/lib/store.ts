@@ -44,10 +44,6 @@ export interface AuthUser {
   id: string;
   email: string;
   name: string | null;
-  credits: number;
-  plan: string;
-  planExpiresAt: string | null;
-  referralCode: string;
 }
 
 export type AuthStatus = 'loading' | 'authed' | 'guest';
@@ -142,114 +138,87 @@ export const useAuthStore = create<AuthStore>()((set) => ({
 }));
 
 // ---------------------------------------------------------------------------
-// Credits / wallet store (mirrors GET /api/credits)
+// Usage store (mirrors GET /api/usage) — replaces the old credits economy
 // ---------------------------------------------------------------------------
 
-export interface LedgerEntry {
-  id: string;
-  type: string;
-  amount: number;
-  balanceAfter: number;
-  note: string | null;
-  createdAt: string;
+export interface UsageBucket {
+  messages: number;
+  toolCalls: number;
+  tokensIn: number;
+  tokensOut: number;
+  tokens: number;
 }
 
-export interface Wallet {
-  balance: number;
-  plan: "FREE" | "PRO" | "MAX";
-  planExpiresAt: string | null;
-  nextClaimAt: string | null;
-  canClaimNow: boolean;
-  dailyClaim: number;
-  referralCode: string;
-  referredCount: number;
-  referralEarned: number;
-  ledger: LedgerEntry[];
+export interface UsageDay {
+  date: string;
+  messages: number;
+  toolCalls: number;
+  tokens: number;
 }
 
-export const PLAN_LABELS: Record<string, string> = {
-  FREE: "Free",
-  PRO: "Pro",
-  MAX: "Max",
-};
+export interface UsageSummary {
+  today: UsageBucket;
+  month: UsageBucket;
+  allTime: UsageBucket;
+  daily: UsageDay[];
+  topTools: { tool: string; calls: number }[];
+  recent: {
+    id: string;
+    kind: string;
+    tool: string | null;
+    model: string | null;
+    tokensIn: number;
+    tokensOut: number;
+    createdAt: string;
+  }[];
+}
 
-interface CreditsStore {
-  wallet: Wallet | null;
+interface UsageStore {
+  summary: UsageSummary | null;
   loading: boolean;
   load: () => Promise<void>;
-  claimDaily: () => Promise<{ ok: boolean; amount?: number; error?: string }>;
-  redeemVoucher: (code: string) => Promise<{ ok: boolean; credits?: number; error?: string }>;
-  checkout: (plan: "PRO" | "MAX") => Promise<{ ok: boolean; error?: string }>;
-  setBalance: (balance: number) => void;
+  /** Optimistic bump after a run so the badge feels live before refetch. */
+  noteRun: (messages: number, tokens: number) => void;
   clear: () => void;
 }
 
-export const useCreditsStore = create<CreditsStore>()((set, get) => ({
-  wallet: null,
+export const useUsageStore = create<UsageStore>()((set, get) => ({
+  summary: null,
   loading: false,
   load: async () => {
     set({ loading: true });
     try {
-      const res = await fetch("/api/credits", { cache: "no-store", headers: authHeaders() });
+      const res = await fetch("/api/usage", { cache: "no-store", headers: authHeaders() });
       if (res.ok) {
-        const data = (await res.json()) as { wallet: Wallet };
-        set({ wallet: data.wallet });
+        const data = (await res.json()) as { usage: UsageSummary };
+        set({ summary: data.usage });
       } else {
-        set({ wallet: null });
+        set({ summary: null });
       }
     } catch {
-      /* offline — keep previous wallet */
+      /* offline — keep previous summary */
     } finally {
       set({ loading: false });
     }
   },
-  claimDaily: async () => {
-    try {
-      const res = await fetch("/api/credits/claim", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
-      });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; amount?: number; error?: string };
-      if (!res.ok || !data.ok) return { ok: false, error: data.error || "Claim failed" };
-      await get().load();
-      return { ok: true, amount: data.amount };
-    } catch {
-      return { ok: false, error: "Network error" };
-    }
+  noteRun: (messages, tokens) => {
+    const cur = get().summary;
+    if (!cur) return;
+    const today = {
+      ...cur.today,
+      messages: cur.today.messages + messages,
+      toolCalls: cur.today.toolCalls + Math.max(0, messages - 1),
+      tokens: cur.today.tokens + tokens,
+    };
+    const month = {
+      ...cur.month,
+      messages: cur.month.messages + messages,
+      toolCalls: cur.month.toolCalls + Math.max(0, messages - 1),
+      tokens: cur.month.tokens + tokens,
+    };
+    set({ summary: { ...cur, today, month } });
   },
-  redeemVoucher: async (code) => {
-    try {
-      const res = await fetch("/api/credits/voucher", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({ code }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; credits?: number; error?: string };
-      if (!res.ok || !data.ok) return { ok: false, error: data.error || "Could not redeem" };
-      await get().load();
-      return { ok: true, credits: data.credits };
-    } catch {
-      return { ok: false, error: "Network error" };
-    }
-  },
-  checkout: async (plan) => {
-    try {
-      const res = await fetch("/api/plans/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({ plan }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) return { ok: false, error: data.error || "Checkout failed" };
-      await get().load();
-      return { ok: true };
-    } catch {
-      return { ok: false, error: "Network error" };
-    }
-  },
-  setBalance: (balance) =>
-    set((s) => (s.wallet ? { wallet: { ...s.wallet, balance } } : s)),
-  clear: () => set({ wallet: null }),
+  clear: () => set({ summary: null }),
 }));
 
 // ---------------------------------------------------------------------------

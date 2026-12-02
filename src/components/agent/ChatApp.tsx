@@ -4,14 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Coins,
-  Crown,
-  Gift,
+  Activity,
   LogOut,
   PanelLeft,
   PanelRight,
   Smartphone,
-  Sparkles,
   SquarePen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -37,7 +34,7 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import type { AttachmentRef } from "@/lib/types";
-import { PLAN_LABELS, useAuthStore, useCreditsStore, useUiStore } from "@/lib/store";
+import { useAuthStore, useUsageStore, useUiStore } from "@/lib/store";
 import Sidebar, { ThemeToggle } from "@/components/agent/Sidebar";
 import ChatMessages from "@/components/agent/ChatMessages";
 import ChatInput from "@/components/agent/ChatInput";
@@ -45,23 +42,16 @@ import HomeView from "@/components/agent/HomeView";
 import ArtifactPanel from "@/components/agent/ArtifactPanel";
 import AuthScreen, { AuthSplash } from "@/components/agent/AuthScreen";
 import { SettingsDialog } from "@/components/agent/SettingsDialog";
-import { CreditsDialog, PlansDialog } from "@/components/agent/CreditsDialog";
+import { UsageDialog } from "@/components/agent/UsageDialog";
 import { useAgentRuntime, useIsDesktop } from "@/components/agent/use-agent-runtime";
 
 function UserMenu() {
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
-  const setCreditsOpen = useUiStore((s) => s.setCreditsOpen);
-  const setPlansOpen = useUiStore((s) => s.setPlansOpen);
-  const wallet = useCreditsStore((s) => s.wallet);
-  const loadCredits = useCreditsStore((s) => s.load);
+  const setUsageOpen = useUiStore((s) => s.setCreditsOpen);
   const displayName = user?.name || user?.email?.split("@")[0] || "You";
   const initial = displayName.charAt(0).toUpperCase();
   const [installEvt, setInstallEvt] = useState<Event | null>(null);
-
-  useEffect(() => {
-    void loadCredits();
-  }, [loadCredits]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -100,10 +90,6 @@ function UserMenu() {
         <DropdownMenuLabel className="flex flex-col">
           <span className="flex items-center gap-1.5 truncate text-sm font-medium">
             {displayName}
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
-              <Crown className="size-2.5" aria-hidden />
-              {PLAN_LABELS[wallet?.plan ?? user?.plan ?? "FREE"] ?? "Free"}
-            </span>
           </span>
           {user?.email && (
             <span className="truncate text-xs font-normal text-muted-foreground">
@@ -112,17 +98,9 @@ function UserMenu() {
           )}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => setCreditsOpen(true)}>
-          <Coins className="size-4" aria-hidden />
-          {wallet?.balance ?? "…"} credits — rewards
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setPlansOpen(true)}>
-          <Sparkles className="size-4" aria-hidden />
-          Upgrade plan
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setCreditsOpen(true)}>
-          <Gift className="size-4" aria-hidden />
-          Refer & earn +500
+        <DropdownMenuItem onClick={() => setUsageOpen(true)}>
+          <Activity className="size-4" aria-hidden />
+          Usage dashboard
         </DropdownMenuItem>
         {installEvt && (
           <DropdownMenuItem onClick={() => void installApp()}>
@@ -140,41 +118,32 @@ function UserMenu() {
   );
 }
 
-function CreditsBadge() {
-  const wallet = useCreditsStore((s) => s.wallet);
-  const load = useCreditsStore((s) => s.load);
-  const setCreditsOpen = useUiStore((s) => s.setCreditsOpen);
-  const loadCredits = useCreditsStore((s) => s.load);
+function UsageBadge() {
+  const summary = useUsageStore((s) => s.summary);
+  const load = useUsageStore((s) => s.load);
+  const setUsageOpen = useUiStore((s) => s.setCreditsOpen);
 
   useEffect(() => {
-    void loadCredits();
-  }, [loadCredits]);
+    void load();
+  }, [load]);
 
-  useEffect(() => {
-    if (wallet?.canClaimNow) void load();
-  }, [wallet?.canClaimNow, load]);
+  const msgs = summary?.today.messages ?? 0;
+  const tokens = summary?.today.tokens ?? 0;
+  const label =
+    tokens > 0
+      ? `${msgs} msg · ${tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : tokens} tok`
+      : `${msgs} today`;
 
   return (
     <Button
       variant="ghost"
       size="sm"
-      className="relative h-9 gap-1.5 rounded-full px-2.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-      onClick={() => setCreditsOpen(true)}
-      aria-label="Open credits and rewards"
+      className="h-9 gap-1.5 rounded-full px-2.5 font-mono text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
+      onClick={() => setUsageOpen(true)}
+      aria-label="Open usage dashboard"
     >
-      <Coins className="size-4 shrink-0" aria-hidden />
-      <span className="font-mono text-[13px] font-medium tabular-nums">
-        {wallet?.balance ?? "…"}
-      </span>
-      {wallet?.canClaimNow && (
-        <span
-          className="absolute -right-0.5 -top-0.5 flex size-2.5"
-          aria-label="Daily bonus ready to claim"
-        >
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-60" />
-          <span className="relative inline-flex size-2.5 rounded-full bg-primary" />
-        </span>
-      )}
+      <Activity className="size-4 shrink-0" aria-hidden />
+      <span className="hidden tabular-nums sm:inline">{label}</span>
     </Button>
   );
 }
@@ -260,7 +229,7 @@ function ChatAppInner() {
         )}
         {isHome && <div className="min-w-0 flex-1" />}
 
-        <CreditsBadge />
+        <UsageBadge />
         <ThemeToggle />
         <UserMenu />
 
@@ -379,8 +348,7 @@ function ChatAppInner() {
       </Sheet>
 
       <SettingsDialog />
-      <CreditsDialog />
-      <PlansDialog />
+      <UsageDialog />
     </div>
   );
 }

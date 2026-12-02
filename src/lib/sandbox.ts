@@ -2,10 +2,11 @@ import { execFile, spawn } from 'child_process';
 import { mkdir, writeFile, rm, stat, readdir, readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'path';
+import { DATA_ROOT } from './db';
 import type { SandboxLanguage, SandboxResult } from './types';
 
 // Persistent sandbox workspace: files created here survive between runs.
-export const WORKSPACE_ROOT = path.join(process.cwd(), 'db', 'sandbox');
+export const WORKSPACE_ROOT = path.join(DATA_ROOT, 'sandbox');
 const PYLIBS_DIR = path.join(WORKSPACE_ROOT, 'pylibs');
 
 const MAX_CODE_BYTES = 200 * 1024;

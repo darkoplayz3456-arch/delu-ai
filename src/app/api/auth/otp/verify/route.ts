@@ -3,13 +3,6 @@ import { db } from '@/lib/db';
 import { SESSION_COOKIE, createSession, sessionCookieOptions } from '@/lib/auth';
 import { canonicalGmail, checkSignupAllowed, networkFromRequest, validateGmailForAuth } from '@/lib/altguard';
 import { MAX_OTP_ATTEMPTS, hashOtp } from '@/lib/otp';
-import {
-  SIGNUP_BONUS,
-  applyReferral,
-  generateUniqueReferralCode,
-  grantCredits,
-  seedVouchers,
-} from '@/lib/credits';
 
 export const runtime = 'nodejs';
 
@@ -83,12 +76,10 @@ export async function POST(req: NextRequest) {
     // parse signup payload from the OTP row
     let name: string | null = null;
     let passwordHash = '';
-    let referralCode: string | null = null;
     try {
-      const payload = otp.payload ? (JSON.parse(otp.payload) as { name?: string | null; passwordHash?: string; referral?: string | null }) : {};
+      const payload = otp.payload ? (JSON.parse(otp.payload) as { name?: string | null; passwordHash?: string }) : {};
       name = payload.name ?? null;
       passwordHash = payload.passwordHash ?? '';
-      referralCode = payload.referral ?? null;
     } catch {
       /* malformed payload — treated as empty */
     }
@@ -101,31 +92,15 @@ export async function POST(req: NextRequest) {
     const signupCheck = await checkSignupAllowed(ipHash, sharedNetwork);
     if (!signupCheck.ok) return NextResponse.json({ error: signupCheck.error }, { status: 429 });
 
-    // resolve the referrer (by referral code)
-    let referrerId: string | null = null;
-    if (referralCode) {
-      const referrer = await db.user.findUnique({ where: { referralCode } });
-      if (referrer) referrerId = referrer.id;
-    }
-
     user = await db.user.create({
       data: {
         email: canonical,
         name,
         passwordHash,
-        credits: 0,
-        referralCode: await generateUniqueReferralCode(),
-        referredById: referrerId,
         ipHash,
         altFlagged: signupCheck.flagged ?? false,
       },
     });
-
-    await seedVouchers();
-    await grantCredits(user.id, 'signup_bonus', SIGNUP_BONUS, 'Welcome bonus');
-    if (referrerId && referrerId !== user.id) {
-      await applyReferral(user.id, referrerId);
-    }
   } else {
     if (!user) {
       return NextResponse.json({ error: 'No account with this Gmail yet — create one first.' }, { status: 404 });
@@ -140,10 +115,6 @@ export async function POST(req: NextRequest) {
       id: user.id,
       email: user.email,
       name: user.name,
-      credits: user.credits,
-      plan: user.plan,
-      planExpiresAt: user.planExpiresAt?.toISOString() ?? null,
-      referralCode: user.referralCode,
     },
     token,
   });

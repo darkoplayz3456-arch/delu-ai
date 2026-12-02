@@ -105,10 +105,6 @@ export async function getSessionUser(req?: Request): Promise<SessionUser | null>
     id: session.user.id,
     email: session.user.email,
     name: session.user.name,
-    credits: session.user.credits,
-    plan: session.user.plan,
-    planExpiresAt: session.user.planExpiresAt?.toISOString() ?? null,
-    referralCode: session.user.referralCode,
   };
 }
 

@@ -4,7 +4,7 @@ import { getSessionUser } from '@/lib/auth';
 import { runAgent } from '@/lib/agent';
 import { toAttachmentRef } from '@/lib/files';
 import { ProviderError } from '@/lib/providers';
-import { COSTS, spendCredits, maybeGrantMercyVoucher } from '@/lib/credits';
+import { recordUsage } from '@/lib/usage';
 import type { AttachmentRef, ChatStreamEvent, ModelSettings, StoredMessage, ToolCallInfo } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -62,14 +62,6 @@ export async function POST(req: NextRequest) {
     where: { id: conversationId, userId: user.id },
   });
   if (!conversation) return jsonError('Conversation not found', 404);
-
-  // Credit gate: every agent run costs base credits upfront (Deep Think runs cost a bit more).
-  const runCost = COSTS.CHAT_MESSAGE + (settings.deepThink ? COSTS.DEEP_THINK_EXTRA : 0);
-  const pre = await spendCredits(user.id, 'chat', runCost, settings.deepThink ? 'Agent run (Deep Think)' : 'Agent run');
-  if (!pre.ok) {
-    const res = jsonError(pre.error ?? 'Not enough credits', 402);
-    return res;
-  }
 
   // Load attachment records
   const storedFiles = attachmentIds.length ? await db.storedFile.findMany({ where: { id: { in: attachmentIds } } }) : [];
@@ -145,19 +137,11 @@ export async function POST(req: NextRequest) {
           state,
           emit: send,
           userId: user.id,
-          userPlan: user.plan,
-          spendTool: async (toolName) => {
-            const cost = COSTS.TOOL[toolName] ?? COSTS.TOOL_DEFAULT;
-            if (cost <= 0) return { ok: true };
-            const r = await spendCredits(user.id, 'tool', cost, `Tool: ${toolName}`);
-            return r.ok ? { ok: true } : { ok: false, error: r.error };
+          onToolUsed: (toolName) => {
+            void recordUsage({ userId: user.id, kind: 'tool', tool: toolName, model: settings.model || undefined });
           },
         });
-        const fresh = await db.user.findUnique({ where: { id: user.id }, select: { credits: true } });
-        if (fresh) send({ type: 'credits', balance: fresh.credits });
-        // Running low? Gift a personal mercy voucher (max 1/24h).
-        const mercy = await maybeGrantMercyVoucher(user.id).catch(() => null);
-        if (mercy) send({ type: 'voucher', code: mercy.code, credits: mercy.credits });
+        send({ type: 'usage', messages: 1 + state.toolCalls.length, tokens: (state.usage.promptTokens ?? 0) + (state.usage.completionTokens ?? 0) });
         send({ type: 'done', usage: state.usage });
       } catch (e) {
         const aborted = req.signal.aborted;
@@ -168,12 +152,16 @@ export async function POST(req: NextRequest) {
               : `Error: ${e instanceof Error ? e.message : String(e)}`;
           send({ type: 'error', message: msg });
         }
-        const fresh = await db.user.findUnique({ where: { id: user.id }, select: { credits: true } }).catch(() => null);
-        if (fresh) send({ type: 'credits', balance: fresh.credits });
-        const mercy = await maybeGrantMercyVoucher(user.id).catch(() => null);
-        if (mercy) send({ type: 'voucher', code: mercy.code, credits: mercy.credits });
         send({ type: 'done', usage: state.usage });
       } finally {
+        // record usage (message run) — best-effort
+        void recordUsage({
+          userId: user.id,
+          kind: 'message',
+          model: settings.model || undefined,
+          tokensIn: state.usage.promptTokens,
+          tokensOut: state.usage.completionTokens,
+        });
         // persist assistant message (partial text on abort/error is kept)
         const toolCalls = state.toolCalls.length ? JSON.stringify(state.toolCalls) : null;
         try {

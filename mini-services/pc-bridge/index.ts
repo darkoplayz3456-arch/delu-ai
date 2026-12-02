@@ -14,6 +14,7 @@
 
 const PORT = 3004;
 const SECRET = process.env.PC_BRIDGE_SECRET || 'delu-local-bridge-secret-v1';
+const APP_URL = process.env.APP_URL || 'http://127.0.0.1:3000';
 const MAX_OUTPUT = 200_000;
 
 interface PairRecord {
@@ -92,8 +93,42 @@ const server = Bun.serve({
     // ---- the gateway forwards ?XTransformPort=3004 preserving path+query).
     const wantsUpgrade = (req.headers.get('upgrade') ?? '').toLowerCase() === 'websocket';
     if (wantsUpgrade) {
-      const code = (url.searchParams.get('code') ?? '').trim().toUpperCase();
       const name = (url.searchParams.get('name') ?? 'My PC').slice(0, 60);
+      const token = (url.searchParams.get('token') ?? '').trim();
+
+      // Preferred flow: long-lived CLI token (delu.exe / connector CLI)
+      if (token) {
+        const vRes = await fetch(`${APP_URL}/api/pc/validate`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-bridge-secret': SECRET },
+          body: JSON.stringify({ token }),
+          signal: AbortSignal.timeout(8000),
+        }).catch(() => null);
+        if (!vRes || !vRes.ok) {
+          return new Response('Invalid connector token — generate a fresh one in Delu Ai Settings → Local computer.', { status: 401 });
+        }
+        const v = (await vRes.json()) as { userId?: string; name?: string };
+        if (!v.userId) return new Response('Token validation failed.', { status: 401 });
+
+        // Stable pseudo-code derived from the token so reconnects reuse the slot
+        const hash = await crypto.subtle
+          .digest('SHA-256', new TextEncoder().encode(token))
+          .then((buf) => Buffer.from(buf).toString('hex'))
+          .catch(() => Math.random().toString(36));
+        const code = `T${hash.slice(0, 5).toUpperCase()}`;
+        const existing = pairs.get(code);
+        if (existing) {
+          existing.userId = v.userId;
+          existing.name = name || existing.name;
+        } else {
+          pairs.set(code, { code, userId: v.userId, name: name || 'My PC', createdAt: Date.now(), lastSeen: null });
+        }
+        const ok = server.upgrade(req, { data: { code, name: name || 'My PC' } });
+        return ok ? undefined : new Response('upgrade failed', { status: 400 });
+      }
+
+      // Legacy/fallback flow: 6-char pairing code
+      const code = (url.searchParams.get('code') ?? '').trim().toUpperCase();
       const rec = pairs.get(code);
       if (!rec) return new Response('Unknown pairing code — pair from the Delu Ai app first.', { status: 401 });
       const ok = server.upgrade(req, {

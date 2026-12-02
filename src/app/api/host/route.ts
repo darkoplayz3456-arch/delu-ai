@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
 import { listWorkspaceFiles } from '@/lib/sandbox';
-import { HOSTING_QUOTA } from '@/lib/credits';
+import { HOSTING_QUOTA } from '@/lib/usage-constants';
 import { randomBytes } from 'crypto';
 
 export const runtime = 'nodejs';
@@ -21,7 +21,6 @@ export async function GET(req: NextRequest) {
     where: { userId: user.id },
     orderBy: { createdAt: 'desc' },
   });
-  const plan = (user.plan ?? 'FREE').toUpperCase();
   return NextResponse.json({
     sites: sites.map((s) => ({
       id: s.id,
@@ -31,8 +30,6 @@ export async function GET(req: NextRequest) {
       status: s.status,
       createdAt: s.createdAt.toISOString(),
     })),
-    quota: HOSTING_QUOTA[plan] ?? 1,
-    plan,
   });
 }
 
@@ -48,12 +45,10 @@ export async function POST(req: NextRequest) {
     /* empty body allowed */
   }
 
-  const plan = (user.plan ?? 'FREE').toUpperCase();
-  const quota = HOSTING_QUOTA[plan] ?? 1;
   const count = await db.hostedSite.count({ where: { userId: user.id, status: 'ACTIVE' } });
-  if (count >= quota) {
+  if (count >= HOSTING_QUOTA) {
     return NextResponse.json(
-      { error: `Hosting quota reached — the ${plan} plan allows ${quota} live site${quota === 1 ? '' : 's'}. Unpublish one or upgrade.` },
+      { error: `Hosting quota reached — ${HOSTING_QUOTA} live sites per account. Unpublish one in the Files panel to free a slot.` },
       { status: 402 },
     );
   }
@@ -96,6 +91,6 @@ export async function POST(req: NextRequest) {
       status: site.status,
       createdAt: site.createdAt.toISOString(),
     },
-    quota,
+    quota: 5,
   });
 }

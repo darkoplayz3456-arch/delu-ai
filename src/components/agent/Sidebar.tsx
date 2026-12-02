@@ -3,13 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Activity,
   ChevronDown,
   Clock,
   Cloud,
-  Coins,
-  Crown,
   FolderPlus,
-  Gift,
   Home,
   Loader2,
   LogOut,
@@ -53,7 +51,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { authHeaders } from "@/lib/auth-token";
 import type { ConversationSummary } from "@/lib/types";
-import { PLAN_LABELS, useAuthStore, useCreditsStore, useUiStore } from "@/lib/store";
+import { useAuthStore, useUsageStore, useUiStore } from "@/lib/store";
 import { Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 
@@ -149,10 +147,9 @@ export function Sidebar({
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
   const setSettingsOpen = useUiStore((s) => s.setSettingsOpen);
-  const setCreditsOpen = useUiStore((s) => s.setCreditsOpen);
-  const setPlansOpen = useUiStore((s) => s.setPlansOpen);
-  const wallet = useCreditsStore((s) => s.wallet);
-  const loadWallet = useCreditsStore((s) => s.load);
+  const setUsageOpen = useUiStore((s) => s.setCreditsOpen);
+  const usageSummary = useUsageStore((s) => s.summary);
+  const loadUsage = useUsageStore((s) => s.load);
   const [renaming, setRenaming] = useState<ConversationSummary | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [deleting, setDeleting] = useState<ConversationSummary | null>(null);
@@ -218,8 +215,8 @@ export function Sidebar({
   const recents = useMemo(() => conversations.slice(0, 40), [conversations]);
 
   useEffect(() => {
-    if (activeId !== null || conversations.length === 0) void loadWallet();
-  }, [activeId, conversations.length, loadWallet]);
+    void loadUsage();
+  }, [loadUsage]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -238,7 +235,7 @@ export function Sidebar({
   };
 
   const displayName = user?.name || user?.email?.split("@")[0] || "You";
-  const planLabel = PLAN_LABELS[wallet?.plan ?? user?.plan ?? "FREE"] ?? "Free";
+  const usageLabel = `${usageSummary?.today.messages ?? 0} runs today`;
 
   const openRename = (c: ConversationSummary) => {
     setRenaming(c);
@@ -387,24 +384,15 @@ export function Sidebar({
                     {displayName}
                   </span>
                   <span className="block truncate text-[11px] text-muted-foreground">
-                    {planLabel}
-                    {wallet ? ` · ${wallet.balance} credits` : ""}
+                    {usageLabel}
                   </span>
                 </span>
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" side="top" className="w-60">
-              <DropdownMenuItem onClick={() => setCreditsOpen(true)}>
-                <Coins className="size-4" aria-hidden />
-                {wallet?.balance ?? "…"} credits — rewards
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setPlansOpen(true)}>
-                <Crown className="size-4" aria-hidden />
-                Upgrade plan
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setCreditsOpen(true)}>
-                <Gift className="size-4" aria-hidden />
-                Refer &amp; earn +500
+              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
+                <Activity className="size-4" aria-hidden />
+                Usage dashboard
               </DropdownMenuItem>
               {installEvt && (
                 <DropdownMenuItem onClick={() => void installApp()}>

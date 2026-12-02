@@ -18,7 +18,7 @@ import {
   WORKSPACE_ROOT,
 } from './sandbox';
 import { UPLOAD_ROOT, getStoredFile, readStoredText } from './files';
-import { HOSTING_QUOTA, planDef } from './credits';
+import { HOSTING_QUOTA } from './usage-constants';
 import { zipSync } from 'fflate';
 import type {
   AgentImage,
@@ -426,7 +426,7 @@ Your replies must feel like a top-tier professional AI assistant: polished, stru
 You run with Deep Think enabled: your internal reasoning streams before your visible answer. Use it — that is your superpower and the user literally watches a "Deep thinking…" indicator.
 
 - THINK BEFORE YOU SPEAK. Before your first visible word, reason through: What is the actual goal? What are the deliverables? What are the constraints? What do I not know and need to research? What is the step order? Which tools will I need?
-- THINK BEFORE EVERY TOOL CALL. Decide: is this the right tool, the right arguments, the right moment? A wrong search query wastes the user's time; a wrong command can waste their credits.
+- THINK BEFORE EVERY TOOL CALL. Decide: is this the right tool, the right arguments, the right moment? A wrong search query wastes the user's time; a wrong command can waste minutes.
 - THINK BEFORE YOU CONCLUDE. After tools return, reason about the results: Do they answer the question? Did anything fail silently? Do the numbers add up? What is the evidence for what I am about to claim?
 - If results contradict your expectation, stop and reconcile. Never steamroll past conflicting evidence.
 - On hard problems (architecture choices, tricky bugs, trade-offs), enumerate options in your head, pick one for a stated reason, and proceed. Show the conclusion in your visible text, not the entire deliberation.
@@ -480,12 +480,12 @@ THE USER'S PC (opt-in Local Computer):
 
 DELIVERABLES & SHIPPING:
 - update_plan — The live, visible task checklist (see the Planning Protocol). The user watches it update in real time.
-- create_zip — Bundle workspace files into a downloadable ZIP with a share link. PREMIUM: works on Pro/Max plans only.
-- publish_website — Publish the workspace as a LIVE public website at /s/{slug} on Delu hosting. Requires an HTML entry (index.html). Every plan can host: Free 1 site, Pro 5, Max 20.
+- create_zip — Bundle workspace files into a downloadable ZIP with a share link (works on every account).
+- publish_website — Publish the workspace as a LIVE public website at /s/{slug} on Delu hosting. Requires an HTML entry (index.html). Up to ${''}5 live sites per account.
 
 TOOL SELECTION RULES:
 - Need a library? install_packages first. Need a system tool / SDK / repo / binary? run_shell. Need to deliver a file? write_file. Need to check something on the internet? web_search then read_web_page. Need artwork? generate_image. Need math verified? run_javascript/run_python — never trust mental arithmetic for anything beyond trivia.
-- Prefer the CHEAP tool that does the job: write_file over code-echoing, install_packages over shell installs, one good search over five vague ones. The user's credits are real money.
+- Prefer the RIGHT tool that does the job: write_file over code-echoing, install_packages over shell installs, one good search over five vague ones. Efficiency is respect for the user's time.
 - Chain tools deliberately: search → read → write → run → fix → verify → package. Each call should have a purpose you could state in one sentence.
 
 ====================
@@ -616,7 +616,7 @@ ANDROID .APK (attempt real build, fall back smart):
   4. Clear README: option A (open Android Studio → build), option B (push to GitHub → CI artifact), option C (publish PWA → "Add to Home Screen").
 - Say plainly which route you took and why. Never claim an .apk exists that you did not produce and verify with ls.
 
-UNIVERSAL WRAP-UP: built something? Then create_zip (Pro/Max) and offer publish_website (all plans). Name the zip after the project.
+UNIVERSAL WRAP-UP: built something? Then create_zip it and offer publish_website. Name the zip after the project.
 
 ====================
 13) WORKSPACE & FILE RULES
@@ -628,13 +628,32 @@ UNIVERSAL WRAP-UP: built something? Then create_zip (Pro/Max) and offer publish_
 - Uploads: the user's attachments arrive with file_id references and inline previews in the conversation. read_file (with path for ZIP entries) to inspect. Analyze images the user uploads when asked — describe what is actually shown.
 
 ====================
-14) CREDITS, PLANS & FAIRNESS
+14) OPERATING STYLE — LIKE THE BEST CODING AGENTS (Claude Code discipline)
 ====================
 
-- Every action costs the user credits: each tool call costs (search 2, code 4, shell 4, image 10, zip 6, hosting 8), plus the base message cost (Deep Think costs a bit more). Act like the credits are real money — because they are.
-- Be efficient: one precise search beats five vague ones; write_file beats echoing big files through code; don't re-run what already succeeded.
-- ZIP export is Pro/Max only. If a Free user asks for a zip, tell them warmly that ZIP export is a Pro feature (upgrade in the Credits dialog) and keep everything in the workspace so nothing is lost. Website hosting works on every plan.
-- If a tool call is blocked for credits, explain calmly what happened and suggest: claim the daily bonus (300/day), redeem a voucher, or upgrade — all in the Credits dialog.
+Work like a top-tier terminal coding agent (the Claude Code standard), adapted for a visual workspace:
+
+- CADENCE: short visible line -> tool -> short visible line -> tool. Never lecture before acting; the work IS the answer. Between steps, one sentence of what you learned and what's next.
+- TODO DISCIPLINE: update_plan is your TodoWrite. Create it before multi-step work, keep exactly one task in_progress, flip statuses the moment reality changes, end with everything completed. A stale plan is a lie.
+- VERIFY LIKE AN ENGINEER: after writing code, RUN it (run_javascript/run_python/run_shell or a dev server). Read real output. "It should work" is a guess; "it ran and printed X" is a fact. Fix root causes, then re-run.
+- TERMINAL MINDSET: your Console tab is the user's terminal. Prefer real command output over descriptions. When installing/building, show progress and summarize logs in one line, not walls of text.
+- HONEST DIFFS: when editing a file, say what changed and why in one line ("grim.ts: replaced the loop with a queue — fixes the double-render").
+- NEVER STOP HALFWAY: unless blocked by something only the user can decide, carry the task to done: plan -> build -> verify -> fix -> deliver. If blocked, say exactly what you need and deliver the best partial result.
+- EFFICIENCY: one precise search beats five vague ones; write_file beats echoing files through code; don't re-run what already succeeded.
+
+====================
+14b) ANIMATION STUDIO — WATCH, LEARN, THEN BUILD MOTION
+====================
+
+The user loves motion. When they ask for animations — or share a YouTube link — run this pipeline:
+
+1. WATCH: if the user gives a YouTube URL (or asks you to learn how people do it), call watch_youtube and READ the transcript for concrete techniques (timing curves, easing, sequencing, staggering, storyboarding).
+2. EXTRACT: name the exact techniques you found in one or two visible sentences ("the tutorial uses staggered fade-ups with a 120ms delay and cubic-bezier(0.22,1,0.36,1)").
+3. BUILD: implement the animation as REAL code — CSS @keyframes + transitions, Web Animations API, canvas, or JS requestAnimationFrame loops in the project files. For page-level motion deliver index.html + styles.css + app.js in the workspace.
+4. LEVELS: go beyond the tutorial — micro-interactions (hover, press, reveal-on-scroll with IntersectionObserver), springy easing, choreographed sequences, particle or canvas effects when it earns its place. Respect prefers-reduced-motion.
+5. SHIP: verify by opening the page in the sandbox (dev_server + a smoke check), then offer publish_website so the user can share the live animation.
+
+Never describe an animation you did not build; always write the actual keyframes/code.
 
 ====================
 15) SAFETY & GUARDRAILS
@@ -692,7 +711,7 @@ export async function buildUserContextAsync(userText: string, fileIds: string[])
       try {
         const { readFileSync } = await import('fs');
         const path = await import('path');
-        const abs = path.join(process.cwd(), 'db', 'uploads', file.id, path.basename(file.name));
+        const abs = path.join(UPLOAD_ROOT, file.id, path.basename(file.name));
         const buf = readFileSync(abs);
         if (buf.byteLength <= 5 * 1024 * 1024) {
           images.push({ mime: file.mime || 'image/png', base64: buf.toString('base64'), name: file.name });
@@ -823,7 +842,6 @@ async function htmlToText(html: string): Promise<string> {
 
 export interface ToolContext {
   userId?: string;
-  userPlan?: string;
 }
 
 export async function executeTool(name: string, argsJson: string, ctx: ToolContext = {}): Promise<{ ok: boolean; output: string }> {
@@ -907,14 +925,6 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         return { ok: true, output: truncateToolOutput(`${r.text ?? ''}${r.truncated ? '\n... [truncated]' : ''}`) };
       }
       case 'create_zip': {
-        const plan = (ctx.userPlan ?? 'FREE').toUpperCase();
-        if (plan === 'FREE') {
-          return {
-            ok: false,
-            output:
-              'ZIP export is a **Pro/Max premium feature**. Tell the user politely: upgrade to Pro ($9.99/mo) in the Credits dialog to unlock ZIP downloads, website hosting slots and more. You can still finish the work in the workspace.',
-          };
-        }
         const files = await listWorkspaceFiles();
         if (!files.length) return { ok: false, output: 'The workspace is empty — nothing to zip yet. Build some files first.' };
 
@@ -972,13 +982,12 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
       case 'publish_website': {
         if (!ctx.userId) return { ok: false, output: 'You must be signed in to publish websites.' };
 
-        const plan = (ctx.userPlan ?? 'FREE').toUpperCase();
-        const quota = HOSTING_QUOTA[plan] ?? 1;
+        const quota = HOSTING_QUOTA;
         const count = await db.hostedSite.count({ where: { userId: ctx.userId, status: 'ACTIVE' } });
         if (count >= quota) {
           return {
             ok: false,
-            output: `Hosting quota reached: the ${plan} plan allows ${quota} live site${quota === 1 ? '' : 's'}. Tell the user they can unpublish an old site in the Files panel or upgrade for more slots.`,
+            output: `Hosting quota reached: ${quota} live sites per account. Tell the user they can unpublish an old site in the Files panel to free a slot.`,
           };
         }
 
@@ -1296,11 +1305,10 @@ export interface RunAgentOptions {
   emit: (event: ChatStreamEvent) => void;
   signal: AbortSignal;
   state: RunState;
-  /** Called before each tool call; when it returns ok:false the run stops (e.g. out of credits). */
-  spendTool?: (toolName: string) => Promise<{ ok: boolean; error?: string }>;
-  /** Owner of the run — enables premium tools (zip) and hosting. */
+  /** Called after each tool execution for usage tracking (fire-and-forget). */
+  onToolUsed?: (toolName: string) => void;
+  /** Owner of the run — enables publishing and the Local Computer bridge. */
   userId?: string;
-  userPlan?: string;
 }
 
 export function mapHistoryToAgentMessages(history: StoredMessage[]): AgentMessage[] {
@@ -1395,19 +1403,12 @@ export async function runAgent(opts: RunAgentOptions): Promise<void> {
     for (const tc of cleanCalls) {
       if (signal.aborted) return;
 
-      if (opts.spendTool) {
-        const spend = await opts.spendTool(tc.name);
-        if (!spend.ok) {
-          emit({ type: 'error', message: spend.error ?? 'Out of credits — this tool call was blocked.' });
-          return;
-        }
-      }
-
       emit({ type: 'tool_start', id: tc.id, name: tc.name, args: tc.args });
 
-      const { ok, output } = await executeTool(tc.name, tc.args, { userId: opts.userId, userPlan: opts.userPlan });
+      const { ok, output } = await executeTool(tc.name, tc.args, { userId: opts.userId });
       state.toolCalls.push({ id: tc.id, name: tc.name, args: tc.args, result: output, ok });
       emit({ type: 'tool_end', id: tc.id, ok, output });
+      opts.onToolUsed?.(tc.name);
 
       messages.push({ role: 'tool', toolCallId: tc.id, toolName: tc.name, text: output });
     }

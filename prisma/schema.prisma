@@ -8,28 +8,20 @@ datasource db {
 }
 
 model User {
-  id               String    @id @default(cuid())
-  email            String    @unique
-  name             String?
-  passwordHash     String
-  // credits & plans
-  credits          Int       @default(0)
-  plan             String    @default("FREE") // FREE | PRO | MAX
-  planExpiresAt    DateTime?
-  lastDailyClaimAt DateTime?
-  // referral system
-  referralCode     String    @unique
-  referredById     String?
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  passwordHash  String
   // alt guard
-  ipHash           String?
-  altFlagged       Boolean   @default(false)
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
-  conversations    Conversation[]
-  sessions         Session[]
-  ledger           CreditLedger[]
-  vouchers         VoucherRedemption[]
-  hostedSites      HostedSite[]
+  ipHash        String?
+  altFlagged    Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  conversations Conversation[]
+  sessions      Session[]
+  usage         UsageEvent[]
+  connectorTokens ConnectorToken[]
+  hostedSites   HostedSite[]
 }
 
 model OtpCode {
@@ -37,7 +29,7 @@ model OtpCode {
   email      String
   codeHash   String
   purpose    String // signup | login
-  payload    String? // JSON: { name, passwordHash, referralCode } for signup
+  payload    String? // JSON: { name, passwordHash } for signup
   attempts   Int       @default(0)
   ipHash     String?
   expiresAt  DateTime
@@ -48,46 +40,33 @@ model OtpCode {
   @@index([ipHash, createdAt])
 }
 
-model CreditLedger {
-  id           String   @id @default(cuid())
-  userId       String
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  type         String // signup_bonus | daily_claim | chat | tool | referral_bonus | voucher | plan_grant | plan_purchase | admin
-  amount       Int // positive = credit granted, negative = spent
-  balanceAfter Int
-  note         String?
-  createdAt    DateTime @default(now())
-
-  @@index([userId, createdAt])
-}
-
-model Voucher {
-  id             String    @id @default(cuid())
-  code           String    @unique
-  credits        Int
-  maxRedemptions Int       @default(1000)
-  redeemedCount  Int       @default(0)
-  perUserLimit   Int       @default(1)
-  active         Boolean   @default(true)
-  expiresAt      DateTime?
-  // personal (mercy) vouchers are locked to one account
-  userId         String?
-  createdAt      DateTime  @default(now())
-  redemptions    VoucherRedemption[]
-
-  @@index([userId])
-}
-
-model VoucherRedemption {
+// One row per measurable agent action (message run, tool call, tokens).
+model UsageEvent {
   id        String   @id @default(cuid())
-  voucherId String
-  voucher   Voucher  @relation(fields: [voucherId], references: [id], onDelete: Cascade)
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  credits   Int
+  kind      String // message | tool
+  tool      String? // tool name when kind=tool
+  model     String? // model used for the run
+  tokensIn  Int      @default(0)
+  tokensOut Int      @default(0)
   createdAt DateTime @default(now())
 
-  @@unique([voucherId, userId])
+  @@index([userId, createdAt])
+  @@index([userId, kind])
+}
+
+// Long-lived tokens used by the Delu CLI / desktop connector to pair a PC.
+model ConnectorToken {
+  id         String    @id @default(cuid())
+  token      String    @unique
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String    @default("My computer")
+  revoked    Boolean   @default(false)
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
   @@index([userId])
 }
 

@@ -49,10 +49,6 @@ export async function POST(req: NextRequest) {
       id: user.id,
       email: user.email,
       name: user.name,
-      credits: user.credits,
-      plan: user.plan,
-      planExpiresAt: user.planExpiresAt?.toISOString() ?? null,
-      referralCode: user.referralCode,
     },
     token,
   });

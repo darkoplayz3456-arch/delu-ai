@@ -1,11 +1,11 @@
-import { db } from './db';
+import { db, DATA_ROOT } from './db';
 import { unzipSync } from 'fflate';
 import { mkdir, writeFile, readFile } from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
 import type { AttachmentRef, FileKind, ZipEntryInfo } from './types';
 
-export const UPLOAD_ROOT = path.join(process.cwd(), 'db', 'uploads');
+export const UPLOAD_ROOT = path.join(DATA_ROOT, 'uploads');
 
 const MAX_UPLOAD_BYTES = 30 * 1024 * 1024; // 30MB per uploaded file
 const MAX_ZIP_ENTRIES = 600;
@@ -182,7 +182,7 @@ export async function getStoredFile(fileId: string): Promise<StoredFileData | nu
 
 /** Resolve a safe absolute path inside an upload directory (optionally for a zip entry). */
 export function resolveUploadPath(file: StoredFileData, entry?: string): string | null {
-  const fileDir = path.join(process.cwd(), 'db', 'uploads', file.id);
+  const fileDir = path.join(UPLOAD_ROOT, file.id);
   if (entry) {
     if (file.kind !== 'zip') return null;
     const rel = sanitizeZipPath(entry);
