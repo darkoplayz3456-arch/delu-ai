@@ -467,7 +467,9 @@ async function zaiChat(
       stream: true,
       thinking: { type: thinkingType },
     };
-    const res = (await zai.chat.completions.createVision(body as never)) as unknown;
+    const res = (await withFriendlyFetchError(() =>
+      zai.chat.completions.createVision(body as never),
+    )) as unknown;
     return finishZaiTurn(res, callbacks);
   }
 
@@ -482,8 +484,29 @@ async function zaiChat(
     body.tool_choice = 'auto';
   }
 
-  const res = (await zai.chat.completions.create(body as never)) as unknown;
+  const res = (await withFriendlyFetchError(() =>
+    zai.chat.completions.create(body as never),
+  )) as unknown;
   return finishZaiTurn(res, callbacks);
+}
+
+/**
+ * The built-in engine's endpoint is only reachable inside the Delu Ai sandbox
+ * network. On external deployments (e.g. Vercel) a fetch to it fails at the
+ * network level — surface an actionable message instead of "fetch failed".
+ */
+async function withFriendlyFetchError<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+    if (/fetch failed|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|getaddrinfo/i.test(msg)) {
+      throw new ProviderError(
+        "The built-in engine is only available inside the Delu Ai preview environment. On this deployment, open Settings → Model → provider and connect your own API key to chat.",
+      );
+    }
+    throw e;
+  }
 }
 
 async function finishZaiTurn(
