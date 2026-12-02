@@ -32,6 +32,14 @@ export async function GET() {
     }
   }
 
+  // what is actually inside the data dir right now?
+  try {
+    const { readdir } = await import('fs/promises');
+    info.dataDirListing = (await readdir(DATA_ROOT)).slice(0, 20);
+  } catch (e) {
+    info.dataDirListing = `err: ${err(e)}`;
+  }
+
   try {
     const tables = await prisma.$queryRawUnsafe<{ name: string }[]>(
       "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
