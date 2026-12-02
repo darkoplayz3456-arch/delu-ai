@@ -19,7 +19,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Delu Ai — a PhysiX company",
   description:
-    "Delu Ai is an autonomous AI agent by Chauhan Muzammil: it plans, researches the live web, writes and runs code in a sandbox, packages ZIPs and analyzes your files — no API key required. OTP-verified Gmail accounts, credits, referrals and premium plans.",
+    "Delu Ai is an autonomous AI agent by Chauhan Muzammil: it plans, researches the live web, writes and runs code in a sandbox, packages ZIPs and analyzes your files — no API key required. OTP-verified Gmail accounts, transparent usage metering and flexible plans.",
   manifest: "/manifest.webmanifest",
   applicationName: "Delu Ai",
   appleWebApp: {

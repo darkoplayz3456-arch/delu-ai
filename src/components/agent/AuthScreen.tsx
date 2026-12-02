@@ -3,9 +3,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
 import {
+  Activity,
   ArrowLeft,
   BadgeCheck,
-  Coins,
   Loader2,
   Lock,
   Mail,
@@ -497,7 +497,7 @@ export function AuthScreen() {
         <motion.div variants={item} className="mt-4 grid grid-cols-3 gap-2 text-center">
           {[
             { icon: BadgeCheck, label: "Gmail OTP" },
-            { icon: Coins, label: "1,500 credits" },
+            { icon: Activity, label: "Usage-based" },
             { icon: Sparkles, label: "Agent built-in" },
           ].map((t) => (
             <div key={t.label} className="rounded-lg border bg-card/60 px-2 py-2">
