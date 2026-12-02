@@ -1,4 +1,4 @@
-import ZAI from 'z-ai-web-dev-sdk';
+import { createZai } from '@/lib/zai';
 import type {
   AgentMessage,
   AgentToolCall,
@@ -449,7 +449,7 @@ async function zaiChat(
   tools: ToolDef[],
   callbacks: ProviderStreamCallbacks
 ): Promise<ProviderTurn> {
-  const zai = await ZAI.create();
+  const zai = await createZai();
   const hasImages = messages.some((m) => m.images?.length);
   // Deep Think: enable GLM reasoning for much stronger planning & research.
   const thinkingType = settings.deepThink ? 'enabled' : 'disabled';

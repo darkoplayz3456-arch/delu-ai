@@ -1,4 +1,4 @@
-import ZAI from 'z-ai-web-dev-sdk';
+import { createZai } from '@/lib/zai';
 import { mkdir, readFile, writeFile } from 'fs/promises';
 import path from 'path';
 import { randomBytes } from 'crypto';
@@ -1107,7 +1107,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         const recency = ['day', 'week', 'month', 'year'].includes(String(args.recency))
           ? String(args.recency)
           : undefined;
-        const zai = await ZAI.create();
+        const zai = await createZai();
         const invokeArgs: Record<string, unknown> = { query, num: 10 };
         if (recency) invokeArgs.recency = recency;
         const results = (await withTimeout(
@@ -1127,7 +1127,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
       case 'read_web_page': {
         const url = String(args.url ?? '').trim();
         if (!/^https?:\/\//.test(url)) return { ok: false, output: 'Invalid URL' };
-        const zai = await ZAI.create();
+        const zai = await createZai();
         const result = (await withTimeout(zai.functions.invoke('page_reader', { url }) as Promise<{
           code: number;
           data: { html: string; title: string; url: string };
@@ -1149,7 +1149,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           .replace(/^-|-$/g, '')
           .slice(0, 50) || 'delu-image';
         const fileName = `images/${rawName}-${randomBytes(3).toString('hex')}.jpg`;
-        const zai = await ZAI.create();
+        const zai = await createZai();
         const res = (await withTimeout(
           zai.images.generations.create({ prompt, size: size as never }) as Promise<{ data?: { base64?: string }[] }>,
           TOOL_TIMEOUT_MS,
@@ -1178,7 +1178,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           .replace(/-+/g, '-')
           .replace(/^-|-$/g, '')
           .slice(0, 50) || 'delu-video';
-        const zai = await ZAI.create();
+        const zai = await createZai();
         const start = (await withTimeout(
           zai.video.generations.create({ prompt, quality, with_audio: withAudio }) as Promise<{ id?: string; task_status?: string }>,
           TOOL_TIMEOUT_MS,
@@ -1231,7 +1231,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           .replace(/-+/g, '-')
           .replace(/^-|-$/g, '')
           .slice(0, 50) || 'delu-speech';
-        const zai = await ZAI.create();
+        const zai = await createZai();
         const res = (await withTimeout(
           zai.audio.tts.create({ input: text, speed, response_format: 'mp3' }) as unknown as Promise<Response>,
           TOOL_TIMEOUT_MS,
@@ -1253,7 +1253,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         const query = String(args.query ?? '').trim();
         if (!query) return { ok: false, output: 'Empty image search query' };
         const count = Math.min(Math.max(Number(args.count) || 8, 1), 15);
-        const zai = await ZAI.create();
+        const zai = await createZai();
         const res = (await withTimeout(
           zai.images.search.create({ query, count }) as Promise<{ results?: { original_url: string; caption?: string; source?: string; original_width?: string; original_height?: string }[] }>,
           TOOL_TIMEOUT_MS,
