@@ -23,11 +23,11 @@ export async function sendOtpEmail(email: string, code: string, purpose: 'signup
       body: JSON.stringify({
         from: process.env.RESEND_FROM,
         to: [email],
-        subject: `${code} is your Frek Ai verification code`,
+        subject: `${code} is your Delu Ai verification code`,
         text:
-          `Hey,\n\n${code} is your Frek Ai ${purpose === 'signup' ? 'sign up' : 'sign in'} code.\n` +
+          `Hey,\n\n${code} is your Delu Ai ${purpose === 'signup' ? 'sign up' : 'sign in'} code.\n` +
           `It expires in 10 minutes. Never share this code.\n\n` +
-          `— Frek Ai, made by Chauhan Muzammil`,
+          `— Delu Ai, a PhysiX company by Chauhan Muzammil`,
       }),
     });
     return res.ok ? 'email' : 'preview';

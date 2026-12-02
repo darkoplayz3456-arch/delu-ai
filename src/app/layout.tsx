@@ -17,15 +17,15 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Frek Ai — by Chauhan Muzammil",
+  title: "Delu Ai — a PhysiX company",
   description:
-    "Frek Ai is an autonomous AI agent by Chauhan Muzammil: it plans, researches the live web, writes and runs code in a sandbox, packages ZIPs and analyzes your files — no API key required. OTP-verified Gmail accounts, credits, referrals and premium plans.",
+    "Delu Ai is an autonomous AI agent by Chauhan Muzammil: it plans, researches the live web, writes and runs code in a sandbox, packages ZIPs and analyzes your files — no API key required. OTP-verified Gmail accounts, credits, referrals and premium plans.",
   manifest: "/manifest.webmanifest",
-  applicationName: "Frek Ai",
+  applicationName: "Delu Ai",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Frek Ai",
+    title: "Delu Ai",
   },
   icons: {
     icon: [

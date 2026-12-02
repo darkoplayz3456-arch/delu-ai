@@ -196,7 +196,7 @@ export function CreditsDialog() {
               <Input
                 value={voucher}
                 onChange={(e) => setVoucher(e.target.value.toUpperCase())}
-                placeholder="FREK-WELCOME"
+                placeholder="DELU-WELCOME"
                 className="h-9 font-mono uppercase"
                 aria-label="Voucher code"
                 onKeyDown={(e) => {
@@ -214,7 +214,7 @@ export function CreditsDialog() {
               </Button>
             </div>
             <p className="text-[11px] text-muted-foreground">
-              Try <span className="font-mono">FREK-WELCOME</span>,{" "}
+              Try <span className="font-mono">DELU-WELCOME</span>,{" "}
               <span className="font-mono">BLACKFRIDAY</span> or{" "}
               <span className="font-mono">MUZAMMIL</span> — each works once per account.
             </p>

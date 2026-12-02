@@ -12,10 +12,14 @@ import {
   Globe,
   Loader2,
   Monitor,
+  Pencil,
   Play,
   RefreshCw,
+  Save,
   Smartphone,
+  Square,
   Terminal,
+  Waypoints,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -576,6 +580,7 @@ interface WorkspaceFile {
 
 function WorkspaceTab() {
   const workspaceVersion = useUiStore((s) => s.workspaceVersion);
+  const bumpWorkspaceVersion = useUiStore((s) => s.bumpWorkspace);
   const setTab = useUiStore((s) => s.setArtifactTab);
   const [files, setFiles] = useState<WorkspaceFile[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -584,6 +589,9 @@ function WorkspaceTab() {
   const [truncated, setTruncated] = useState(false);
   const [loadingFile, setLoadingFile] = useState(false);
   const [hostingOpen, setHostingOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const hasHtml = (files ?? []).some((f) => f.path.toLowerCase().endsWith(".html"));
 
@@ -608,6 +616,8 @@ function WorkspaceTab() {
   const openFile = useCallback(async (file: WorkspaceFile) => {
     setSelected(file);
     setLoadingFile(true);
+    setEditing(false);
+    setDraft(null);
     try {
       const res = await fetch("/api/sandbox/files", {
         method: "POST",
@@ -634,6 +644,29 @@ function WorkspaceTab() {
     }
   }, []);
 
+  const saveEdit = useCallback(async () => {
+    if (!selected || draft === null || saving) return;
+    setSaving(true);
+    try {
+      const res = await fetch("/api/sandbox/files", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: selected.path, content: draft }),
+      });
+      const data = (await res.json()) as { ok: boolean; error?: string };
+      if (!data.ok) throw new Error(data.error ?? "Save failed");
+      setContent(draft);
+      setEditing(false);
+      setDraft(null);
+      bumpWorkspaceVersion();
+      toast.success("Saved " + selected.path);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Save failed");
+    } finally {
+      setSaving(false);
+    }
+  }, [selected, draft, saving, bumpWorkspaceVersion]);
+
   if (selected) {
     return (
       <div className="flex h-full flex-col">
@@ -645,6 +678,8 @@ function WorkspaceTab() {
             onClick={() => {
               setSelected(null);
               setContent(null);
+              setEditing(false);
+              setDraft(null);
             }}
             aria-label="Back to workspace files"
           >
@@ -654,11 +689,61 @@ function WorkspaceTab() {
           <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
             {formatBytes(selected.size)}
           </span>
+          {!editing ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 shrink-0 gap-1.5"
+              onClick={() => {
+                setDraft(content ?? "");
+                setEditing(true);
+              }}
+              disabled={truncated}
+              aria-label={`Edit ${selected.path}`}
+            >
+              <Pencil className="size-3.5" aria-hidden />
+              Edit
+            </Button>
+          ) : (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 shrink-0"
+                onClick={() => {
+                  setEditing(false);
+                  setDraft(null);
+                }}
+                disabled={saving}
+                aria-label="Cancel editing"
+              >
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                className="h-7 shrink-0 gap-1.5"
+                onClick={() => void saveEdit()}
+                disabled={saving || draft === null}
+                aria-label="Save file"
+              >
+                {saving ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Save className="size-3.5" aria-hidden />}
+                Save
+              </Button>
+            </>
+          )}
         </div>
         {loadingFile ? (
           <div className="flex flex-1 items-center justify-center">
             <Loader2 className="size-5 animate-spin text-primary" aria-hidden />
           </div>
+        ) : editing && draft !== null ? (
+          <Textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            className="min-h-0 flex-1 resize-none rounded-none border-0 font-mono text-xs leading-relaxed focus-visible:ring-0"
+            spellCheck={false}
+            aria-label={`Editing ${selected.path}`}
+          />
         ) : (
           <pre className="min-h-0 flex-1 overflow-auto p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
             {content || "(empty file)"}
@@ -666,7 +751,7 @@ function WorkspaceTab() {
         )}
         {truncated && (
           <p className="border-t px-3 py-1.5 text-[11px] text-muted-foreground">
-            Content was truncated by the server.
+            Content was truncated by the server — too large to edit here.
           </p>
         )}
       </div>
@@ -925,6 +1010,192 @@ function PreviewTab() {
 }
 
 // ---------------------------------------------------------------------------
+// Ports tab (agent-run dev servers, live preview)
+// ---------------------------------------------------------------------------
+
+interface DevServerRow {
+  port: number;
+  pid: number;
+  command: string;
+  startedAt: string;
+  running: boolean;
+  listening: boolean;
+}
+
+function PortsTab() {
+  const [servers, setServers] = useState<DevServerRow[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [openPort, setOpenPort] = useState<number | null>(null);
+  const [stopping, setStopping] = useState<number | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/sandbox/ports");
+      if (!res.ok) throw new Error("Could not list ports");
+      const data = (await res.json()) as { servers: DevServerRow[] };
+      setServers(data.servers);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Ports error");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => void load(), 8000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  const stop = async (port: number) => {
+    setStopping(port);
+    try {
+      const res = await fetch(`/api/sandbox/ports?port=${port}`, { method: "DELETE" });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (data.ok) {
+        toast.success(`Server on port ${port} stopped`);
+        if (openPort === port) setOpenPort(null);
+      } else {
+        toast.error(data.error ?? "Stop failed");
+      }
+      await load();
+    } finally {
+      setStopping(null);
+    }
+  };
+
+  if (openPort !== null) {
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex items-center gap-2 border-b px-3 py-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            onClick={() => setOpenPort(null)}
+            aria-label="Back to ports list"
+          >
+            <ArrowLeft className="size-4" aria-hidden />
+          </Button>
+          <p className="min-w-0 truncate font-mono text-sm">Live — port {openPort}</p>
+          <a
+            href={`/?XTransformPort=${openPort}`}
+            target="_blank"
+            rel="noreferrer"
+            className="ml-auto shrink-0"
+            aria-label={`Open port ${openPort} in new tab`}
+          >
+            <ExternalLink className="size-4 text-muted-foreground transition-colors hover:text-primary" aria-hidden />
+          </a>
+        </div>
+        <iframe
+          key={openPort}
+          src={`/?XTransformPort=${openPort}`}
+          className="min-h-0 flex-1 bg-white"
+          title={`Dev server preview on port ${openPort}`}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2 border-b px-3 py-2">
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-8 gap-1.5"
+          onClick={() => void load()}
+          disabled={loading}
+          aria-label="Refresh dev servers"
+        >
+          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} aria-hidden />
+          Refresh
+        </Button>
+        <span className="ml-auto text-[11px] text-muted-foreground">
+          ports 3100–3199
+        </span>
+      </div>
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="p-3">
+          {servers && servers.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
+              <Waypoints className="size-8 text-muted-foreground" aria-hidden />
+              <p className="text-sm font-medium">No dev servers running</p>
+              <p className="max-w-64 text-xs text-muted-foreground">
+                Ask the agent to start one — e.g. &ldquo;start a dev server on port 3100&rdquo; —
+                then open it here live. Great for interactive apps and APIs.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {servers?.map((s) => (
+                <div key={s.port} className="rounded-lg border bg-card p-3">
+                  <div className="flex items-center gap-2">
+                    <Badge
+                      variant="outline"
+                      className={cn(
+                        "font-mono text-[11px]",
+                        s.listening
+                          ? "border-emerald-600/40 text-emerald-700 dark:text-emerald-400"
+                          : "border-amber-600/40 text-amber-700 dark:text-amber-400",
+                      )}
+                    >
+                      {s.listening ? "LIVE" : "booting"}
+                    </Badge>
+                    <span className="font-mono text-sm font-medium">:{s.port}</span>
+                    <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+                      pid {s.pid}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 truncate font-mono text-[11px] text-muted-foreground" title={s.command}>
+                    {s.command}
+                  </p>
+                  <div className="mt-2 flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      className="h-7 gap-1.5"
+                      disabled={!s.listening}
+                      onClick={() => setOpenPort(s.port)}
+                      aria-label={`Open live app on port ${s.port}`}
+                    >
+                      <Play className="size-3.5" aria-hidden />
+                      Open live
+                    </Button>
+                    <a
+                      href={`/?XTransformPort=${s.port}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors hover:bg-accent"
+                      aria-label={`Open port ${s.port} in new tab`}
+                    >
+                      <ExternalLink className="size-3" aria-hidden />
+                      New tab
+                    </a>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="ml-auto h-7 gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10"
+                      onClick={() => void stop(s.port)}
+                      disabled={stopping === s.port}
+                      aria-label={`Stop server on port ${s.port}`}
+                    >
+                      {stopping === s.port ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Square className="size-3.5" aria-hidden />}
+                      Stop
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </ScrollArea>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Panel shell
 // ---------------------------------------------------------------------------
 
@@ -936,7 +1207,7 @@ export function ArtifactPanel({ attachments }: { attachments: AttachmentRef[] })
     <div className="flex h-full min-h-0 flex-col bg-card">
       <Tabs
         value={activeTab}
-        onValueChange={(v) => setTab(v as "files" | "console" | "workspace" | "preview")}
+        onValueChange={(v) => setTab(v as "files" | "console" | "workspace" | "preview" | "ports")}
         className="flex h-full min-h-0 flex-col gap-0"
       >
         <div className="border-b px-3 pt-2.5">
@@ -948,6 +1219,10 @@ export function ArtifactPanel({ attachments }: { attachments: AttachmentRef[] })
             <TabsTrigger value="preview" className="flex-1 gap-1.5">
               <Globe className="size-3.5" aria-hidden />
               Preview
+            </TabsTrigger>
+            <TabsTrigger value="ports" className="flex-1 gap-1.5">
+              <Waypoints className="size-3.5" aria-hidden />
+              Ports
             </TabsTrigger>
             <TabsTrigger value="console" className="flex-1 gap-1.5">
               <Terminal className="size-3.5" aria-hidden />
@@ -964,6 +1239,9 @@ export function ArtifactPanel({ attachments }: { attachments: AttachmentRef[] })
         </TabsContent>
         <TabsContent value="preview" className="min-h-0 flex-1 mt-0">
           <PreviewTab />
+        </TabsContent>
+        <TabsContent value="ports" className="min-h-0 flex-1 mt-0">
+          <PortsTab />
         </TabsContent>
         <TabsContent value="console" className="min-h-0 flex-1 mt-0">
           <ConsoleTab />

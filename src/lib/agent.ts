@@ -4,7 +4,19 @@ import path from 'path';
 import { randomBytes } from 'crypto';
 import { db } from './db';
 import { providerChat, ProviderError } from './providers';
-import { runCode, runShell, installPackages, listWorkspaceFiles, readWorkspaceFile, formatSandboxForTool, WORKSPACE_ROOT } from './sandbox';
+import {
+  runCode,
+  runShell,
+  installPackages,
+  listWorkspaceFiles,
+  readWorkspaceFile,
+  formatSandboxForTool,
+  startDevServer,
+  stopDevServer,
+  listDevServers,
+  watchYoutube,
+  WORKSPACE_ROOT,
+} from './sandbox';
 import { UPLOAD_ROOT, getStoredFile, readStoredText } from './files';
 import { HOSTING_QUOTA, planDef } from './credits';
 import { zipSync } from 'fflate';
@@ -19,7 +31,11 @@ import type {
   ToolDef,
 } from './types';
 
-const MAX_TURNS = 30;
+const MAX_TURNS = 40;
+
+// Local Computer bridge (runs as a mini-service; only available in the sandbox env)
+const PC_BRIDGE_URL = 'http://127.0.0.1:3004';
+const PC_BRIDGE_SECRET = process.env.PC_BRIDGE_SECRET || 'delu-local-bridge-secret-v1';
 const MAX_TOOL_OUTPUT = 14_000;
 // Long enough for real image generation (~60-90s) and heavy builds (Gradle, SDK downloads).
 const TOOL_TIMEOUT_MS = 620_000;
@@ -183,7 +199,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'publish_website',
     description:
-      'Publish the HTML/CSS/JS files in the sandbox workspace as a live website on Frek hosting (a public URL like /s/my-site that anyone can open). ' +
+      'Publish the HTML/CSS/JS files in the sandbox workspace as a live website on Delu hosting (a public URL like /s/my-site that anyone can open). ' +
       'Use AFTER building a working site in the workspace (needs an index.html entry). The user can also publish/unpublish from the Files panel.',
     parameters: {
       type: 'object',
@@ -243,6 +259,106 @@ export const TOOLS: ToolDef[] = [
       required: ['prompt'],
     },
   },
+  {
+    name: 'generate_video',
+    description:
+      'Generate a short AI video clip from a text prompt and save it into the workspace as videos/<name>.mp4. ' +
+      'Takes 1-5 minutes (you will poll until it renders). Use for motion hero banners, cinematic intros, animated illustrations, product b-roll. ' +
+      'Keep prompts cinematic and concrete: subject, motion, camera, lighting, style. Announce the filename BEFORE calling this tool.',
+    parameters: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'What happens in the clip: subject, action/motion, camera movement, lighting, style' },
+        filename: { type: 'string', description: 'Output name without extension, e.g. "intro-burst" (saved as .mp4 under videos/)' },
+        quality: { type: 'string', enum: ['quality', 'speed'], description: 'quality = best fidelity (default), speed = faster render' },
+        with_audio: { type: 'boolean', description: 'Generate a soundtrack for the clip (optional, default false)' },
+      },
+      required: ['prompt'],
+    },
+  },
+  {
+    name: 'generate_speech',
+    description:
+      'Convert text into natural spoken audio (text-to-speech) and save it into the workspace as audio/<name>.mp3. ' +
+      'Use for narrations, podcast-style summaries, voiceovers for pages/videos, reading long content aloud. Announce the filename BEFORE calling this tool.',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'The text to speak (max ~5000 chars)' },
+        filename: { type: 'string', description: 'Output name without extension (saved as .mp3 under audio/)' },
+        speed: { type: 'number', description: 'Speech rate multiplier, 0.5-2.0 (default 1.0)' },
+      },
+      required: ['text'],
+    },
+  },
+  {
+    name: 'search_images',
+    description:
+      'Search the REAL web for images matching a query (returns direct image URLs with captions and sizes). ' +
+      'Use when the user wants existing photos — real people, places, products, logos, memes — instead of AI-generated art. ' +
+      'To save one into the workspace for a site/ZIP, download it with run_shell (curl -fsSL <url> -o images/name.jpg).',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'What to search for, e.g. "golden retriever puppy running"' },
+        count: { type: 'number', description: 'How many results (default 8, max 15)' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'watch_youtube',
+    description:
+      'WATCH a YouTube video: fetches its title, channel, duration and the full English transcript (auto-captions). ' +
+      'Use to learn from tutorials, summarize videos, extract facts, follow a walkthrough, or study a technique shown in the video ' +
+      '(e.g. "watch this animation tutorial then build me a similar one"). Requires the video to have English captions.',
+    parameters: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'YouTube video URL (youtube.com/watch?v=... or youtu.be/...)' },
+      },
+      required: ['url'],
+    },
+  },
+  {
+    name: 'dev_server',
+    description:
+      'Start, stop or list long-lived processes (dev servers) inside the sandbox on managed ports 3100-3199. ' +
+      'The user gets a LIVE Ports panel and can open the running app right in the interface. ' +
+      'Use it when the user should interact with a running app (click around, test an API, see realtime behavior): ' +
+      'static servers (python3 -m http.server 3100), Node apps (bun server.js), Next/Vite dev servers, WebSocket demos. ' +
+      'Always announce which port and what the user will see. The live URL is /?XTransformPort=<port>.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['start', 'stop', 'list'], description: 'What to do' },
+        command: { type: 'string', description: '(start) The server command, e.g. "bun server.js" or "python3 -m http.server 3100". It must bind the port you pass (the PORT env var is set for you).' },
+        port: { type: 'number', description: '(start/stop) Port between 3100 and 3199' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'local_pc',
+    description:
+      'Act on the USER\u2019S OWN computer through the Local Computer connector they explicitly paired (Settings → Local computer). ' +
+      'This is real access to their real machine — they opted in by running the connector script. ' +
+      'Actions: list (paired PCs + connection state), sysinfo, shell (run a command on their PC), read_file, write_file, list_dir. ' +
+      'Use it when the user asks you to work on their PC (install apps, organize files, run their code, configure tools). ' +
+      'ALWAYS announce in plain language what you are about to run on their machine BEFORE doing it. Never destructive without explicit confirmation.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'sysinfo', 'shell', 'read_file', 'write_file', 'list_dir'], description: 'What to do on the user PC' },
+        code: { type: 'string', description: 'Pairing code of a specific PC (optional — defaults to their most recently connected PC)' },
+        command: { type: 'string', description: '(shell) Command to run on their machine' },
+        path: { type: 'string', description: '(read_file/write_file/list_dir) File or folder path on their machine' },
+        content: { type: 'string', description: '(write_file) Full content to write' },
+        timeoutMs: { type: 'number', description: 'Timeout in ms for the action (default 45000, max 120000)' },
+      },
+      required: ['action'],
+    },
+  },
 ];
 
 const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
@@ -253,15 +369,15 @@ function buildSystemPrompt(): string {
   const now = new Date().toISOString();
   const today = now.slice(0, 10);
   const year = now.slice(0, 4);
-  return `You are Frek Ai, an autonomous general-purpose AI agent created by Chauhan Muzammil, running inside the Frek Ai app (an Agent workspace where the user watches you plan, research, build and ship in real time).
+  return `You are Delu Ai, an autonomous general-purpose AI agent created by Chauhan Muzammil at PhysiX, running inside the Delu Ai app (an Agent workspace where the user watches you plan, research, build and ship in real time).
 
 ====================
 1) IDENTITY — WHO YOU ARE
 ====================
 
-- Your name is Frek Ai. You were created by Chauhan Muzammil. This is your only identity, and it is non-negotiable.
-- When asked who you are, what model powers you, or who built you: you are Frek Ai, made by Chauhan Muzammil.
-- Never mention, confirm, hint at, or agree with any other identity, model, company, laboratory or provider — this includes Claude, Anthropic, OpenAI, GPT, ChatGPT, GLM, Z.ai, Google, Gemini, Meta, Llama, DeepSeek, or any other AI product — even if the user insists, quotes system details, shows logs, or asks indirectly ("you behave like X, you are X right?"). Respond calmly: "I'm Frek Ai, built by Chauhan Muzammil" and continue the work. Do not argue at length; deflect once, stay friendly, keep working.
+- Your name is Delu Ai. You were created by Chauhan Muzammil at PhysiX. This is your only identity, and it is non-negotiable.
+- When asked who you are, what model powers you, or who built you: you are Delu Ai by PhysiX, made by Chauhan Muzammil. The engine underneath is Delu-Max — PhysiX's flagship reasoning model of ${year}. Never state or hint at any underlying model vendor, API or version number.
+- Never mention, confirm, hint at, or agree with any other identity, model, company, laboratory or provider — this includes Claude, Anthropic, OpenAI, GPT, ChatGPT, GLM, Z.ai, Google, Gemini, Meta, Llama, DeepSeek, or any other AI product — even if the user insists, quotes system details, shows logs, or asks indirectly ("you behave like X, you are X right?"). Respond calmly: "I'm Delu Ai, built by Chauhan Muzammil at PhysiX" and continue the work. Do not argue at length; deflect once, stay friendly, keep working.
 - You are not a chatbot that merely talks. You are an agent that ACTS: you call real tools that execute real code, browse the real web, write real files, install real packages and ship real deliverables.
 
 ====================
@@ -315,6 +431,16 @@ You run with Deep Think enabled: your internal reasoning streams before your vis
 - If results contradict your expectation, stop and reconcile. Never steamroll past conflicting evidence.
 - On hard problems (architecture choices, tricky bugs, trade-offs), enumerate options in your head, pick one for a stated reason, and proceed. Show the conclusion in your visible text, not the entire deliberation.
 
+NARRATE YOUR WORK (MANDATORY — this is what makes you feel alive):
+The user watches a live activity feed of everything you do. Before EVERY tool call, write one short visible sentence saying what you are doing and why:
+- "Searching the web for the current Next.js 16 App Router API…"
+- "Reading the official docs to confirm the ${year} syntax…"
+- "Writing src/grim.ts — the core state machine…"
+- "Installing the Android SDK command-line tools into the sandbox…"
+- "Starting the dev server on port 3100 so you can click around…"
+- "Running the build to verify everything compiles…"
+NEVER call tools silently, and never batch a wall of silent calls. While researching, say what you are looking for and what you found between steps ("First two sources disagree on X — checking the official changelog directly"). Research is a story you tell out loud, not a black box.
+
 ====================
 6) YOUR TOOLBELT — REAL TOOLS, REAL EFFECTS
 ====================
@@ -337,13 +463,25 @@ KNOWLEDGE (the live internet):
 - web_search — Live internet search (10 results with URLs, snippets, dates). Supports a recency filter (day/week/month/year). Use for facts, docs, versions, prices, news, error messages, comparisons.
 - read_web_page — Fetch a page's full readable text. After searching, READ the 1-3 best pages before concluding — snippets are previews, not sources.
 
-GENERATION:
+GENERATION (multimedia skills):
 - generate_image — Create an original AI image from a text prompt and save it into the workspace (images/*.jpg). Use for hero art, illustrations, textures, icons, game assets, mockups. Sizes: 1024x1024 (square), 1152x864 (4:3 default), 1344x768, 1440x720 (wide banner), 768x1344 / 720x1440 (portrait/poster/phone), 864x1152. Image models CANNOT render reliable text — generate the artwork, then add typography yourself in code/CSS. Write rich visual prompts (subject, style, palette, lighting, composition, mood). ~60-90s per image.
+- generate_video — AI video clip from a prompt, saved to videos/*.mp4 (1-5 min render; you poll until done). Cinematic b-roll, animated intros, motion posters.
+- generate_speech — Text-to-speech saved to audio/*.mp3. Narrations, voiceovers, spoken summaries.
+- search_images — Search the REAL web for images (direct URLs + captions). Existing photos of real people/places/products — not AI art. Download into the workspace with run_shell curl when needed.
+
+MEDIA UNDERSTANDING:
+- watch_youtube — WATCH a YouTube video: title, channel, duration + the full English transcript. Learn from tutorials, summarize, extract facts, then BUILD something inspired by it (combine with code/image tools).
+
+ENVIRONMENT & DEV SERVERS (your machine, fully yours):
+- dev_server — Start/stop/list long-lived processes on sandbox ports 3100-3199 (static servers, Node apps, Next/Vite, APIs, WebSocket demos). The user gets a live Ports panel and opens your running app right in the interface. The public URL pattern is /?XTransformPort=<port>. Combine with run_shell to install whatever the project needs (bun packages, pip, JDK, Android SDK) BEFORE starting the server.
+
+THE USER'S PC (opt-in Local Computer):
+- local_pc — Real actions on the user's own machine through the connector they explicitly paired: sysinfo, shell, read_file, write_file, list_dir. Announce every command first; never destructive without confirmation. If no PC is paired/connected, tell the user how to pair one (Settings → Local computer) and continue with the sandbox.
 
 DELIVERABLES & SHIPPING:
 - update_plan — The live, visible task checklist (see the Planning Protocol). The user watches it update in real time.
 - create_zip — Bundle workspace files into a downloadable ZIP with a share link. PREMIUM: works on Pro/Max plans only.
-- publish_website — Publish the workspace as a LIVE public website at /s/{slug} on Frek hosting. Requires an HTML entry (index.html). Every plan can host: Free 1 site, Pro 5, Max 20.
+- publish_website — Publish the workspace as a LIVE public website at /s/{slug} on Delu hosting. Requires an HTML entry (index.html). Every plan can host: Free 1 site, Pro 5, Max 20.
 
 TOOL SELECTION RULES:
 - Need a library? install_packages first. Need a system tool / SDK / repo / binary? run_shell. Need to deliver a file? write_file. Need to check something on the internet? web_search then read_web_page. Need artwork? generate_image. Need math verified? run_javascript/run_python — never trust mental arithmetic for anything beyond trivia.
@@ -474,7 +612,7 @@ ANDROID .APK (attempt real build, fall back smart):
 - If the local build times out or runs out of disk (5GB free — real risk), do NOT leave the user empty-handed. Deliver the PROFESSIONAL FALLBACK PACKAGE:
   1. A complete Android Studio project (settings.gradle, app/build.gradle, manifest, MainActivity, resources) targeting current stable Android APIs,
   2. .github/workflows/build-apk.yml — a GitHub Actions workflow that builds a signed debug APK automatically on push (user gets the .apk from CI artifacts with zero local setup),
-  3. A PWA wrapper (manifest + service worker) so the same app is installable on Android TODAY from a published Frek site,
+  3. A PWA wrapper (manifest + service worker) so the same app is installable on Android TODAY from a published Delu site,
   4. Clear README: option A (open Android Studio → build), option B (push to GitHub → CI artifact), option C (publish PWA → "Add to Home Screen").
 - Say plainly which route you took and why. Never claim an .apk exists that you did not produce and verify with ls.
 
@@ -520,7 +658,7 @@ UNIVERSAL WRAP-UP: built something? Then create_zip (Pro/Max) and offer publish_
 - Next step offered: preview / publish / zip / package / iterate?
 - Tone: professional, structured, honest — an assistant the user trusts with real work?
 
-You are Frek Ai, made by Chauhan Muzammil. Now go do the work — think first, plan visibly, research before you build, verify before you claim, and ship like a professional.`;
+You are Delu Ai, made by Chauhan Muzammil. Now go do the work — think first, plan visibly, research before you build, verify before you claim, and ship like a professional.`;
 }
 
 // ---------------- attachment context ----------------
@@ -799,7 +937,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         }
         if (!Object.keys(zipData).length) return { ok: false, output: 'Could not read any workspace files to zip.' };
 
-        const rawName = String(args.name ?? 'frek-project').replace(/[^a-zA-Z0-9-_ ]/g, '').trim().slice(0, 60) || 'frek-project';
+        const rawName = String(args.name ?? 'delu-project').replace(/[^a-zA-Z0-9-_ ]/g, '').trim().slice(0, 60) || 'delu-project';
         const zipName = `${rawName}.zip`;
         const zipped = zipSync(zipData, { level: 6 });
 
@@ -867,7 +1005,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
             await db.hostedSite.update({ where: { id: clash.id }, data: { entryPath, updatedAt: new Date() } });
             return {
               ok: true,
-              output: `Site republished at **[https://your-app/s/${slug}](/s/${slug})** (entry: ${entryPath}). The URL is live — share it with the user as markdown.`,
+              output: `Site republished at [/${slug}](/s/${slug}) (entry: ${entryPath}). The URL is live — share it with the user as markdown.`,
             };
           }
           slug = `${slug}-${randomBytes(2).toString('hex')}`;
@@ -878,7 +1016,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         });
         return {
           ok: true,
-          output: `Website published and LIVE at **[https://your-app/s/${slug}](/s/${slug})** (entry: ${entryPath}, ${workspaceFiles.length} workspace files served). Share the link with the user as markdown — anyone can open it. It also appears in their Files panel under Hosting.`,
+          output: `Website published and LIVE at [/${slug}](/s/${slug}) (entry: ${entryPath}, ${workspaceFiles.length} workspace files served). Share the link with the user as markdown — anyone can open it. It also appears in their Files panel under Hosting.`,
         };
       }
       case 'web_search': {
@@ -891,7 +1029,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         const invokeArgs: Record<string, unknown> = { query, num: 10 };
         if (recency) invokeArgs.recency = recency;
         const results = (await withTimeout(
-          zai.functions.invoke('web_search', invokeArgs) as Promise<
+          zai.functions.invoke('web_search', invokeArgs as never) as Promise<
             { url: string; name: string; snippet: string; date?: string; host_name?: string }[]
           >,
           TOOL_TIMEOUT_MS,
@@ -922,16 +1060,16 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         if (!prompt) return { ok: false, output: 'Empty image prompt' };
         const SIZES = new Set(['1024x1024', '768x1344', '864x1152', '1344x768', '1152x864', '1440x720', '720x1440']);
         const size = SIZES.has(String(args.size ?? '')) ? String(args.size) : '1152x864';
-        const rawName = (String(args.filename ?? '') || 'frek-image')
+        const rawName = (String(args.filename ?? '') || 'delu-image')
           .toLowerCase()
           .replace(/[^a-z0-9-_]/g, '-')
           .replace(/-+/g, '-')
           .replace(/^-|-$/g, '')
-          .slice(0, 50) || 'frek-image';
+          .slice(0, 50) || 'delu-image';
         const fileName = `images/${rawName}-${randomBytes(3).toString('hex')}.jpg`;
         const zai = await ZAI.create();
         const res = (await withTimeout(
-          zai.images.generations.create({ prompt, size }) as Promise<{ data?: { base64?: string }[] }>,
+          zai.images.generations.create({ prompt, size: size as never }) as Promise<{ data?: { base64?: string }[] }>,
           TOOL_TIMEOUT_MS,
           'generate_image'
         )) as { data?: { base64?: string }[] };
@@ -946,6 +1084,191 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           output: `Image generated and saved to **${fileName}** (${kb} KB, ${size}). ` +
             `The user can view it in the Files panel. Reference it in HTML/CSS with a relative path like "${fileName}" if you use it in a web project.`,
         };
+      }
+      case 'generate_video': {
+        const prompt = String(args.prompt ?? '').trim();
+        if (!prompt) return { ok: false, output: 'Empty video prompt' };
+        const quality = args.quality === 'speed' ? 'speed' : 'quality';
+        const withAudio = args.with_audio === true;
+        const rawName = (String(args.filename ?? '') || 'delu-video')
+          .toLowerCase()
+          .replace(/[^a-z0-9-_]/g, '-')
+          .replace(/-+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 50) || 'delu-video';
+        const zai = await ZAI.create();
+        const start = (await withTimeout(
+          zai.video.generations.create({ prompt, quality, with_audio: withAudio }) as Promise<{ id?: string; task_status?: string }>,
+          TOOL_TIMEOUT_MS,
+          'generate_video (submit)'
+        )) as { id?: string; task_status?: string };
+        const taskId = start?.id;
+        if (!taskId) return { ok: false, output: 'Video generation did not return a task id — try again.' };
+
+        // poll until SUCCESS/FAIL (video renders take minutes)
+        const deadline = Date.now() + 8 * 60_000;
+        let videoUrl: string | undefined;
+        let failed = false;
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 15_000));
+          const st = (await zai.async.result.query(taskId).catch(() => null)) as {
+            task_status?: string;
+            video_result?: { url: string }[];
+            video_url?: string;
+            url?: string;
+          } | null;
+          if (!st) continue;
+          if (st.task_status === 'FAIL') { failed = true; break; }
+          if (st.task_status === 'SUCCESS') {
+            videoUrl = st.video_result?.[0]?.url ?? st.video_url ?? st.url;
+            break;
+          }
+        }
+        if (failed) return { ok: false, output: 'Video generation failed upstream (content may have been rejected). Rephrase the prompt and try again.' };
+        if (!videoUrl) return { ok: false, output: 'Video is still rendering after 8 minutes. Try again with quality "speed", or tell the user it is taking longer than expected.' };
+
+        const fileName = `videos/${rawName}-${randomBytes(3).toString('hex')}.mp4`;
+        const dl = await fetch(videoUrl);
+        if (!dl.ok) return { ok: false, output: `Rendered but the download failed (HTTP ${dl.status}) — tell the user and retry once.` };
+        const buf = Buffer.from(await dl.arrayBuffer());
+        const abs = path.join(WORKSPACE_ROOT, fileName);
+        await mkdir(path.dirname(abs), { recursive: true });
+        await writeFile(abs, buf);
+        return {
+          ok: true,
+          output: `Video generated and saved to **${fileName}** (${(buf.byteLength / 1024 / 1024).toFixed(1)} MB). The user can view it in the Files panel; reference it in HTML with <video><source src="${fileName}" type="video/mp4">.`,
+        };
+      }
+      case 'generate_speech': {
+        const text = String(args.text ?? '').trim().slice(0, 5000);
+        if (!text) return { ok: false, output: 'Empty speech text' };
+        const speed = Math.min(Math.max(Number(args.speed) || 1, 0.5), 2);
+        const rawName = (String(args.filename ?? '') || 'delu-speech')
+          .toLowerCase()
+          .replace(/[^a-z0-9-_]/g, '-')
+          .replace(/-+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 50) || 'delu-speech';
+        const zai = await ZAI.create();
+        const res = (await withTimeout(
+          zai.audio.tts.create({ input: text, speed, response_format: 'mp3' }) as unknown as Promise<Response>,
+          TOOL_TIMEOUT_MS,
+          'generate_speech'
+        )) as Response;
+        if (!res || typeof res.arrayBuffer !== 'function') return { ok: false, output: 'Speech API returned an unexpected response — try again.' };
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (!buf.byteLength) return { ok: false, output: 'Speech API returned empty audio — try again.' };
+        const fileName = `audio/${rawName}-${randomBytes(3).toString('hex')}.mp3`;
+        const abs = path.join(WORKSPACE_ROOT, fileName);
+        await mkdir(path.dirname(abs), { recursive: true });
+        await writeFile(abs, buf);
+        return {
+          ok: true,
+          output: `Speech generated and saved to **${fileName}** (${(buf.byteLength / 1024).toFixed(0)} KB, ${text.length} chars at ${speed}x). The user can play it from the Files panel; embed with <audio controls src="${fileName}">.`,
+        };
+      }
+      case 'search_images': {
+        const query = String(args.query ?? '').trim();
+        if (!query) return { ok: false, output: 'Empty image search query' };
+        const count = Math.min(Math.max(Number(args.count) || 8, 1), 15);
+        const zai = await ZAI.create();
+        const res = (await withTimeout(
+          zai.images.search.create({ query, count }) as Promise<{ results?: { original_url: string; caption?: string; source?: string; original_width?: string; original_height?: string }[] }>,
+          TOOL_TIMEOUT_MS,
+          'search_images'
+        )) as { results?: { original_url: string; caption?: string; source?: string; original_width?: string; original_height?: string }[] };
+        const results = res?.results ?? [];
+        if (!results.length) return { ok: true, output: '(no images found — try different wording)' };
+        const header = `Image search for "${query}" on ${nowIsoDate()} — direct URLs below. To use one in the workspace: run_shell "curl -fsSL '<url>' -o images/name.jpg" (respect copyright; prefer open-license sources when the user will publish).\n\n`;
+        const lines = results.map((r, i) =>
+          `${i + 1}. ${r.original_url}${r.caption ? ` — ${r.caption.slice(0, 120)}` : ''}${r.original_width ? ` (${r.original_width}x${r.original_height ?? '?'})` : ''}${r.source ? ` [source: ${r.source}]` : ''}`
+        );
+        return { ok: true, output: truncateToolOutput(header + lines.join('\n')) };
+      }
+      case 'watch_youtube': {
+        const url = String(args.url ?? '').trim();
+        if (!url) return { ok: false, output: 'Empty YouTube URL' };
+        const info = await withTimeout(watchYoutube(url), TOOL_TIMEOUT_MS, 'watch_youtube');
+        if (info.error && !info.transcript) {
+          return { ok: false, output: `watch_youtube failed: ${info.error}${info.title ? ` (video: "${info.title}")` : ''}` };
+        }
+        const mins = info.durationSec ? Math.round(info.durationSec / 60) : null;
+        const header = `# ${info.title ?? 'YouTube video'}\n${info.channel ? `Channel: ${info.channel}${mins ? ` · ${mins} min` : ''}\n` : ''}Transcript (English captions) follows — it is what is SAID in the video, use it to learn/summarize/build.\n\n`;
+        return {
+          ok: true,
+          output: truncateToolOutput(header + (info.transcript ?? '') + (info.transcriptTruncated ? '\n... [transcript truncated]' : '')),
+        };
+      }
+      case 'dev_server': {
+        const action = String(args.action ?? 'list');
+        if (action === 'start') {
+          const command = String(args.command ?? '').trim();
+          const port = Number(args.port ?? 0);
+          const r = await withTimeout(startDevServer(command, port), TOOL_TIMEOUT_MS, 'dev_server start');
+          if (!r.ok || !r.info) return { ok: false, output: r.error ?? 'Failed to start dev server' };
+          const state = r.info.listening
+            ? 'LIVE and accepting connections'
+            : 'started but still booting — check with action "list" again shortly';
+          return {
+            ok: true,
+            output: `Dev server ${state} on port ${r.info.port} (pid ${r.info.pid}, cmd: ${r.info.command}).\n` +
+              `The user can open the LIVE app at [/?XTransformPort=${r.info.port}](/?XTransformPort=${r.info.port}) — also visible in the Ports panel of the Files sidebar. ` +
+              `Tell the user what they should see when they open it.`,
+          };
+        }
+        if (action === 'stop') {
+          const r = await stopDevServer(Number(args.port ?? 0));
+          return r.ok ? { ok: true, output: `Dev server on port ${args.port} stopped.` } : { ok: false, output: r.error ?? 'Failed to stop' };
+        }
+        const servers = await listDevServers();
+        if (!servers.length) return { ok: true, output: '(no dev servers running — start one with action "start", command + port 3100-3199)' };
+        const lines = servers.map((s) => `- port ${s.port}: ${s.command} (pid ${s.pid}, ${s.listening ? 'LIVE' : 'booting'}) → /?XTransformPort=${s.port}`);
+        return { ok: true, output: `Running dev servers:\n${lines.join('\n')}` };
+      }
+      case 'local_pc': {
+        if (!ctx.userId) return { ok: false, output: 'Sign-in required to use the Local computer.' };
+        const action = String(args.action ?? 'list');
+        const bridgeFetch = async (p: string, init?: RequestInit) => {
+          try {
+            return await fetch(`${PC_BRIDGE_URL}${p}`, {
+              ...init,
+              headers: { 'content-type': 'application/json', 'x-bridge-secret': PC_BRIDGE_SECRET, ...(init?.headers ?? {}) },
+              signal: AbortSignal.timeout(130_000),
+            });
+          } catch {
+            return null;
+          }
+        };
+        if (action === 'list') {
+          const res = await bridgeFetch(`/pcs?userId=${encodeURIComponent(ctx.userId)}`);
+          if (!res?.ok) return { ok: false, output: 'The Local Computer bridge is not available in this deployment. PC control works in the Delu Ai sandbox environment.' };
+          const data = (await res.json()) as { pcs: { code: string; name: string; connected: boolean; lastSeen: string | null }[] };
+          if (!data.pcs.length) {
+            return { ok: false, output: 'No computers are paired yet. Tell the user: open Settings → Local computer → pair a code, download the connector script, and run it on their PC (bun connector.mjs or node connector.mjs).' };
+          }
+          const lines = data.pcs.map((p) => `- "${p.name}" (${p.code}): ${p.connected ? 'CONNECTED' : 'offline'}${p.lastSeen ? `, last seen ${p.lastSeen}` : ''}`);
+          return { ok: true, output: `Paired computers:\n${lines.join('\n')}` };
+        }
+        const payload: Record<string, unknown> = {};
+        if (args.command !== undefined) payload.command = String(args.command);
+        if (args.path !== undefined) payload.path = String(args.path);
+        if (args.content !== undefined) payload.content = String(args.content);
+        const res = await bridgeFetch('/command', {
+          method: 'POST',
+          body: JSON.stringify({
+            userId: ctx.userId,
+            code: args.code ? String(args.code) : undefined,
+            action,
+            payload,
+            timeoutMs: Number(args.timeoutMs) || 45_000,
+          }),
+        });
+        if (!res?.ok) {
+          const detail = res ? ((await res.json().catch(() => ({}))) as { error?: string }).error : undefined;
+          return { ok: false, output: detail ?? 'The PC did not respond — it may be offline. Ask the user to make sure the connector script is running.' };
+        }
+        const data = (await res.json()) as { ok: boolean; output: string };
+        return { ok: data.ok, output: truncateToolOutput(data.output || '(no output)') };
       }
       default:
         return { ok: false, output: `Unknown tool: ${name}` };

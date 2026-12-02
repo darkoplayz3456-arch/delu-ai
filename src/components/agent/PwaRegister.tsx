@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 
 /**
- * Registers the Frek Ai service worker (PWA) with a self-updating flow:
+ * Registers the Delu Ai service worker (PWA) with a self-updating flow:
  * - checks for a new worker on load, on focus and on an interval
  * - a waiting worker is told to SKIP_WAITING right away
  * - once the new worker takes control the page reloads once

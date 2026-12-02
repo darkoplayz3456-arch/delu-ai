@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
   }
   if (!isGmailAddress(email)) {
     return NextResponse.json(
-      { error: 'Only real Gmail addresses work on Frek Ai — use yourname@gmail.com' },
+      { error: 'Only real Gmail addresses work on Delu Ai — use yourname@gmail.com' },
       { status: 400 },
     );
   }

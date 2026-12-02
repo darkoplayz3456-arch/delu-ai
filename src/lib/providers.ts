@@ -328,8 +328,8 @@ async function openaiFamilyChat(
     authorization: `Bearer ${settings.apiKey}`,
   };
   if (settings.provider === 'openrouter') {
-    headers['HTTP-Referer'] = 'https://frek-ai.app';
-    headers['X-Title'] = 'Frek Ai';
+    headers['HTTP-Referer'] = 'https://delu-ai.app';
+    headers['X-Title'] = 'Delu Ai';
   }
 
   const res = await fetch(joinUrl(baseUrl, '/chat/completions'), {
@@ -439,6 +439,9 @@ async function anthropicChat(
 
 // ---------------- Z.ai (built-in, no key) ----------------
 
+const ZAI_DEFAULT_MODEL = 'glm-4.6'; // flagship — always pin a real model, never the SDK's fast default
+const ZAI_DEFAULT_VISION_MODEL = 'glm-4.5v';
+
 async function zaiChat(
   settings: ModelSettings,
   system: string,
@@ -459,16 +462,17 @@ async function zaiChat(
       content: Array.isArray(m.content) ? m.content : (m.content ?? ''),
     }));
     body = {
+      model: settings.model || ZAI_DEFAULT_VISION_MODEL,
       messages: visionMessages,
       stream: true,
       thinking: { type: thinkingType },
     };
-    if (settings.model) body.model = settings.model;
     const res = (await zai.chat.completions.createVision(body as never)) as unknown;
     return finishZaiTurn(res, callbacks);
   }
 
   body = {
+    model: settings.model || ZAI_DEFAULT_MODEL,
     messages: buildOpenAIMessages(system, messages),
     stream: true,
     thinking: { type: thinkingType },
@@ -477,7 +481,6 @@ async function zaiChat(
     body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
     body.tool_choice = 'auto';
   }
-  if (settings.model) body.model = settings.model;
 
   const res = (await zai.chat.completions.create(body as never)) as unknown;
   return finishZaiTurn(res, callbacks);

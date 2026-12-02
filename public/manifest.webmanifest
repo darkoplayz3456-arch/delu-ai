@@ -1,7 +1,7 @@
 {
-  "name": "Frek Ai — Autonomous AI Agent",
-  "short_name": "Frek Ai",
-  "description": "Frek Ai by Chauhan Muzammil: an autonomous AI agent that plans, researches the web, writes and runs code, builds sites, hosts them live and packages ZIPs.",
+  "name": "Delu Ai — Autonomous AI Agent",
+  "short_name": "Delu Ai",
+  "description": "Delu Ai by Chauhan Muzammil: an autonomous AI agent that plans, researches the web, writes and runs code, builds sites, hosts them live and packages ZIPs.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

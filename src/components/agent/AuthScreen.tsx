@@ -48,7 +48,7 @@ export function AuthSplash() {
         animate={{ scale: 1, opacity: 1 }}
         transition={{ duration: 0.3 }}
         src="/logo.png"
-        alt="Frek Ai logo"
+        alt="Delu Ai logo"
         className="size-16 rounded-2xl shadow-lg"
       />
       <motion.p
@@ -57,7 +57,7 @@ export function AuthSplash() {
         transition={{ delay: 0.15 }}
         className="text-sm text-muted-foreground"
       >
-        Starting Frek Ai…
+        Starting Delu Ai…
       </motion.p>
       <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />
     </div>
@@ -121,7 +121,7 @@ export function AuthScreen() {
     try {
       const result = await requestOtp({
         email: email.trim().toLowerCase(),
-        mode,
+        mode: mode === "signup" ? "signup" : "login",
         name: mode === "signup" ? name.trim() : undefined,
         password: mode === "signup" ? password : undefined,
         referral: mode === "signup" && referral.trim() ? referral.trim().toUpperCase() : undefined,
@@ -168,7 +168,7 @@ export function AuthScreen() {
     resetFormError();
     setPending(true);
     try {
-      await verifyOtp({ email: email.trim().toLowerCase(), code: value, mode });
+      await verifyOtp({ email: email.trim().toLowerCase(), code: value, mode: mode === "signup" ? "signup" : "login" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Verification failed");
       setCode("");
@@ -195,11 +195,11 @@ export function AuthScreen() {
         <motion.div variants={item} className="mb-7 flex flex-col items-center gap-3 text-center">
           <img
             src="/logo.png"
-            alt="Frek Ai logo"
+            alt="Delu Ai logo"
             className="size-16 rounded-2xl shadow-lg shadow-primary/20"
           />
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight">Frek Ai</h1>
+            <h1 className="text-3xl font-semibold tracking-tight">Delu Ai</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               Your chill agent that plans, builds and ships.
             </p>
@@ -357,7 +357,7 @@ export function AuthScreen() {
                         <Input
                           value={referral}
                           onChange={(e) => setReferral(e.target.value.toUpperCase())}
-                          placeholder="FRK-XXXXXX"
+                          placeholder="DLX-XXXXXX"
                           className="font-mono uppercase"
                           maxLength={12}
                           aria-label="Referral code"
@@ -537,7 +537,7 @@ export function AuthScreen() {
 
         {/* Footer credit */}
         <motion.p variants={item} className="mt-6 text-center text-xs text-muted-foreground">
-          Frek Ai &mdash; made by <span className="font-medium text-foreground">Chauhan Muzammil</span>
+          Delu Ai &mdash; a <span className="font-medium text-foreground">PhysiX</span> company by <span className="font-medium text-foreground">Chauhan Muzammil</span>
         </motion.p>
       </motion.div>
 

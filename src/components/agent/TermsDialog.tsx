@@ -29,7 +29,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             <section className="space-y-1">
               <h3 className="font-semibold text-foreground">1. The service</h3>
               <p>
-                Frek Ai (&ldquo;the Service&rdquo;) is an autonomous AI agent web
+                Delu Ai (&ldquo;the Service&rdquo;) is an autonomous AI agent web
                 application made by Chauhan Muzammil. It plans tasks, researches
                 the live internet, writes and executes code in a sandbox,
                 packages files, and hosts user-published websites.
@@ -71,7 +71,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               <h3 className="font-semibold text-foreground">5. User content &amp; hosting</h3>
               <p>
                 You own what you build. You are responsible for everything you
-                publish to Frek hosting (/s/ URLs) and must have the rights to
+                publish to Delu hosting (/s/ URLs) and must have the rights to
                 distribute it. We may suspend any hosted site that violates
                 these terms or applicable law.
               </p>
@@ -114,7 +114,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               </p>
             </section>
             <p className="pt-2 text-xs">
-              Frek Ai — made by Chauhan Muzammil. Questions? Reach out in-app.
+              Delu Ai — a PhysiX company by Chauhan Muzammil. Questions? Reach out in-app.
             </p>
           </div>
         </ScrollArea>

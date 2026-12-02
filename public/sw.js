@@ -1,8 +1,8 @@
-/* Frek Ai service worker — app-shell caching for PWA installs.
+/* Delu Ai service worker — app-shell caching for PWA installs.
  * v3: never caches error responses (a poisoned 500 page can never stick),
  * auto-activates new versions immediately so deploys propagate on their own.
  */
-const CACHE = "frek-shell-v3";
+const CACHE = "delu-shell-v4";
 const SHELL = [
   "/",
   "/logo.png",

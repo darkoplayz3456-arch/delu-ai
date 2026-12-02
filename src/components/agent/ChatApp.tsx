@@ -317,7 +317,7 @@ function ChatAppInner() {
           />
 
           <footer className="shrink-0 pb-2 text-center text-[11px] text-muted-foreground">
-            Frek Ai &mdash; made by Chauhan Muzammil
+            Delu Ai &mdash; a PhysiX company by Chauhan Muzammil
           </footer>
         </>
       )}

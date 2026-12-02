@@ -256,7 +256,7 @@ export const useCreditsStore = create<CreditsStore>()((set, get) => ({
 // Ephemeral UI store (not persisted)
 // ---------------------------------------------------------------------------
 
-export type ArtifactTab = "files" | "console" | "workspace" | "preview";
+export type ArtifactTab = "files" | "console" | "workspace" | "preview" | "ports";
 
 export type ConsoleLanguage = "javascript" | "python" | "npm" | "pip" | "shell";
 

@@ -7,7 +7,7 @@ import { db } from './db';
  * Layers:
  *  1. Gmail-only emails (real Google accounts) — no throwaway domains.
  *  2. Canonical gmail identity (dots in gmail local part are ignored, so
- *     f.r.e.k@gmail.com is the same inbox as frek@gmail.com — we treat them
+ *     d.o.t.s@gmail.com is the same inbox as dots@gmail.com — we treat them
  *     as the same account).
  *  3. Disposable-domain blocklist (belt & braces for legacy endpoints).
  *  4. IP-hash signup throttling — max 3 accounts per network per day,
@@ -15,7 +15,7 @@ import { db } from './db';
  *  5. OTP rate limits per email and per network.
  */
 
-const SALT = 'frek-altguard-v1';
+const SALT = 'delu-altguard-v1';
 
 const GMAIL_DOMAINS = new Set(['gmail.com', 'googlemail.com']);
 
@@ -64,7 +64,7 @@ export function canonicalGmail(email: string): string {
 export function validateGmailForAuth(email: string): string | null {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'Enter a valid email address';
   if (!isGmailAddress(email)) {
-    return 'Only real Gmail addresses work on Frek Ai — use yourname@gmail.com';
+    return 'Only real Gmail addresses work on Delu Ai — use yourname@gmail.com';
   }
   if (isDisposableEmail(email)) return 'Disposable emails are blocked — use a real Gmail address';
   return null;
@@ -113,7 +113,7 @@ export async function checkSignupAllowed(ipHash: string, sharedNetwork: boolean)
   if (!sharedNetwork && signupsToday >= MAX_SIGNUPS_PER_IP_PER_DAY) {
     return {
       ok: false,
-      error: `Too many accounts created from this network today. Try again tomorrow — this keeps Frek Ai alt-free.`,
+      error: `Too many accounts created from this network today. Try again tomorrow — this keeps Delu Ai alt-free.`,
     };
   }
   return { ok: true, flagged: totalAccounts >= MAX_ACCOUNTS_PER_IP && !sharedNetwork };

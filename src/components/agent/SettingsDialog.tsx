@@ -107,7 +107,7 @@ function SettingsForm() {
       <DialogHeader>
         <DialogTitle>Model settings</DialogTitle>
         <DialogDescription>
-          Choose which engine powers Frek Ai. Works out of the box with no
+          Choose which engine powers Delu Ai. Works out of the box with no
           key, or bring your own for more models.
         </DialogDescription>
       </DialogHeader>
@@ -127,7 +127,7 @@ function SettingsForm() {
               {PROVIDER_ORDER.map((p) => (
                 <SelectItem key={p} value={p}>
                   {p === "zai"
-                    ? "Frek Ai engine — no key required (default)"
+                    ? "Delu Ai engine — no key required (default)"
                     : PROVIDER_LABELS[p]}
                 </SelectItem>
               ))}

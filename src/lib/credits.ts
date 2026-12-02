@@ -182,7 +182,7 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export function generateReferralCode(): string {
   const bytes = randomBytes(6);
-  let code = 'FRK-';
+  let code = 'DLX-';
   for (const b of bytes) code += CODE_ALPHABET[b % CODE_ALPHABET.length];
   return code;
 }
@@ -212,8 +212,8 @@ export async function applyReferral(newUserId: string, referrerId: string): Prom
 // ---------------- vouchers ----------------
 
 const SEED_VOUCHERS: { code: string; credits: number; maxRedemptions: number }[] = [
-  { code: 'FREK-WELCOME', credits: 1000, maxRedemptions: 100000 },
-  { code: 'FREK500', credits: 500, maxRedemptions: 100000 },
+  { code: 'DELU-WELCOME', credits: 1000, maxRedemptions: 100000 },
+  { code: 'DELU500', credits: 500, maxRedemptions: 100000 },
   { code: 'BLACKFRIDAY', credits: 1500, maxRedemptions: 100000 },
   { code: 'MUZAMMIL', credits: 2500, maxRedemptions: 100000 },
 ];
@@ -270,7 +270,7 @@ export async function maybeGrantMercyVoucher(userId: string): Promise<{ code: st
 
   for (let i = 0; i < 5; i++) {
     const suffix = randomBytes(4).toString('hex').toUpperCase();
-    const code = `FREK-BOOST-${suffix}`;
+    const code = `DELU-BOOST-${suffix}`;
     try {
       await db.voucher.create({
         data: {

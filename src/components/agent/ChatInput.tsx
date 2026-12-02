@@ -59,7 +59,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
   const settings = useSettingsStore((s) => s.settings);
   const setSettings = useSettingsStore((s) => s.setSettings);
   const deepThink = settings.deepThink ?? true;
-  const label = deepThink ? "Frek-5.3-Max" : "Frek-5.3-Flash";
+  const label = deepThink ? "Delu-Max" : "Delu-Flash";
 
   return (
     <DropdownMenu>
@@ -88,7 +88,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="flex items-center gap-1.5 text-sm font-medium">
               <BrainCircuit className="size-4 shrink-0 text-primary" aria-hidden />
-              Frek-5.3-Max
+              Delu-Max
             </span>
             <span className="text-[11px] leading-snug text-muted-foreground">
               Deep Think — reasons before every step. Strongest planning, research &amp; building.
@@ -103,7 +103,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="flex items-center gap-1.5 text-sm font-medium">
               <Zap className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              Frek-5.3-Flash <span className="text-xs font-normal text-muted-foreground">Turbo</span>
+              Delu-Flash <span className="text-xs font-normal text-muted-foreground">Turbo</span>
             </span>
             <span className="text-[11px] leading-snug text-muted-foreground">
               Quick replies without deep reasoning — costs fewer credits.
@@ -113,7 +113,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-[11px] font-normal leading-snug text-muted-foreground">
-          The built-in Frek engine plans, researches the live web, runs code and
+          The built-in Delu engine plans, researches the live web, runs code and
           installs real toolchains — no API key needed.
         </DropdownMenuLabel>
       </DropdownMenuContent>
@@ -153,7 +153,7 @@ function PluginsButton() {
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 p-2">
         <p className="px-2 pb-1.5 pt-1 text-xs font-medium text-muted-foreground">
-          Built-in tools — Frek uses these automatically
+          Built-in tools — Delu uses these automatically
         </p>
         <div className="grid gap-0.5">
           {PLUGINS.map((p) => {
@@ -406,8 +406,8 @@ export function ChatInput({
             onKeyDown={onKeyDown}
             onPaste={onPaste}
             rows={1}
-            placeholder={variant === "home" ? "Send a Message" : "Reply to Frek Ai…"}
-            aria-label={variant === "home" ? "Send a message" : "Reply to Frek Ai"}
+            placeholder={variant === "home" ? "Send a Message" : "Reply to Delu Ai…"}
+            aria-label={variant === "home" ? "Send a message" : "Reply to Delu Ai"}
             className="max-h-48 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] leading-relaxed placeholder:text-muted-foreground/70 focus-visible:outline-none"
             onClick={adjustHeight}
           />
@@ -472,7 +472,7 @@ export function ChatInput({
         </div>
 
         <p className="mt-2 text-center text-[11px] text-muted-foreground">
-          Frek plans, researches the live web, writes real files and runs code in
+          Delu plans, researches the live web, writes real files and runs code in
           its sandbox. Made by Chauhan Muzammil.
         </p>
       </div>

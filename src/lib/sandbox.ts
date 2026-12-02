@@ -1,4 +1,4 @@
-import { execFile } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import { mkdir, writeFile, rm, stat, readdir, readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'path';
@@ -243,6 +243,295 @@ export async function runShell(command: string): Promise<SandboxResult> {
 
 const PKG_NAME_RE = /^[@a-zA-Z0-9][@a-zA-Z0-9._/-]*$/;
 
+export const DEV_PORT_MIN = 3100;
+export const DEV_PORT_MAX = 3199;
+const DEV_SERVER_REGISTRY = path.join(WORKSPACE_ROOT, '.devservers.json');
+
+interface DevServerRecord {
+  pid: number;
+  command: string;
+  startedAt: string;
+}
+
+function isPortAllowed(port: number): boolean {
+  return Number.isInteger(port) && port >= DEV_PORT_MIN && port <= DEV_PORT_MAX;
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readDevServers(): Promise<Map<number, DevServerRecord>> {
+  try {
+    const { readFile: rf } = await import('fs/promises');
+    const raw = await rf(DEV_SERVER_REGISTRY, 'utf8');
+    const obj = JSON.parse(raw) as Record<string, DevServerRecord>;
+    return new Map(Object.entries(obj).map(([p, r]) => [Number(p), r]));
+  } catch {
+    return new Map();
+  }
+}
+
+async function writeDevServers(map: Map<number, DevServerRecord>): Promise<void> {
+  const { writeFile: wf } = await import('fs/promises');
+  const obj: Record<string, DevServerRecord> = {};
+  for (const [port, rec] of map) obj[String(port)] = rec;
+  await wf(DEV_SERVER_REGISTRY, JSON.stringify(obj, null, 2), 'utf8');
+}
+
+export interface DevServerInfo {
+  port: number;
+  pid: number;
+  command: string;
+  startedAt: string;
+  running: boolean;
+  listening: boolean;
+}
+
+/** TCP probe — is anything accepting connections on this port yet? */
+function portListening(port: number, timeoutMs = 1200): Promise<boolean> {
+  return new Promise((resolve) => {
+    const net = require('net') as typeof import('net');
+    const sock = new net.Socket();
+    let done = false;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      sock.destroy();
+      resolve(ok);
+    };
+    sock.setTimeout(timeoutMs);
+    sock.once('connect', () => finish(true));
+    sock.once('timeout', () => finish(false));
+    sock.once('error', () => finish(false));
+    sock.connect(port, '127.0.0.1');
+  });
+}
+
+export async function startDevServer(command: string, port: number, hostPortEnv = true): Promise<{ ok: boolean; error?: string; info?: DevServerInfo }> {
+  const cmd = (command ?? '').trim();
+  if (!cmd) return { ok: false, error: 'Empty command' };
+  if (!isPortAllowed(port)) {
+    return { ok: false, error: `Port must be between ${DEV_PORT_MIN} and ${DEV_PORT_MAX}` };
+  }
+  for (const re of SHELL_BLOCKED) {
+    if (re.test(cmd)) return { ok: false, error: 'Blocked: this command could damage the host environment.' };
+  }
+  if (/\bsudo\b/.test(cmd)) return { ok: false, error: 'sudo is not available in this sandbox (no root).' };
+
+  await ensureWorkspace();
+  const servers = await readDevServers();
+  const existing = servers.get(port);
+  if (existing && alive(existing.pid)) {
+    return { ok: false, error: `Port ${port} already has a running dev server (pid ${existing.pid}). Stop it first or pick another port.` };
+  }
+  if (await portListening(port)) {
+    return { ok: false, error: `Port ${port} is already in use by another process.` };
+  }
+
+  const child = spawn('bash', ['-c', cmd], {
+    cwd: WORKSPACE_ROOT,
+    detached: true,
+    stdio: 'ignore',
+    env: { ...process.env, CI: '1', FORCE_COLOR: '0', PORT: String(port) },
+  });
+  child.unref();
+
+  const record: DevServerRecord = { pid: child.pid ?? 0, command: cmd, startedAt: new Date().toISOString() };
+  servers.set(port, record);
+  await writeDevServers(servers);
+
+  // Give the server up to ~12s to bind its port (Next/vite are slow to boot).
+  let listening = false;
+  for (let i = 0; i < 12; i++) {
+    if (record.pid && !alive(record.pid)) break;
+    if (await portListening(port)) { listening = true; break; }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+
+  return {
+    ok: true,
+    info: {
+      port,
+      pid: record.pid,
+      command: cmd,
+      startedAt: record.startedAt,
+      running: Boolean(record.pid) && alive(record.pid),
+      listening,
+    },
+  };
+}
+
+export async function stopDevServer(port: number): Promise<{ ok: boolean; error?: string }> {
+  if (!isPortAllowed(port)) return { ok: false, error: `Port must be between ${DEV_PORT_MIN} and ${DEV_PORT_MAX}` };
+  const servers = await readDevServers();
+  const rec = servers.get(port);
+  if (!rec || !alive(rec.pid)) {
+    servers.delete(port);
+    await writeDevServers(servers);
+    return { ok: false, error: `No running dev server registered on port ${port}` };
+  }
+  try {
+    process.kill(-rec.pid, 'SIGTERM'); // kill the whole detached process group
+  } catch {
+    try { process.kill(rec.pid, 'SIGTERM'); } catch { /* already gone */ }
+  }
+  await new Promise((r) => setTimeout(r, 800));
+  if (alive(rec.pid)) {
+    try { process.kill(-rec.pid, 'SIGKILL'); } catch { /* gone */ }
+  }
+  servers.delete(port);
+  await writeDevServers(servers);
+  return { ok: true };
+}
+
+export async function listDevServers(): Promise<DevServerInfo[]> {
+  await ensureWorkspace();
+  const servers = await readDevServers();
+  const out: DevServerInfo[] = [];
+  for (const [port, rec] of servers) {
+    const running = alive(rec.pid);
+    const listening = running ? await portListening(port) : false;
+    if (!running && !listening) continue; // stale entry
+    out.push({ port, pid: rec.pid, command: rec.command, startedAt: rec.startedAt, running, listening });
+  }
+  return out.sort((a, b) => a.port - b.port);
+}
+
+// ---------- YouTube (transcript + metadata via yt-dlp, user-space install) ----------
+
+const YTDLPS_DIR = path.join(WORKSPACE_ROOT, '.ytdlp');
+
+export async function youtubeAvailable(): Promise<boolean> {
+  try {
+    const r = await execCapture('python3', ['-c', 'import yt_dlp'], WORKSPACE_ROOT, 10_000, { PYTHONPATH: PYLIBS_DIR });
+    return !r.err;
+  } catch {
+    return false;
+  }
+}
+
+export async function ensureYoutubeDl(): Promise<{ ok: boolean; error?: string }> {
+  if (await youtubeAvailable()) return { ok: true };
+  if (!(await pythonAvailable())) return { ok: false, error: 'Python 3 is not available' };
+  await mkdir(YTDLPS_DIR, { recursive: true });
+  const res = await execCapture('python3', ['-m', 'pip', 'install', '--quiet', '--target', PYLIBS_DIR, '--upgrade', 'yt-dlp'], WORKSPACE_ROOT, INSTALL_TIMEOUT_MS);
+  if (res.err) return { ok: false, error: `yt-dlp install failed: ${(res.stderr || res.err.message).slice(0, 300)}` };
+  return { ok: true };
+}
+
+export interface YoutubeInfo {
+  title?: string;
+  channel?: string;
+  durationSec?: number;
+  transcript?: string;
+  transcriptTruncated?: boolean;
+  error?: string;
+}
+
+const MAX_TRANSCRIPT = 40_000;
+
+export async function watchYoutube(url: string): Promise<YoutubeInfo> {
+  const ytUrl = (url ?? '').trim();
+  if (!/^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//i.test(ytUrl)) {
+    return { error: 'Not a YouTube URL' };
+  }
+  const dl = await ensureYoutubeDl();
+  if (!dl.ok) return { error: dl.error };
+
+  await mkdir(YTDLPS_DIR, { recursive: true });
+  const infoScript = `import json, sys
+import yt_dlp
+url = sys.argv[1]
+with yt_dlp.YoutubeDL({'quiet': True, 'skip_download': True, 'noplaylist': True}) as ydl:
+    info = ydl.extract_info(url, download=False)
+print(json.dumps({
+    'title': info.get('title'),
+    'channel': info.get('uploader') or info.get('channel'),
+    'duration': info.get('duration'),
+    'subtitles': sorted((info.get('subtitles') or {}).keys()),
+    'auto_captions': sorted((info.get('automatic_captions') or {}).keys()),
+}))`;
+
+  const infoRes = await execCapture('python3', ['-c', infoScript, ytUrl], WORKSPACE_ROOT, 120_000, {
+    PYTHONPATH: PYLIBS_DIR, YTDLPS_DIR, HOME: YTDLPS_DIR,
+  });
+  if (infoRes.err && !infoRes.stdout) return { error: `Could not fetch video info: ${(infoRes.stderr || infoRes.err.message).slice(0, 300)}` };
+
+  let meta: { title?: string; channel?: string; duration?: number; auto_captions?: string[] } = {};
+  try {
+    meta = JSON.parse(infoRes.stdout.trim().split('\n').pop() ?? '{}');
+  } catch { /* keep defaults */ }
+
+  // pick an English auto-caption track
+  const tracks = (meta.auto_captions ?? []).filter((t) => t === 'en' || t.startsWith('en-'));
+  if (!tracks.length) {
+    return {
+      title: meta.title,
+      channel: meta.channel,
+      durationSec: meta.duration,
+      error: 'No English captions available for this video. Read the page (read_web_page on the video URL) for the description instead.',
+    };
+  }
+
+  const subScript = `import sys, json, re, os
+import yt_dlp
+url, lang, outpath = sys.argv[1], sys.argv[2], sys.argv[3]
+opts = {
+    'quiet': True, 'skip_download': True, 'noplaylist': True,
+    'writesubtitles': False, 'writeautomaticsub': True,
+    'subtitleslangs': [lang], 'subtitlesformat': 'vtt',
+    'outtmpl': outpath,
+}
+with yt_dlp.YoutubeDL(opts) as ydl:
+    ydl.download([url])
+files = [f for f in os.listdir(os.path.dirname(outpath) or '.') if f.endswith('.vtt')]
+print(json.dumps(files))`;
+
+  const subRes = await execCapture('python3', ['-c', subScript, ytUrl, tracks[0], path.join(YTDLPS_DIR, 'vid')], WORKSPACE_ROOT, 120_000, {
+    PYTHONPATH: PYLIBS_DIR, HOME: YTDLPS_DIR,
+  });
+  if (subRes.err && !subRes.stdout) return { title: meta.title, error: `Caption download failed: ${(subRes.stderr || subRes.err.message).slice(0, 300)}` };
+
+  // read the newest .vtt
+  try {
+    const { readdir: rd, readFile: rf } = await import('fs/promises');
+    const files = (await rd(YTDLPS_DIR)).filter((f) => f.endsWith('.vtt'));
+    if (!files.length) return { title: meta.title, error: 'No caption file produced' };
+    const vtt = await rf(path.join(YTDLPS_DIR, files[files.length - 1]), 'utf8');
+    // strip VTT cruft → plain text
+    const lines = vtt
+      .split('\n')
+      .filter((l) => !l.includes('-->') && !/^WEBVTT|^\s*$|^\d+\s*$|Kind:|Language:/i.test(l))
+      .map((l) => l.replace(/<[^>]+>/g, '').trim());
+    const seen = new Set<string>();
+    const uniq: string[] = [];
+    for (const l of lines) {
+      if (seen.has(l)) continue;
+      seen.add(l);
+      uniq.push(l);
+    }
+    const transcript = uniq.join(' ').replace(/\s+/g, ' ').trim();
+    // cleanup caption files
+    for (const f of files) { try { await import('fs/promises').then((m) => m.unlink(path.join(YTDLPS_DIR, f))); } catch { /* ignore */ } }
+    if (!transcript) return { title: meta.title, error: 'Captions were empty' };
+    return {
+      title: meta.title,
+      channel: meta.channel,
+      durationSec: meta.duration,
+      transcript: transcript.slice(0, MAX_TRANSCRIPT),
+      transcriptTruncated: transcript.length > MAX_TRANSCRIPT,
+    };
+  } catch {
+    return { title: meta.title, error: 'Could not read caption file' };
+  }
+}
+
 export async function installPackages(ecosystem: 'npm' | 'pip', packages: string[]): Promise<SandboxResult> {
   const pkgs = (packages || []).map((p) => p.trim()).filter(Boolean);
   if (!pkgs.length) return { ok: false, stdout: '', stderr: '', durationMs: 0, error: 'No packages specified' };
@@ -326,6 +615,7 @@ export async function listWorkspaceFiles(maxFiles = 400): Promise<WorkspaceFileI
 }
 
 const MAX_WORKSPACE_READ = 60_000;
+const MAX_WORKSPACE_WRITE = 400_000;
 
 export async function readWorkspaceFile(relPath: string): Promise<{ ok: boolean; text?: string; truncated?: boolean; error?: string }> {
   const rel = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
@@ -344,6 +634,25 @@ export async function readWorkspaceFile(relPath: string): Promise<{ ok: boolean;
     return { ok: true, text };
   } catch {
     return { ok: false, error: 'File not found' };
+  }
+}
+
+/** IDE editor save path — writes a UTF-8 text file inside the workspace. */
+export async function writeWorkspaceFile(relPath: string, content: string): Promise<{ ok: boolean; error?: string }> {
+  const rel = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!rel || rel.split('/').includes('..') || IGNORED_WORKSPACE_DIRS.has(rel.split('/')[0])) {
+    return { ok: false, error: 'Invalid or restricted path' };
+  }
+  const abs = path.join(WORKSPACE_ROOT, rel);
+  const rootAbs = WORKSPACE_ROOT + path.sep;
+  if (!abs.startsWith(rootAbs)) return { ok: false, error: 'Invalid path' };
+  if (content.length > MAX_WORKSPACE_WRITE) return { ok: false, error: 'Content too large (max 400 KB)' };
+  try {
+    await mkdir(path.dirname(abs), { recursive: true });
+    await writeFile(abs, content, 'utf8');
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'Write failed' };
   }
 }
 

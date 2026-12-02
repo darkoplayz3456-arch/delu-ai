@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 export const runtime = 'nodejs';
 
 /**
- * Direct password sign-up is disabled. Frek Ai only accepts verified real
+ * Direct password sign-up is disabled. Delu Ai only accepts verified real
  * Gmail accounts through the OTP flow:
  *   POST /api/auth/otp/request  { mode: "signup", ... }
  *   POST /api/auth/otp/verify   { mode: "signup", code }

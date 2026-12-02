@@ -8,5 +8,5 @@ export function generateOtpCode(): string {
 }
 
 export function hashOtp(code: string): string {
-  return createHash('sha256').update(`frek-otp:${code}`).digest('hex');
+  return createHash('sha256').update(`delu-otp:${code}`).digest('hex');
 }

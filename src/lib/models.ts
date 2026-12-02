@@ -2,12 +2,11 @@ import type { ProviderId } from './types';
 
 /**
  * Single source of truth for provider labels and selectable models.
- * The built-in engine (zai) runs GLM automatically with no key — its model
- * field stays empty. Real per-model selection is available through the
- * "GLM (Z.ai API)" provider or any BYOK provider below.
+ * The built-in engine (zai) runs GLM flagship (glm-4.6) with no key by
+ * default; users can switch it to a faster variant in the model picker.
  */
 export const PROVIDER_LABELS: Record<ProviderId, string> = {
-  zai: 'Frek Ai engine',
+  zai: 'Delu Ai engine',
   zai_api: 'GLM (Z.ai API)',
   openai: 'OpenAI',
   anthropic: 'Anthropic',
@@ -41,7 +40,7 @@ export const PROVIDER_BASE_URLS: Record<ProviderId, string> = {
 };
 
 export const PROVIDER_MODELS: Record<ProviderId, string[]> = {
-  zai: [],
+  zai: ['glm-4.6', 'glm-4.5-air', 'glm-4.5-flash', 'glm-4.5v'],
   zai_api: [
     'glm-4.6',
     'glm-4.5',
