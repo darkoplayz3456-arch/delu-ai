@@ -8,8 +8,8 @@ import { COSTS, spendCredits, maybeGrantMercyVoucher } from '@/lib/credits';
 import type { AttachmentRef, ChatStreamEvent, ModelSettings, StoredMessage, ToolCallInfo } from '@/lib/types';
 
 export const runtime = 'nodejs';
-// Vercel hobby plan caps serverless functions at 300s; the sandbox runtime has no cap.
-export const maxDuration = Number(process.env.AGENT_MAX_DURATION) || 300;
+// Vercel hobby plan caps serverless functions at 300s.
+export const maxDuration = 300;
 
 interface ChatRequestBody {
   conversationId?: string;
