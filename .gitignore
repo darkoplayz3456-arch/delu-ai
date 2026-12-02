@@ -55,3 +55,6 @@ server.log
 # runtime data (agent sandbox workspace + dev servers)
 db/sandbox
 db/uploads
+
+# runtime tool outputs
+tool-results
