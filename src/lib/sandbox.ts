@@ -296,7 +296,7 @@ export interface DevServerInfo {
 /** TCP probe — is anything accepting connections on this port yet? */
 function portListening(port: number, timeoutMs = 1200): Promise<boolean> {
   return new Promise((resolve) => {
-    const net = require('net') as typeof import('net');
+    const net = require('net') as typeof import('net'); // eslint-disable-line @typescript-eslint/no-require-imports
     const sock = new net.Socket();
     let done = false;
     const finish = (ok: boolean) => {

@@ -134,6 +134,12 @@ export function AuthScreen() {
       setStep("otp");
       setResendIn(RESEND_SECONDS);
       if (!isResend) setCode("");
+      // Sandbox preview: no SMTP configured, so the code is surfaced in-app —
+      // auto-fill it and verify right away to keep signup friction-free.
+      if (result.devCode) {
+        setCode(result.devCode);
+        setTimeout(() => void onOtpComplete(result.devCode as string), 400);
+      }
     } finally {
       setPending(false);
     }
@@ -463,7 +469,7 @@ export function AuthScreen() {
                     {devCode}
                   </p>
                   <p className="mt-1 text-[11px] text-muted-foreground">
-                    Normally this arrives by email. Add RESEND_API_KEY to send real mail.
+                    Auto-filling and verifying for you… With RESEND_API_KEY set, this arrives by email instead.
                   </p>
                 </div>
               )}
