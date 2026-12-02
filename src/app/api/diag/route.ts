@@ -50,6 +50,22 @@ export async function GET() {
     info.userProbe = `err: ${err(e)}`;
   }
 
+  // full-model findUnique (no select) — mirrors the login route exactly
+  try {
+    const u = await prisma.user.findUnique({ where: { email: 'nosuchuser77@gmail.com' } });
+    info.userFullProbe = u === null ? 'ok-null' : 'ok-found';
+  } catch (e) {
+    info.userFullProbe = `err: ${err(e)}`;
+  }
+
+  // real user full-model findUnique
+  try {
+    const u = await prisma.user.findUnique({ where: { email: 'delutester2026@gmail.com' }, select: { id: true, plan: true } });
+    info.realUserProbe = u ?? 'null';
+  } catch (e) {
+    info.realUserProbe = `err: ${err(e)}`;
+  }
+
   // write probe on a scratch table row (Session insert + immediate delete)
   try {
     const s = await prisma.session.create({
