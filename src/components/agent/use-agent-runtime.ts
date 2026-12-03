@@ -3,9 +3,15 @@
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { streamChat, type StreamChatHandle } from "@/lib/chat-client";
+import { streamChat, type StreamChatHandle, type StreamChatHandlers } from "@/lib/chat-client";
 import { authHeaders } from "@/lib/auth-token";
-import { consoleEntryFromToolOutput, useUsageStore, useSettingsStore, useUiStore } from "@/lib/store";
+import {
+  consoleEntryFromToolOutput,
+  useUsageStore,
+  useSettingsStore,
+  useUiStore,
+  type ComputerEvent,
+} from "@/lib/store";
 import type {
   AttachmentRef,
   ConversationDetail,
@@ -14,8 +20,110 @@ import type {
 
 const SANDBOX_TOOLS = new Set(["run_javascript", "run_python", "run_shell", "install_packages"]);
 
+/** Stream handlers extended with the live "Open Claude Computer" delta feed. */
+type RuntimeStreamHandlers = StreamChatHandlers & {
+  onToolDelta?: (toolCallId: string, chunk: string) => void;
+};
+
 function localId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * Derives the Open Claude Computer feed entry for a tool call from its parsed
+ * arguments and pushes it onto the live screen as "running".
+ */
+function computerEventForTool(name: string, a: Record<string, unknown>, id: string): void {
+  const str = (v: unknown, fallback = ""): string =>
+    v === undefined || v === null ? fallback : String(v);
+  const clip = (v: unknown, max = 80, fallback = ""): string => str(v, fallback).slice(0, max);
+
+  let kind: ComputerEvent["kind"] = "info";
+  let title = name;
+
+  switch (name) {
+    case "run_shell":
+      kind = "command";
+      title = str(a.command ?? a.cmd, "shell");
+      break;
+    case "run_javascript":
+    case "run_python":
+      kind = "command";
+      title = clip(a.code, 80, `${name}()`);
+      break;
+    case "install_packages":
+      kind = "command";
+      title = `bun add ${str(a.packages)}`.trim();
+      break;
+    case "web_search":
+      kind = "web";
+      title = str(a.query);
+      break;
+    case "read_web_page":
+      kind = "web";
+      title = str(a.url);
+      break;
+    case "watch_video":
+    case "watch_youtube":
+      kind = "media";
+      title = str(a.url ?? a.file_id);
+      break;
+    case "generate_image":
+    case "generate_video":
+    case "generate_speech":
+    case "search_images":
+      kind = "media";
+      title = clip(a.prompt ?? a.filename ?? a.file_path);
+      break;
+    case "write_file":
+    case "edit_file":
+    case "read_file":
+      kind = "file";
+      title = str(a.path ?? a.file_path);
+      break;
+    case "create_zip":
+      kind = "file";
+      title = str(a.name, "archive.zip");
+      break;
+    case "publish_website":
+      kind = "info";
+      title = `publish /s/${str(a.slug)}`;
+      break;
+    case "dev_server":
+      kind = "info";
+      title = `dev server :${str(a.port)} ${str(a.action)}`.trim();
+      break;
+    case "plugin_call":
+      kind = "plugin";
+      title = `${str(a.plugin)}.${str(a.action)}`;
+      break;
+    case "spawn_agent":
+      kind = "info";
+      title = `spawn ${str(a.agent)}`;
+      break;
+    case "update_plan":
+      kind = "info";
+      title = "plan update";
+      break;
+    case "save_memory":
+    case "recall_memories":
+      kind = "info";
+      title = "memory";
+      break;
+    default:
+      kind = "info";
+      title = name;
+      break;
+  }
+
+  useUiStore.getState().pushComputerEvent({
+    id,
+    ts: Date.now(),
+    kind,
+    title,
+    detail: name,
+    status: "running",
+  });
 }
 
 let desktopMq: MediaQueryList | null = null;
@@ -235,6 +343,27 @@ export function useAgentRuntime() {
                       : m,
                   ),
                 );
+
+                // Open Claude Computer: live screen entry for this tool call.
+                let parsedArgs: Record<string, unknown> = {};
+                try {
+                  const parsed: unknown = args ? JSON.parse(args) : {};
+                  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                    parsedArgs = parsed as Record<string, unknown>;
+                  }
+                } catch {
+                  // args may be malformed or partially streamed — fall back to an empty map
+                }
+                computerEventForTool(name, parsedArgs, toolCallId);
+              },
+              onToolDelta: (toolCallId, chunk) => {
+                // Stream tool output into the live screen, capped so long
+                // runs never grow unbounded.
+                const current = useUiStore
+                  .getState()
+                  .computerEvents.find((e) => e.id === toolCallId);
+                const output = `${current?.output ?? ""}${chunk}`.slice(-4000);
+                useUiStore.getState().updateComputerEvent(toolCallId, { output });
               },
               onToolEnd: (toolCallId, ok, output) => {
                 setMessages((prev) =>
@@ -254,10 +383,18 @@ export function useAgentRuntime() {
                 if (SANDBOX_TOOLS.has(toolName)) {
                   const sandboxTool = toolName as "run_javascript" | "run_python" | "run_shell" | "install_packages";
                   ui.pushConsoleEntry(consoleEntryFromToolOutput(sandboxTool, output, ok));
-                  ui.setArtifactTab("console");
-                  ui.setArtifactPanelOpen(true);
+                  // NOTE: no forced tab switch — the Open Claude Computer screen
+                  // is the default stage; the Console tab is a click away.
                   ui.bumpWorkspace();
                 }
+
+                // Open Claude Computer: finish the live screen entry, keeping
+                // streamed output if any, else a truncated slice of the result.
+                const current = ui.computerEvents.find((e) => e.id === toolCallId);
+                ui.updateComputerEvent(toolCallId, {
+                  status: ok ? "ok" : "error",
+                  output: current?.output ? current.output : output.slice(0, 1200),
+                });
               },
               onError: (message) => {
                 toast.error(message);
@@ -279,7 +416,7 @@ export function useAgentRuntime() {
                   void refetchDetail(convId);
                 }
               },
-            },
+            } as RuntimeStreamHandlers,
           );
           abortRef.current = handle;
         } catch (err) {

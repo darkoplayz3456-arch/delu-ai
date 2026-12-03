@@ -244,6 +244,75 @@ export async function runShell(command: string): Promise<SandboxResult> {
 
 const PKG_NAME_RE = /^[@a-zA-Z0-9][@a-zA-Z0-9._/-]*$/;
 
+/**
+ * Streaming shell runner — same policy as runShell, but stdout/stderr chunks
+ * are pushed to `onChunk` AS THEY ARRIVE so the Open Claude Computer screen
+ * shows the command output live. Same block/sudo/timeout rules.
+ */
+export async function runShellStreaming(
+  command: string,
+  onChunk: (chunk: string) => void,
+): Promise<SandboxResult> {
+  const cmd = (command ?? '').trim();
+  if (!cmd) return { ok: false, stdout: '', stderr: '', durationMs: 0, error: 'Empty command' };
+  if (cmd.length > 20_000) return { ok: false, stdout: '', stderr: '', durationMs: 0, error: 'Command too long' };
+  for (const re of SHELL_BLOCKED) {
+    if (re.test(cmd)) {
+      return { ok: false, stdout: '', stderr: '', durationMs: 0, error: 'Blocked: this command could damage the host environment. Run something safer.' };
+    }
+  }
+  if (/\bsudo\b/.test(cmd)) {
+    return { ok: false, stdout: '', stderr: '', durationMs: 0, error: 'sudo is not available in this sandbox (no root). Use user-space installs: npm/pip with --user or --target, local binaries in ~/bin, or ask for a different approach.' };
+  }
+
+  const started = Date.now();
+  await ensureWorkspace();
+  return await new Promise<SandboxResult>((resolve) => {
+    const child = spawn('bash', ['-c', cmd], {
+      cwd: WORKSPACE_ROOT,
+      timeout: SHELL_TIMEOUT_MS,
+      killSignal: 'SIGKILL',
+      env: { ...process.env, CI: '1', NO_COLOR: '1' },
+    });
+    let stdout = '';
+    let stderr = '';
+    const cap = (s: string) => Math.min(s.length, MAX_OUTPUT);
+    child.stdout.on('data', (d: Buffer) => {
+      const text = d.toString();
+      stdout += text;
+      if (stdout.length <= MAX_OUTPUT) onChunk(text);
+    });
+    child.stderr.on('data', (d: Buffer) => {
+      const text = d.toString();
+      stderr += text;
+      if (stdout.length + stderr.length <= MAX_OUTPUT) onChunk(text);
+    });
+    const finish = (timedOut: boolean, err?: Error) => {
+      const durationMs = Date.now() - started;
+      const out = truncate(stdout);
+      const errOut = truncate(stderr);
+      let error: string | undefined;
+      if (timedOut) error = `Command timed out after ${SHELL_TIMEOUT_MS / 1000}s`;
+      else if (err && !errOut.text) error = err.message;
+      resolve({
+        ok: !timedOut && !err,
+        stdout: out.text,
+        stderr: errOut.text || (err && !timedOut ? err.message : ''),
+        durationMs,
+        timedOut,
+        truncated: stdout.length > cap(stdout) || stderr.length > cap(stderr) ? true : out.truncated || errOut.truncated,
+        error,
+      });
+    };
+    child.on('error', (err) => finish(false, err));
+    child.on('close', (code) => {
+      const timedOut = child.signalCode === 'SIGKILL';
+      finish(timedOut, code === 0 ? undefined : undefined);
+    });
+  });
+}
+
+
 export const DEV_PORT_MIN = 3100;
 export const DEV_PORT_MAX = 3199;
 const DEV_SERVER_REGISTRY = path.join(WORKSPACE_ROOT, '.devservers.json');

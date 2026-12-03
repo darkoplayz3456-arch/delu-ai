@@ -265,7 +265,7 @@ export function Sidebar({
         <NavItem icon={Home} label="Home" active={activeId === null} onClick={onNewChat} />
         <NavItem icon={Clock} label="Scheduled" onClick={comingSoon} />
         <NavItem icon={Cloud} label="Cloud" onClick={comingSoon} />
-        <NavItem icon={Plug} label="Plugins" onClick={comingSoon} />
+        <NavItem icon={Plug} label="Plugins" onClick={() => useUiStore.getState().setPluginsOpen(true)} />
       </nav>
 
       {/* Projects */}

@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import {
   Archive,
   ArrowLeft,
+  Check,
   ChevronRight,
   ExternalLink,
   FileText,
@@ -17,12 +18,17 @@ import {
   Music,
   Pencil,
   Play,
+  Plug,
   RefreshCw,
   Save,
   Smartphone,
+  Sparkles,
   Square,
   Terminal,
+  TerminalSquare,
   Waypoints,
+  X,
+  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -48,6 +54,8 @@ import { HostingDialog } from "@/components/agent/HostingDialog";
 import {
   consoleEntryFromSandbox,
   useUiStore,
+  type ArtifactTab,
+  type ComputerEvent,
   type ConsoleEntry,
 } from "@/lib/store";
 
@@ -55,6 +63,161 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// ---------------------------------------------------------------------------
+// Computer tab — the live "Open Claude Computer" agent screen
+// ---------------------------------------------------------------------------
+
+const COMPUTER_KIND_ICONS: Record<ComputerEvent["kind"], LucideIcon> = {
+  command: TerminalSquare,
+  web: Globe,
+  file: FileText,
+  plugin: Plug,
+  media: Film,
+  info: Sparkles,
+};
+
+function ComputerKindIcon({
+  kind,
+  className,
+}: {
+  kind: ComputerEvent["kind"];
+  className?: string;
+}) {
+  const Icon = COMPUTER_KIND_ICONS[kind];
+  return <Icon className={cn(className, "shrink-0 text-muted-foreground")} aria-hidden />;
+}
+
+function ComputerStatusIcon({ status }: { status: ComputerEvent["status"] }) {
+  if (status === "running") {
+    return <Loader2 className="size-3.5 shrink-0 animate-spin text-amber-500" aria-label="running" />;
+  }
+  if (status === "ok") {
+    return <Check className="size-3.5 shrink-0 text-emerald-500" aria-label="completed" />;
+  }
+  return <X className="size-3.5 shrink-0 text-destructive" aria-label="failed" />;
+}
+
+/** Caps terminal output so long tool results never break the feed layout. */
+function capOutput(output: string, max = 1600): string {
+  return output.length > max ? `…${output.slice(-max)}` : output;
+}
+
+function ComputerTab() {
+  const events = useUiStore((s) => s.computerEvents);
+  const clear = useUiStore((s) => s.clearComputerEvents);
+  const running = events.find((e) => e.status === "running");
+  const runningTail = running?.output
+    ? running.output.split("\n").slice(-8).join("\n")
+    : "";
+
+  return (
+    <div className="flex h-full flex-col">
+      {/* Header bar */}
+      <div className="flex items-center gap-2 border-b px-3 py-2">
+        <Monitor className="size-4 text-primary" aria-hidden />
+        <span className="font-semibold text-sm">Open Claude Computer</span>
+        <span className="flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5">
+          <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" aria-hidden />
+          <span className="text-[10px] tracking-widest text-emerald-500">LIVE</span>
+        </span>
+        <div className="ml-auto flex items-center gap-1.5">
+          <span className="text-[11px] text-muted-foreground">
+            {events.length} event{events.length === 1 ? "" : "s"}
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-8"
+            onClick={clear}
+            disabled={!events.length}
+            aria-label="Clear computer events"
+          >
+            Clear
+          </Button>
+        </div>
+      </div>
+
+      {/* NOW card — what the agent is doing this instant */}
+      <div className="border-b px-3 py-2.5">
+        {running ? (
+          <div className="oc-glow-border relative rounded-lg border border-primary/40 bg-card p-3">
+            <div className="flex items-center gap-2">
+              <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" aria-hidden />
+              <span className="min-w-0 flex-1 truncate font-mono text-xs">{running.title}</span>
+              <span className="shrink-0 text-[10px] uppercase tracking-widest text-amber-500">
+                running
+              </span>
+            </div>
+            {running.detail && (
+              <p className="mt-1 truncate text-[11px] text-muted-foreground">{running.detail}</p>
+            )}
+            {runningTail && (
+              <pre className="oc-scanlines relative mt-2 max-h-44 overflow-auto rounded-md bg-[#050505] p-2 font-mono text-[11px] leading-relaxed text-emerald-200/90 whitespace-pre-wrap break-words">
+                {runningTail}
+                <span
+                  className="oc-caret ml-0.5 inline-block h-3 w-[7px] translate-y-[2px] bg-emerald-400/90"
+                  aria-hidden
+                />
+              </pre>
+            )}
+          </div>
+        ) : (
+          <div className="flex items-center gap-2.5 rounded-lg border bg-card px-3 py-2.5">
+            <span className="relative flex size-2 shrink-0" aria-hidden>
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/60" />
+              <span className="relative inline-flex size-2 rounded-full bg-primary" />
+            </span>
+            <span className="text-xs text-muted-foreground">Idle — agent standing by</span>
+          </div>
+        )}
+      </div>
+
+      {/* Live feed — newest first */}
+      <ScrollArea className="min-h-0 flex-1">
+        <div
+          role="log"
+          aria-live="polite"
+          aria-label="Computer activity feed"
+          className="space-y-2 p-3"
+        >
+          {!events.length && (
+            <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+              <Monitor className="size-10 text-muted-foreground" aria-hidden />
+              <p className="font-medium text-sm">Open Claude Computer</p>
+              <p className="max-w-80 text-xs text-muted-foreground">
+                Watch the agent work live — every command, website, file and plugin call streams
+                here.
+              </p>
+            </div>
+          )}
+          {events.map((event) => (
+            <motion.div
+              key={event.id}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="rounded-lg border bg-card px-3 py-2"
+            >
+              <div className="flex items-center gap-2">
+                <ComputerKindIcon kind={event.kind} className="size-3.5" />
+                <span className="min-w-0 flex-1 truncate font-mono text-xs">{event.title}</span>
+                <ComputerStatusIcon status={event.status} />
+              </div>
+              {event.detail && (
+                <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{event.detail}</p>
+              )}
+              {event.output && event.status !== "running" && (
+                <pre className="oc-scanlines relative mt-2 max-h-32 overflow-auto rounded-md bg-[#050505] p-2 font-mono text-[11px] leading-relaxed text-foreground/80 whitespace-pre-wrap break-words">
+                  {capOutput(event.output)}
+                </pre>
+              )}
+            </motion.div>
+          ))}
+        </div>
+      </ScrollArea>
+    </div>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1311,33 +1474,40 @@ export function ArtifactPanel({ attachments }: { attachments: AttachmentRef[] })
     <div className="flex h-full min-h-0 flex-col bg-card">
       <Tabs
         value={activeTab}
-        onValueChange={(v) => setTab(v as "files" | "console" | "workspace" | "preview" | "ports")}
+        onValueChange={(v) => setTab(v as ArtifactTab)}
         className="flex h-full min-h-0 flex-col gap-0"
       >
         <div className="border-b px-3 pt-2.5">
           <TabsList className="w-full">
-            <TabsTrigger value="files" className="flex-1 gap-1.5">
-              <Archive className="size-3.5" aria-hidden />
-              Files
+            <TabsTrigger value="computer" className="min-w-0 flex-1 gap-1 px-1 text-[11px]" title="Open Claude Computer">
+              <Monitor className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">Screen</span>
             </TabsTrigger>
-            <TabsTrigger value="preview" className="flex-1 gap-1.5">
-              <Globe className="size-3.5" aria-hidden />
-              Preview
+            <TabsTrigger value="files" className="min-w-0 flex-1 gap-1 px-1.5 text-[11px]">
+              <Archive className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">Files</span>
             </TabsTrigger>
-            <TabsTrigger value="ports" className="flex-1 gap-1.5">
-              <Waypoints className="size-3.5" aria-hidden />
-              Ports
+            <TabsTrigger value="preview" className="min-w-0 flex-1 gap-1 px-1.5 text-[11px]">
+              <Globe className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">Preview</span>
             </TabsTrigger>
-            <TabsTrigger value="console" className="flex-1 gap-1.5">
-              <Terminal className="size-3.5" aria-hidden />
-              Console
+            <TabsTrigger value="ports" className="min-w-0 flex-1 gap-1 px-1.5 text-[11px]">
+              <Waypoints className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">Ports</span>
             </TabsTrigger>
-            <TabsTrigger value="workspace" className="flex-1 gap-1.5">
-              <FolderOpen className="size-3.5" aria-hidden />
-              Workspace
+            <TabsTrigger value="console" className="min-w-0 flex-1 gap-1 px-1.5 text-[11px]">
+              <Terminal className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">Console</span>
+            </TabsTrigger>
+            <TabsTrigger value="workspace" className="min-w-0 flex-1 gap-1 px-1.5 text-[11px]">
+              <FolderOpen className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">Workspace</span>
             </TabsTrigger>
           </TabsList>
         </div>
+        <TabsContent value="computer" className="min-h-0 flex-1 mt-0">
+          <ComputerTab />
+        </TabsContent>
         <TabsContent value="files" className="min-h-0 flex-1 mt-0">
           <FilesTab attachments={attachments} />
         </TabsContent>

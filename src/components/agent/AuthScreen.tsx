@@ -48,6 +48,12 @@ function BackgroundOrbs() {
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
       <div className="orb orb-a" />
       <div className="orb orb-b" />
+      {/* oc kit: extra ambient orbs + animated film-grain (decorative) */}
+      <div className="oc-orb oc-anim-float h-[420px] w-[420px] -top-24 -left-24" />
+      <div
+        className="oc-orb-3 oc-anim-float-slow h-[380px] w-[380px] -bottom-32 -right-24"
+      />
+      <div className="oc-noise" />
     </div>
   );
 }
@@ -114,7 +120,7 @@ export function AuthScreen() {
             className="size-16 rounded-2xl shadow-lg shadow-primary/20"
           />
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight">Open Claude</h1>
+            <h1 className="oc-gradient-text text-3xl font-semibold tracking-tight">Open Claude</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               Your chill agent that plans, builds and ships.
             </p>

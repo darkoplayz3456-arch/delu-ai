@@ -1,0 +1,563 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { motion } from "framer-motion";
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  ExternalLink,
+  Loader2,
+  Plug,
+  RefreshCw,
+  Search,
+  icons,
+} from "lucide-react";
+import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
+import { useUiStore } from "@/lib/store";
+
+// ---------------------------------------------------------------------------
+// API contract (GET / POST / DELETE /api/plugins)
+// ---------------------------------------------------------------------------
+
+interface PluginField {
+  name: string;
+  label: string;
+  placeholder?: string;
+  secret?: boolean;
+}
+
+interface PluginAction {
+  id: string;
+  name: string;
+  description: string;
+}
+
+interface PluginCatalogItem {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  icon: string;
+  docsUrl: string;
+  keyless: boolean;
+  fields: PluginField[];
+  actions: PluginAction[];
+}
+
+interface PluginConfiguredEntry {
+  enabled: boolean;
+  updatedAt: string;
+}
+
+type BusyAction = "save" | "disable" | "remove" | null;
+
+/** Resolve a catalog icon name ("Github", "Slack"…) to a lucide icon with a safe fallback. */
+function PluginIcon({ name, className }: { name: string; className?: string }) {
+  const Icon = icons[name as keyof typeof icons] ?? Plug;
+  return <Icon className={className} aria-hidden />;
+}
+
+/**
+ * Plugins manager — 100+ integrations (GitHub, Gmail, Slack, …). Controlled by
+ * the UI store so it can be opened from the sidebar (or anywhere else). The
+ * detail view (auth form) swaps in inside the same dialog, like a drill-down.
+ */
+export function PluginsView() {
+  const open = useUiStore((s) => s.pluginsOpen);
+  const onOpenChange = useUiStore((s) => s.setPluginsOpen);
+
+  const [catalog, setCatalog] = useState<PluginCatalogItem[] | null>(null);
+  const [configured, setConfigured] = useState<Record<string, PluginConfiguredEntry>>({});
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<string | null>(null); // null = "All"
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<BusyAction>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/plugins", { cache: "no-store" });
+      if (!res.ok) throw new Error(`Could not load plugins (HTTP ${res.status})`);
+      const data = (await res.json()) as {
+        catalog: PluginCatalogItem[];
+        configured: Record<string, PluginConfiguredEntry>;
+      };
+      setCatalog(data.catalog ?? []);
+      setConfigured(data.configured ?? {});
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load plugins");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // Load on every open so connection state stays fresh.
+  useEffect(() => {
+    if (!open) return;
+    void load();
+  }, [open, load]);
+
+  // Fresh start on each open.
+  useEffect(() => {
+    if (open) return;
+    setSelectedId(null);
+    setQuery("");
+    setCategory(null);
+    setDraft({});
+    setBusy(null);
+    setError(null);
+  }, [open]);
+
+  const categories = useMemo(() => {
+    if (!catalog) return [] as { name: string; count: number }[];
+    const counts = new Map<string, number>();
+    for (const p of catalog) counts.set(p.category, (counts.get(p.category) ?? 0) + 1);
+    return Array.from(counts, ([name, count]) => ({ name, count }));
+  }, [catalog]);
+
+  const shown = useMemo(() => {
+    if (!catalog) return [];
+    const q = query.trim().toLowerCase();
+    return catalog.filter((p) => {
+      if (category && p.category !== category) return false;
+      if (!q) return true;
+      return p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q);
+    });
+  }, [catalog, category, query]);
+
+  const plugin = useMemo(
+    () => catalog?.find((p) => p.id === selectedId) ?? null,
+    [catalog, selectedId],
+  );
+
+  const configuredCount = useMemo(() => Object.keys(configured).length, [configured]);
+
+  const openDetail = (p: PluginCatalogItem) => {
+    setSelectedId(p.id);
+    setDraft({});
+  };
+
+  const backToList = () => {
+    setSelectedId(null);
+    setDraft({});
+  };
+
+  const resetFilters = () => {
+    setQuery("");
+    setCategory(null);
+  };
+
+  // --- Mutations ------------------------------------------------------------
+
+  const save = async () => {
+    if (!plugin) return;
+    setBusy("save");
+    try {
+      const keys = plugin.keyless
+        ? {}
+        : Object.fromEntries(
+            plugin.fields
+              .map((f) => [f.name, (draft[f.name] ?? "").trim()] as const)
+              .filter(([, v]) => v !== ""),
+          );
+      if (!plugin.keyless && Object.keys(keys).length === 0) {
+        toast.error(`${plugin.name} needs at least one key — paste it and try again`);
+        return;
+      }
+      const res = await fetch("/api/plugins", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pluginId: plugin.id, keys, enabled: true }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(data?.error ?? "Could not connect plugin");
+      }
+      toast.success(`${plugin.name} connected — Open Claude can use it now`);
+      await load();
+      backToList();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not connect plugin");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // Disable keeps stored keys server-side — the API accepts enabled-only bodies.
+  const disable = async () => {
+    if (!plugin) return;
+    setBusy("disable");
+    try {
+      const res = await fetch("/api/plugins", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pluginId: plugin.id, enabled: false }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(data?.error ?? "Could not disable plugin");
+      }
+      toast.success(`${plugin.name} disabled — keys kept for later`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not disable plugin");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const removeKey = async () => {
+    if (!plugin) return;
+    setBusy("remove");
+    try {
+      const res = await fetch(`/api/plugins?pluginId=${encodeURIComponent(plugin.id)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(data?.error ?? "Could not remove key");
+      }
+      toast.success(`${plugin.name} disconnected — key removed`);
+      await load();
+      backToList();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not remove key");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const connectionBadge = (id: string) => {
+    const cfg = configured[id];
+    if (!cfg) return null;
+    if (!cfg.enabled) {
+      return (
+        <Badge variant="outline" className="border-border px-1.5 py-0 text-[10px] text-muted-foreground">
+          Disabled
+        </Badge>
+      );
+    }
+    return (
+      <Badge variant="outline" className="border-emerald-500/40 px-1.5 py-0 text-[10px] text-emerald-500">
+        Connected
+      </Badge>
+    );
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-3xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Plug className="size-4.5 text-primary" aria-hidden />
+            <span className="text-lg font-semibold">Plugins</span>
+            <Badge variant="secondary" className="ml-1">
+              100+ integrations
+            </Badge>
+          </DialogTitle>
+          <DialogDescription>
+            Connect the tools Open Claude operates for you. Your keys stay on your account.
+          </DialogDescription>
+        </DialogHeader>
+
+        {plugin ? (
+          // ------------------------ Detail / auth view ------------------------
+          <>
+            <div className="flex items-center justify-between">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="-ml-2 h-7 px-2 text-muted-foreground hover:text-foreground"
+                onClick={backToList}
+              >
+                <ArrowLeft className="size-3.5" aria-hidden />
+                All plugins
+              </Button>
+            </div>
+
+            <ScrollArea className="min-h-0 flex-1 pr-2">
+              <div className="space-y-4 py-1">
+                <div className="flex items-start gap-3">
+                  <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10">
+                    <PluginIcon name={plugin.icon} className="size-5 text-primary" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+                      {plugin.name}
+                      {plugin.keyless ? (
+                        <Badge variant="outline" className="border-emerald-500/40 px-1.5 py-0 text-[10px] text-emerald-500">
+                          Instant
+                        </Badge>
+                      ) : (
+                        <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                          API key
+                        </Badge>
+                      )}
+                      {connectionBadge(plugin.id)}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">{plugin.description}</p>
+                    <a
+                      href={plugin.docsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                    >
+                      Documentation
+                      <ExternalLink className="size-3" aria-hidden />
+                    </a>
+                  </div>
+                </div>
+
+                {plugin.actions.length > 0 && (
+                  <div>
+                    <p className="text-[11px] font-medium text-muted-foreground">
+                      What Open Claude can do with it
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {plugin.actions.map((a) => (
+                        <span
+                          key={a.id}
+                          title={a.description}
+                          className="rounded-full border bg-card px-2 py-0.5 text-[10px] text-muted-foreground"
+                        >
+                          {a.name}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="rounded-xl border bg-card p-3">
+                  <p className="text-xs font-medium">Authentication</p>
+                  {plugin.keyless ? (
+                    <p className="mt-2 flex items-center gap-1.5 text-xs text-emerald-500">
+                      <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
+                      No key needed — just enable it.
+                    </p>
+                  ) : (
+                    <div className="mt-2 space-y-3">
+                      {plugin.fields.map((f) => (
+                        <div key={f.name} className="space-y-1.5">
+                          <Label htmlFor={`plugin-field-${plugin.id}-${f.name}`} className="text-xs">
+                            {f.label}
+                          </Label>
+                          <Input
+                            id={`plugin-field-${plugin.id}-${f.name}`}
+                            type={f.secret ? "password" : "text"}
+                            placeholder={f.placeholder}
+                            value={draft[f.name] ?? ""}
+                            onChange={(e) => setDraft((d) => ({ ...d, [f.name]: e.target.value }))}
+                            autoComplete="off"
+                            aria-label={f.label}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <Button onClick={() => void save()} disabled={busy !== null}>
+                      {busy === "save" && <Loader2 className="size-4 animate-spin" aria-hidden />}
+                      Save &amp; enable
+                    </Button>
+                    {configured[plugin.id] && (
+                      <>
+                        <Button variant="outline" onClick={() => void disable()} disabled={busy !== null}>
+                          {busy === "disable" && <Loader2 className="size-4 animate-spin" aria-hidden />}
+                          Disable
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() => void removeKey()}
+                          disabled={busy !== null}
+                        >
+                          {busy === "remove" && <Loader2 className="size-4 animate-spin" aria-hidden />}
+                          Remove key
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </ScrollArea>
+          </>
+        ) : (
+          // ------------------------ Catalog / list view ------------------------
+          <>
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search 100+ plugins…"
+                className="pl-9"
+                aria-label="Search plugins"
+              />
+            </div>
+
+            <div className="flex gap-1.5 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <button
+                type="button"
+                onClick={() => setCategory(null)}
+                className={cn(
+                  "shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                  category === null
+                    ? "border-primary/40 bg-primary/15 text-primary"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                All <span className="opacity-60">{catalog?.length ?? ""}</span>
+              </button>
+              {categories.map((c) => (
+                <button
+                  key={c.name}
+                  type="button"
+                  onClick={() => setCategory(c.name === category ? null : c.name)}
+                  className={cn(
+                    "shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                    category === c.name
+                      ? "border-primary/40 bg-primary/15 text-primary"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {c.name} <span className="opacity-60">{c.count}</span>
+                </button>
+              ))}
+            </div>
+
+            <ScrollArea className="min-h-0 flex-1 pr-2">
+              {loading && !catalog && (
+                <div className="grid gap-2 py-1 sm:grid-cols-2">
+                  {Array.from({ length: 8 }).map((_, i) => (
+                    <div key={i} className="rounded-xl border bg-card p-3">
+                      <div className="flex items-center gap-3">
+                        <Skeleton className="size-9 rounded-lg" />
+                        <Skeleton className="h-4 w-28" />
+                      </div>
+                      <Skeleton className="mt-3 h-3 w-full" />
+                      <Skeleton className="mt-1.5 h-3 w-2/3" />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {!loading && !catalog && error && (
+                <div className="py-10 text-center">
+                  <p className="text-sm font-medium text-destructive">Could not load plugins.</p>
+                  <p className="mx-auto mt-1 max-w-sm text-xs text-muted-foreground">{error}</p>
+                  <Button variant="outline" size="sm" className="mt-3" onClick={() => void load()}>
+                    <RefreshCw className="size-3.5" aria-hidden />
+                    Retry
+                  </Button>
+                </div>
+              )}
+
+              {catalog && (
+                <>
+                  {error && (
+                    <p className="mb-2 flex items-center gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
+                      {error} — showing saved results.
+                      <button
+                        type="button"
+                        onClick={() => void load()}
+                        className="ml-auto inline-flex items-center gap-1 font-medium underline underline-offset-2"
+                      >
+                        <RefreshCw className="size-3" aria-hidden />
+                        Retry
+                      </button>
+                    </p>
+                  )}
+                  {shown.length === 0 ? (
+                    <div className="py-10 text-center text-sm text-muted-foreground">
+                      No plugins match. Try different keywords or another category.
+                    </div>
+                  ) : (
+                    <div className="grid gap-2 py-1 sm:grid-cols-2">
+                      {shown.map((p, i) => (
+                        <motion.button
+                          key={p.id}
+                          type="button"
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.18, delay: Math.min(i * 0.012, 0.15) }}
+                          onClick={() => openDetail(p)}
+                          className="flex items-start gap-3 rounded-xl border bg-card p-3 text-left transition-colors hover:border-primary/40 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+                            <PluginIcon name={p.icon} className="size-4.5 text-primary" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center gap-1.5 text-sm font-medium">
+                              <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                              {p.keyless ? (
+                                <Badge
+                                  variant="outline"
+                                  className="border-emerald-500/40 px-1.5 py-0 text-[10px] text-emerald-500"
+                                >
+                                  Instant
+                                </Badge>
+                              ) : (
+                                <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                                  API key
+                                </Badge>
+                              )}
+                            </span>
+                            <span className="mt-0.5 block line-clamp-2 text-xs text-muted-foreground">
+                              {p.description}
+                            </span>
+                            <span className="mt-1.5 flex items-center gap-2 text-[10px] text-muted-foreground">
+                              <span className="truncate">{p.category}</span>
+                              {configured[p.id]?.enabled && (
+                                <span className="flex shrink-0 items-center gap-1 font-medium text-emerald-500">
+                                  <Check className="size-3" aria-hidden />
+                                  Connected
+                                </span>
+                              )}
+                            </span>
+                          </span>
+                        </motion.button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </ScrollArea>
+
+            <div className="flex items-center justify-between border-t pt-3 text-[11px] text-muted-foreground">
+              <span>
+                {shown.length} plugin{shown.length === 1 ? "" : "s"}
+                {category ? ` in ${category}` : ""}
+              </span>
+              <span>{configuredCount > 0 ? `${configuredCount} connected` : "Pick one to get started"}</span>
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export default PluginsView;

@@ -29,6 +29,7 @@ model User {
   memories      AgentMemory[]
   connectorTokens ConnectorToken[]
   hostedSites   HostedSite[]
+  pluginKeys    PluginKey[]
 
   @@schema("delu")
 }
@@ -144,6 +145,23 @@ model StoredFile {
   storagePath String // relative path to the stored file
   entries     String? // JSON: ZipEntryInfo[] (for zip archives)
   createdAt   DateTime @default(now())
+
+  @@schema("delu")
+}
+
+// Plugin integrations (GitHub, Gmail, Slack, ...): the user's own API keys
+// per plugin, plus whether the plugin is enabled for their agent.
+model PluginKey {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pluginId  String   // registry id, e.g. "github"
+  keysJson  String   // JSON: { [fieldName]: secret } for the plugin's auth fields
+  enabled   Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+
+  @@unique([userId, pluginId])
 
   @@schema("delu")
 }

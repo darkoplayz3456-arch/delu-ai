@@ -472,3 +472,194 @@ body::after {
   50% { box-shadow: 0 0 0 7px transparent; }
 }
 .voice-pulse { animation: voice-pulse 1.4s ease-in-out infinite; }
+
+/* ---- Open Claude motion & texture kit ---- */
+/* Additive, self-contained utilities (oc- prefix). Animated textures, orbs and
+   glows. All animation assignments live behind prefers-reduced-motion. */
+
+/* Film-grain noise overlay — place inside any `relative` parent. Texture is an
+   inline SVG feTurbulence with opacity 0.05 baked into the SVG itself. */
+.oc-noise {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='oc-noise-f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23oc-noise-f)' opacity='0.05'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 200px 200px;
+  mix-blend-mode: overlay;
+}
+
+/* CRT-style scanlines + faint primary tint (decorative overlay). */
+.oc-scanlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(224, 118, 60, 0.02), rgba(224, 118, 60, 0.02)),
+    repeating-linear-gradient(transparent 0 2px, rgba(0, 0, 0, 0.22) 2px 4px);
+}
+
+/* Ambient blurred color orbs — size/position them with utility classes. */
+.oc-orb,
+.oc-orb-2,
+.oc-orb-3 {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(64px);
+  opacity: 0.5;
+  pointer-events: none;
+  will-change: transform;
+}
+.oc-orb {
+  background: radial-gradient(closest-side, rgba(224, 118, 60, 0.55), transparent 70%);
+}
+.oc-orb-2 {
+  background: radial-gradient(closest-side, rgba(138, 154, 91, 0.4), transparent 70%);
+}
+.oc-orb-3 {
+  background: radial-gradient(closest-side, rgba(217, 164, 65, 0.35), transparent 70%);
+}
+
+/* Animated gradient headline text. */
+.oc-gradient-text {
+  background: linear-gradient(90deg, #ededea, #e0763c, #d9a441, #ededea);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Pulsing orange glow border. */
+.oc-glow-border {
+  position: relative;
+  isolation: isolate;
+  box-shadow:
+    0 0 0 1px rgba(224, 118, 60, 0.35),
+    0 0 24px rgba(224, 118, 60, 0.18),
+    inset 0 0 12px rgba(224, 118, 60, 0.06);
+}
+/* Helper: same glow rendered as an absolutely-positioned overlay hugging a
+   `group`-wrapped container. Defined after .oc-glow-border so its
+   position: absolute wins the cascade tie. */
+.oc-glow-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+/* Shimmering placeholder-style text. */
+.oc-shimmer-text {
+  background: linear-gradient(
+    90deg,
+    rgba(237, 237, 234, 0.35) 25%,
+    #ededea 50%,
+    rgba(237, 237, 234, 0.35) 75%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Streaming caret block. */
+.oc-caret {
+  display: inline-block;
+  width: 0.55em;
+  height: 1em;
+  background: #e0763c;
+  vertical-align: text-bottom;
+}
+
+@keyframes oc-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(4%, -6%, 0) scale(1.08);
+  }
+  66% {
+    transform: translate3d(-5%, 4%, 0) scale(0.94);
+  }
+}
+@keyframes oc-gradient-shift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+@keyframes oc-pulse-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px rgba(224, 118, 60, 0.35),
+      0 0 24px rgba(224, 118, 60, 0.18),
+      inset 0 0 12px rgba(224, 118, 60, 0.06);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgba(224, 118, 60, 0.6),
+      0 0 32px rgba(224, 118, 60, 0.32),
+      inset 0 0 16px rgba(224, 118, 60, 0.12);
+  }
+}
+@keyframes oc-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+@keyframes oc-caret-blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Motion opt-in: every animation assignment sits behind
+   prefers-reduced-motion: no-preference. */
+@media (prefers-reduced-motion: no-preference) {
+  .oc-anim-float {
+    animation: oc-float 14s ease-in-out infinite;
+  }
+  .oc-anim-float-slow {
+    animation: oc-float 22s ease-in-out infinite reverse;
+  }
+  .oc-gradient-text {
+    animation: oc-gradient-shift 8s ease infinite;
+  }
+  .oc-glow-border {
+    animation: oc-pulse-glow 2.4s ease-in-out infinite;
+  }
+  .oc-shimmer-text {
+    animation: oc-shimmer 2.2s linear infinite;
+  }
+  .oc-caret {
+    animation: oc-caret-blink 1s steps(1) infinite;
+  }
+}
+
+/* Safety net: hard-disable kit animations when reduced motion is requested. */
+@media (prefers-reduced-motion: reduce) {
+  .oc-anim-float,
+  .oc-anim-float-slow,
+  .oc-gradient-text,
+  .oc-shimmer-text,
+  .oc-glow-border,
+  .oc-caret {
+    animation: none !important;
+  }
+}

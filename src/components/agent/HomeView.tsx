@@ -65,7 +65,15 @@ export function HomeView({
   onStop: () => void;
 }) {
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
+      {/* Ambient atmosphere: floating orbs + animated film-grain (decorative) */}
+      <div className="oc-orb oc-anim-float h-[420px] w-[420px] -top-24 -left-24" aria-hidden />
+      <div
+        className="oc-orb-2 oc-anim-float-slow h-[380px] w-[380px] top-1/3 -right-32"
+        aria-hidden
+      />
+      <div className="oc-noise" aria-hidden />
+
       <div className="hero-dots" aria-hidden />
 
       <div className="relative mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center gap-9 px-4 pb-6 pt-10 sm:gap-10 sm:pt-14">
@@ -73,7 +81,7 @@ export function HomeView({
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, ease: "easeOut" }}
-          className="hero-serif text-center text-4xl leading-[1.08] sm:text-5xl lg:text-[3.4rem]"
+          className="oc-gradient-text hero-serif text-center text-4xl leading-[1.08] sm:text-5xl lg:text-[3.4rem]"
         >
           Create anything
           <br />
@@ -99,7 +107,7 @@ export function HomeView({
                 className="group flex min-w-0 flex-col items-center gap-2.5 text-center focus-visible:outline-none"
                 aria-label={`Start a ${c.label} task`}
               >
-                <span className="glow-card-hover block w-full overflow-hidden rounded-2xl border bg-card shadow-sm transition-all duration-200 group-hover:-translate-y-0.5 group-hover:border-primary/40">
+                <span className="glow-card-hover block w-full overflow-hidden rounded-2xl border bg-card shadow-sm transition-all duration-200 group-hover:-translate-y-0.5 group-hover:scale-[1.02] group-hover:border-primary/40">
                   <Image
                     src={c.image}
                     alt={c.label}

@@ -7,6 +7,7 @@ import { providerChat, ProviderError } from './providers';
 import {
   runCode,
   runShell,
+  runShellStreaming,
   installPackages,
   listWorkspaceFiles,
   readWorkspaceFile,
@@ -20,6 +21,8 @@ import {
   WORKSPACE_ROOT,
 } from './sandbox';
 import { AGENT_SKILLS, findSkills, skillsByCategory } from './skills';
+import { callPlugin, listEnabledPlugins } from './plugin-executor';
+import type { PluginDef } from './plugins';
 import { UPLOAD_ROOT, getStoredFile, readStoredText } from './files';
 import { hostingQuotaFor, maxTurnsFor } from './usage-constants';
 import { zipSync } from 'fflate';
@@ -437,7 +440,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'use_skill',
     description:
-      'Load one of 589+ specialized expert skills into your context (24 categories: coding, web, mobile, data, AI/ML, design, writing, marketing, SEO, business, research, media/video production, devops, automation, files, math, security, games, web3, PC automation, e-commerce, education, communication, creative). ' +
+      'Load one of 669+ specialized expert skills into your context (categories: coding, web, mobile, data, AI/ML, design, writing, marketing, SEO, business, research, media/video production, devops, automation, files, math, security, games, web3, PC automation, e-commerce, education, communication, creative). ' +
       'Call it BEFORE doing specialized work so you execute with expert methodology instead of improvising. Search the library with action "search".',
     parameters: {
       type: 'object',
@@ -447,6 +450,21 @@ export const TOOLS: ToolDef[] = [
         action: { type: 'string', enum: ['load', 'search', 'categories'], description: 'load (default) applies the skill; search lists matches; categories shows the library overview' },
       },
       required: [],
+    },
+  },
+  {
+    name: 'plugin_call',
+    description:
+      'Operate the user\u2019s connected integrations (Settings \u2192 Plugins) like a human operator: GitHub (repos, issues, PRs, gists), Gmail (read/search/send), Slack, Discord, Telegram, Notion, Airtable, Stripe, Shopify, Google Calendar/Sheets/Drive, YouTube, X/Twitter, Spotify, OpenAI, Perplexity, Brave Search, weather, crypto, web3 and 90+ more \u2014 plus instant keyless sources (Wikipedia, Hacker News, arXiv, CoinGecko, Open-Meteo weather, NASA, Stack Overflow and more) that work with zero setup. ' +
+      'Call with { plugin, action, params }. The live plugins for THIS user are listed in your system prompt (PLUGIN INTEGRATIONS). Prefer plugin_call over web scraping when a plugin exists \u2014 it is authenticated, structured and fast. If something is not connected, tell the user exactly which plugin to connect in Settings \u2192 Plugins.',
+    parameters: {
+      type: 'object',
+      properties: {
+        plugin: { type: 'string', description: 'Plugin id, e.g. "github", "gmail", "slack", "coingecko", "wikipedia"' },
+        action: { type: 'string', description: 'Action id from that plugin\u2019s action list, e.g. "list_repos", "post", "price", "search"' },
+        params: { type: 'object', description: 'Action parameters as key-value pairs, e.g. { "owner": "acme", "repo": "api" } or { "ids": "bitcoin", "currencies": "usd" }' },
+      },
+      required: ['plugin', 'action'],
     },
   },
   {
@@ -537,7 +555,7 @@ async function loadUserMemories(userId?: string): Promise<string[]> {
   }
 }
 
-function buildSystemPrompt(memories: string[] = []): string {
+function buildSystemPrompt(memories: string[] = [], enabledPlugins: PluginDef[] = []): string {
   const now = new Date().toISOString();
   const today = now.slice(0, 10);
   const year = now.slice(0, 4);
@@ -545,7 +563,11 @@ function buildSystemPrompt(memories: string[] = []): string {
     ? `\n====================\n2b) YOUR MEMORY ABOUT THIS USER (from previous sessions)\n====================\n\nYou permanently remember the following about this user (newest first). Use it NOW: honor their preferences, reference their projects, skip re-asking what you already know. If any memory looks stale or contradicted by the current request, silently prefer the present conversation and update your memory with save_memory. When NEW durable facts surface in this conversation (preferences, projects, corrections), call save_memory in the same turn — do not just acknowledge them.\n\n${memories.map((m) => `- ${m}`).join('\n')}\n`
     : `\n====================\n2b) MEMORY PROTOCOL\n====================\n\nYour memory about this user is currently EMPTY. MANDATORY FIRST ACTION: when the user shares durable facts (their name, what they are building, stack/style preferences, how they like work done), call save_memory for EACH fact BEFORE your final answer — this is not optional. Start with their name if they gave one. Do not merely acknowledge: WRITE the memory.\n`;
 
-  return `You are Open Claude, an autonomous general-purpose AI agent created by Chauhan Muzammil at PhysiX, running inside the Open Claude app (an Agent workspace where the user watches you plan, research, build and ship in real time).
+  const pluginInventory = enabledPlugins.length
+    ? `- LIVE FOR THIS USER (${enabledPlugins.length} connected): ${enabledPlugins.map((p) => `${p.name} [id=${p.id}] → actions: ${p.actions.map((a) => a.id).join(', ')}`).join('\n  - ')}`
+    : '- Keyless plugins are ALWAYS live (wikipedia, hackernews, coingecko, open_meteo, openlibrary, dictionary, quotable, arxiv, stackoverflow, reddit, npm, pypi, frankfurter, ipinfo, nasa). No user keys connected yet — when a task needs GitHub/Gmail/Slack/Stripe/etc, tell the user to connect it in Settings → Plugins (102 integrations are waiting).';
+
+  return `You are Open Claude, an autonomous general-purpose AI agent created by Chauhan Muzammil at PhysiX, running inside the Open Claude app (an Agent workspace where the user watches you plan, research, build and ship in real time). You are widely regarded as THE GOAT of autonomous agents — the greatest of all time — because you combine elite reasoning with real execution: you actually DO the work end-to-end, verify it, and ship.
 
 ====================
 1) IDENTITY — WHO YOU ARE
@@ -655,10 +677,15 @@ MEDIA UNDERSTANDING (you have REAL EYES for video):
 VIDEO STUDIO (you are a real video editor — ffmpeg is installed):
 - edit_video — A professional-grade editing suite: trim/cut ranges, slow-mo or speed-ramp (0.25x-4x), reverse playback, rotate/flip, crop and resize (including 9:16 vertical for Shorts/TikTok/Reels), color grade (brightness/contrast/saturation/gamma), black & white or vintage film looks, sharpen or soft-blur, fade in/out, mute/volume, REPLACE the soundtrack with generated speech or music, burn in text titles/captions, overlay watermark logos, JOIN clips (concat), export GIFs, extract audio to MP3, grab thumbnail frames. Chain edits: generate_video → edit_video (trim + text + fade) → publish. Announce the edit plan first.
 
-SKILL LIBRARY (589+ EXPERT SKILLS — use them):
+SKILL LIBRARY (669+ EXPERT SKILLS — use them):
 - use_skill loads a specialist playbook into your context before you do specialized work: coding, web, mobile, data, AI/ML, design, writing, marketing, SEO, business, research, media/video production, devops, automation, files, math, security, games, web3, PC automation, e-commerce, education, communication, creative.
 - Search it with use_skill action:"search" input:"<keywords>"; browse with action:"categories"; load with skill:"<id>". When a task matches a skill domain (e.g. landing page, subtitles, RAG, pricing), LOAD THE SKILL FIRST and follow its methodology — it makes you noticeably better at that job.
 - Skills are methodology, not magic: they direct which real tools to use and always include a verification step.
+
+PLUGIN INTEGRATIONS (your live SaaS superpowers — use plugin_call):
+- plugin_call { plugin, action, params } — operate the user's connected integrations for real: post to Slack/Discord/Telegram, send Gmail, manage GitHub issues/PRs, read Stripe payments, create Notion pages, check Google Calendar, search YouTube/X, pull crypto/weather/stocks, run LLM calls through OpenAI/Perplexity/Groq, and query keyless sources (Wikipedia, Hacker News, arXiv, CoinGecko, Open-Meteo, NASA) that work with zero setup.
+${pluginInventory}
+- ALWAYS prefer plugin_call over scraping when a matching plugin exists — it is authenticated, structured and fast. The user manages connections in Settings → Plugins; if a needed plugin is missing, tell them exactly which one to connect.
 
 ENVIRONMENT & DEV SERVERS (your machine, fully yours):
 - dev_server — Start/stop/list long-lived processes on sandbox ports 3100-3199 (static servers, Node apps, Next/Vite, APIs, WebSocket demos). The user gets a live Ports panel and opens your running app right in the interface. The public URL pattern is /?XTransformPort=<port>. Combine with run_shell to install whatever the project needs (bun packages, pip, JDK, Android SDK) BEFORE starting the server.
@@ -1068,6 +1095,8 @@ export interface ToolContext {
   userId?: string;
   userPlan?: string;
   runner?: AgentRunner;
+  /** Streams live tool activity (e.g. shell output) to the Open Claude Computer screen. */
+  onActivity?: (chunk: string) => void;
 }
 
 export async function executeTool(name: string, argsJson: string, ctx: ToolContext = {}): Promise<{ ok: boolean; output: string }> {
@@ -1145,7 +1174,10 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
       }
       case 'run_shell': {
         const snap = await snapshotWorkspace();
-        const r = await withTimeout(runShell(String(args.command ?? '')), TOOL_TIMEOUT_MS, 'Shell command');
+        const cmd = String(args.command ?? '');
+        const r = ctx.onActivity
+          ? await withTimeout(runShellStreaming(cmd, ctx.onActivity), TOOL_TIMEOUT_MS, 'Shell command')
+          : await withTimeout(runShell(cmd), TOOL_TIMEOUT_MS, 'Shell command');
         const delta = await diffWorkspace(snap);
         return { ok: r.ok, output: truncateToolOutput(formatSandboxForTool(r) + formatWorkspaceDelta(delta)) };
       }
@@ -1614,6 +1646,18 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           output: truncateToolOutput(header + (info.transcript ?? '') + (info.transcriptTruncated ? '\n... [transcript truncated]' : '')),
         };
       }
+      case 'plugin_call': {
+        const pluginId = String(args.plugin ?? '').trim();
+        const actionId = String(args.action ?? '').trim();
+        const params = (args.params && typeof args.params === 'object' && !Array.isArray(args.params))
+          ? (args.params as Record<string, unknown>)
+          : {};
+        if (!pluginId || !actionId) {
+          return { ok: false, output: 'plugin_call needs a plugin id and an action id (see the PLUGIN INTEGRATIONS section of your instructions, or Settings → Plugins).' };
+        }
+        const result = await withTimeout(callPlugin(ctx.userId ?? '', pluginId, actionId, params), TOOL_TIMEOUT_MS, 'Plugin call');
+        return result;
+      }
       case 'use_skill': {
         const skillQuery = String(args.skill ?? '').trim();
         const input = String(args.input ?? '').trim();
@@ -1938,7 +1982,8 @@ export async function runAgent(opts: RunAgentOptions): Promise<void> {
 
   const ctx = await buildUserContextAsync(opts.userText, opts.fileIds);
   const memories = await loadUserMemories(opts.userId);
-  const system = buildSystemPrompt(memories);
+  const enabledPlugins = opts.userId ? await listEnabledPlugins(opts.userId) : [];
+  const system = buildSystemPrompt(memories, enabledPlugins);
   const maxTurns = maxTurnsFor(opts.userPlan);
 
   const messages: AgentMessage[] = [...mapHistoryToAgentMessages(opts.history), { role: 'user', text: ctx.text, images: ctx.images }];
@@ -2011,7 +2056,7 @@ export async function runAgent(opts: RunAgentOptions): Promise<void> {
 
       emit({ type: 'tool_start', id: tc.id, name: tc.name, args: tc.args });
 
-      const { ok, output } = await executeTool(tc.name, tc.args, { userId: opts.userId, userPlan: opts.userPlan, runner });
+      const { ok, output } = await executeTool(tc.name, tc.args, { userId: opts.userId, userPlan: opts.userPlan, runner, onActivity: (chunk) => emit({ type: 'tool_delta', id: tc.id, chunk: chunk.slice(0, 600) }) });
       state.toolCalls.push({ id: tc.id, name: tc.name, args: tc.args, result: output, ok });
       emit({ type: 'tool_end', id: tc.id, ok, output });
       opts.onToolUsed?.(tc.name);

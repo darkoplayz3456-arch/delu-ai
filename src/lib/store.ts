@@ -199,7 +199,18 @@ export const useUsageStore = create<UsageStore>()((set, get) => ({
 // Ephemeral UI store (not persisted)
 // ---------------------------------------------------------------------------
 
-export type ArtifactTab = "files" | "console" | "workspace" | "preview" | "ports";
+export type ArtifactTab = "computer" | "files" | "console" | "workspace" | "preview" | "ports";
+
+/** Live activity feed for the Open Claude Computer screen. */
+export interface ComputerEvent {
+  id: string;
+  ts: number;
+  kind: "command" | "web" | "file" | "plugin" | "media" | "info";
+  title: string;
+  detail?: string;
+  output?: string;
+  status: "running" | "ok" | "error";
+}
 
 export type ConsoleLanguage = "javascript" | "python" | "npm" | "pip" | "shell";
 
@@ -315,6 +326,8 @@ export function consoleEntryFromToolOutput(
 interface UiStore {
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
+  pluginsOpen: boolean;
+  setPluginsOpen: (open: boolean) => void;
   creditsOpen: boolean;
   setCreditsOpen: (open: boolean) => void;
   plansOpen: boolean;
@@ -333,6 +346,11 @@ interface UiStore {
   consoleEntries: ConsoleEntry[];
   pushConsoleEntry: (entry: ConsoleEntry) => void;
   clearConsole: () => void;
+  /** Live agent-activity feed (Open Claude Computer screen). */
+  computerEvents: ComputerEvent[];
+  pushComputerEvent: (event: ComputerEvent) => void;
+  updateComputerEvent: (id: string, patch: Partial<ComputerEvent>) => void;
+  clearComputerEvents: () => void;
   /** bumped whenever sandbox code ran so the Workspace tab refetches */
   workspaceVersion: number;
   bumpWorkspace: () => void;
@@ -341,6 +359,8 @@ interface UiStore {
 export const useUiStore = create<UiStore>()((set) => ({
   settingsOpen: false,
   setSettingsOpen: (open) => set({ settingsOpen: open }),
+  pluginsOpen: false,
+  setPluginsOpen: (open) => set({ pluginsOpen: open }),
   creditsOpen: false,
   setCreditsOpen: (open) => set({ creditsOpen: open }),
   plansOpen: false,
@@ -351,12 +371,20 @@ export const useUiStore = create<UiStore>()((set) => ({
   setMobileSidebarOpen: (open) => set({ mobileSidebarOpen: open }),
   artifactPanelOpen: true,
   setArtifactPanelOpen: (open) => set({ artifactPanelOpen: open }),
-  activeArtifactTab: "files",
+  activeArtifactTab: "computer",
   setArtifactTab: (tab) => set({ activeArtifactTab: tab }),
   consoleEntries: [],
   pushConsoleEntry: (entry) =>
     set((s) => ({ consoleEntries: [entry, ...s.consoleEntries].slice(0, 60) })),
   clearConsole: () => set({ consoleEntries: [] }),
+  computerEvents: [],
+  pushComputerEvent: (event) =>
+    set((s) => ({ computerEvents: [event, ...s.computerEvents].slice(0, 200) })),
+  updateComputerEvent: (id, patch) =>
+    set((s) => ({
+      computerEvents: s.computerEvents.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+    })),
+  clearComputerEvents: () => set({ computerEvents: [] }),
   workspaceVersion: 0,
   bumpWorkspace: () => set((s) => ({ workspaceVersion: s.workspaceVersion + 1 })),
 }));

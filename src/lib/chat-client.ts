@@ -9,6 +9,8 @@ export interface StreamChatHandlers {
   onThinking?: (text: string) => void;
   onThinkingEnd?: () => void;
   onToolStart?: (id: string, name: string, args: string) => void;
+  /** Live tool activity (terminal chunks, URLs, files) — powers the Open Claude Computer screen. */
+  onToolDelta?: (id: string, chunk: string) => void;
   onToolEnd?: (id: string, ok: boolean, output: string) => void;
   onError?: (message: string) => void;
   onTitle?: (title: string) => void;
@@ -43,6 +45,9 @@ function dispatchEvent(event: ChatStreamEvent, handlers: StreamChatHandlers) {
       break;
     case "tool_start":
       handlers.onToolStart?.(event.id, event.name, event.args);
+      break;
+    case "tool_delta":
+      handlers.onToolDelta?.(event.id, event.chunk);
       break;
     case "tool_end":
       handlers.onToolEnd?.(event.id, event.ok, event.output);

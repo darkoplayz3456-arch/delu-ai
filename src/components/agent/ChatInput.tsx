@@ -559,7 +559,7 @@ export function ChatInput({
       <div className="mx-auto w-full max-w-3xl">
         <div
           className={cn(
-            "glow-composer relative rounded-3xl border bg-card transition-colors",
+            "glow-composer group relative rounded-3xl border bg-card transition-colors",
             dragging && "border-primary bg-primary/5",
           )}
           onDragOver={(e) => {
@@ -575,6 +575,12 @@ export function ChatInput({
             if (e.dataTransfer.files?.length) void uploadFiles(e.dataTransfer.files);
           }}
         >
+          {/* focus glow — pulses in whenever the composer is focused */}
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 rounded-3xl oc-glow-overlay oc-glow-border opacity-0 transition-opacity group-focus-within:opacity-100"
+          />
+
           {dragging && (
             <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-3xl border-2 border-dashed border-primary bg-background/80 text-sm font-medium text-primary">
               Drop files to attach
@@ -769,7 +775,7 @@ export function ChatInput({
               <Button
                 type="button"
                 size="icon"
-                className="size-9 shrink-0 rounded-full bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                className="size-9 shrink-0 animate-pulse rounded-full bg-secondary text-secondary-foreground hover:bg-secondary/80"
                 onClick={onStop}
                 aria-label="Stop generating"
               >
