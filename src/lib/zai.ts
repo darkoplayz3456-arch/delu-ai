@@ -8,6 +8,10 @@ import ZAI from 'z-ai-web-dev-sdk';
  *   secret (same JSON shape as `.z-ai-config`).
  * - Local / sandbox: falls back to the SDK's own file discovery
  *   (.z-ai-config in cwd / home / /etc).
+ *
+ * External deployments (Vercel) cannot reach internal-api.z.ai directly, so
+ * `ZAI_RELAY_BASE_URL` can point the SDK at the preview-network relay
+ * (/api/engine/relay) which forwards calls into the engine transparently.
  */
 type ZaiClient = Awaited<ReturnType<typeof ZAI.create>>;
 
@@ -16,6 +20,10 @@ export async function createZai(): Promise<ZaiClient> {
   if (injected) {
     try {
       const config = JSON.parse(injected) as Record<string, string>;
+      const relayBase = (process.env.ZAI_RELAY_BASE_URL ?? '').trim().replace(/\/+$/, '');
+      if (relayBase && config.baseUrl) {
+        config = { ...config, baseUrl: relayBase };
+      }
       const Constructible = ZAI as unknown as {
         new (cfg: Record<string, string>): ZaiClient;
       };

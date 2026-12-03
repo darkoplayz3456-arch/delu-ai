@@ -40,6 +40,29 @@ export async function GET() {
     info.dataDirListing = `err: ${err(e)}`;
   }
 
+  // engine reachability probe — is internal-api.z.ai connectable from HERE?
+  try {
+    const started = Date.now();
+    const res = await fetch('https://internal-api.z.ai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer Z.ai' },
+      body: JSON.stringify({ model: 'glm-4.6', messages: [{ role: 'user', content: 'ping' }], stream: false }),
+      signal: AbortSignal.timeout(8000),
+    });
+    info.engineProbe = {
+      ok: true,
+      status: res.status,
+      ms: Date.now() - started,
+      relayBase: process.env.ZAI_RELAY_BASE_URL ?? null,
+    };
+  } catch (e) {
+    info.engineProbe = {
+      ok: false,
+      error: err(e),
+      relayBase: process.env.ZAI_RELAY_BASE_URL ?? null,
+    };
+  }
+
   try {
     const tables = await prisma.$queryRawUnsafe<{ name: string }[]>(
       "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
