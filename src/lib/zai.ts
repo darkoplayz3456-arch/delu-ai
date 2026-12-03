@@ -19,7 +19,7 @@ export async function createZai(): Promise<ZaiClient> {
   const injected = process.env.ZAI_CONFIG_JSON;
   if (injected) {
     try {
-      const config = JSON.parse(injected) as Record<string, string>;
+      let config = JSON.parse(injected) as Record<string, string>;
       const relayBase = (process.env.ZAI_RELAY_BASE_URL ?? '').trim().replace(/\/+$/, '');
       if (relayBase && config.baseUrl) {
         config = { ...config, baseUrl: relayBase };
