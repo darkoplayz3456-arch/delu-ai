@@ -500,7 +500,13 @@ async function withFriendlyFetchError<T>(fn: () => Promise<T>): Promise<T> {
     return await fn();
   } catch (e) {
     const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
-    if (/fetch failed|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|getaddrinfo/i.test(msg)) {
+    const cause = e instanceof Error && e.cause instanceof Error ? `${e.cause.name}: ${e.cause.message}` : '';
+    const all = `${msg} ${cause}`;
+    if (
+      /fetch failed|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|getaddrinfo|connect timeout|UND_ERR|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|socket hang up|network/i.test(
+        all,
+      )
+    ) {
       throw new ProviderError(
         "The built-in engine is only available inside the Delu Ai preview environment. On this deployment, open Settings → Model → provider and connect your own API key to chat.",
       );

@@ -151,6 +151,11 @@ export async function POST(req: NextRequest) {
             e instanceof ProviderError
               ? `Provider error: ${e.message}`
               : `Error: ${e instanceof Error ? e.message : String(e)}`;
+          // Persist the failure into the assistant message so the chat shows a
+          // visible, durable error bubble — not just a transient toast.
+          if (!state.text) {
+            state.text = `⚠️ ${msg}`;
+          }
           send({ type: 'error', message: msg });
         }
         send({ type: 'done', usage: state.usage });
