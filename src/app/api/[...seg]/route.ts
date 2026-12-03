@@ -1,0 +1,1840 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { randomBytes } from 'crypto';
+import { readFile, stat } from 'fs/promises';
+import { createReadStream } from 'fs';
+import path from 'path';
+import { Readable } from 'stream';
+import { db } from '@/lib/db';
+import {
+  SESSION_COOKIE,
+  clearedCookieOptions,
+  createSession,
+  destroySession,
+  getSessionUser,
+  hashPassword,
+  sessionCookieOptions,
+  validateCredentials,
+  verifyPassword,
+} from '@/lib/auth';
+import { getStoredFile, resolveUploadPath, saveUploadedFile } from '@/lib/files';
+import {
+  DEV_PORT_MAX,
+  DEV_PORT_MIN,
+  WORKSPACE_ROOT,
+  listDevServers,
+  listWorkspaceFiles,
+  readWorkspaceFile,
+  runCode,
+  startDevServer,
+  stopDevServer,
+  writeWorkspaceFile,
+} from '@/lib/sandbox';
+import { hostingQuotaFor, planDef } from '@/lib/usage-constants';
+import { PLUGINS } from '@/lib/plugins';
+import { runAgent } from '@/lib/agent';
+import type { RunState } from '@/lib/agent';
+import { findSkills, skillsByCategory, countSkills } from '@/lib/skills';
+import { getUsageSummary } from '@/lib/usage';
+import ZAI from 'z-ai-web-dev-sdk';
+import type {
+  AttachmentRef,
+  ChatStreamEvent,
+  ConversationDetail,
+  SandboxLanguage,
+  ScheduleKind,
+  ScheduledTaskView,
+  StoredMessage,
+  ToolCallInfo,
+} from '@/lib/types';
+
+export const runtime = 'nodejs';
+// Hobby-friendly: shared cap for every merged endpoint.
+export const maxDuration = 300;
+
+/* ============================================================================
+ * Catch-all API dispatcher.
+ *
+ * Consolidates 30 legacy /api routes into ONE serverless function while keeping
+ * every URL byte-compatible with the previous per-directory route files.
+ * URL mapping (seg = the catch-all path segments after /api):
+ *   auth:        seg[1] = device | login | logout | me | register
+ *   conversations: seg[1] undefined -> list/create; seg[1] = id -> detail
+ *   files:       seg[1] = 'upload' -> upload; seg[2] = 'raw' with seg[1] = fileId -> raw download
+ *   host:        seg[1] undefined -> list/publish; seg[1] = id -> DELETE (unpublish)
+ *   pc:          seg[1] = connector | list | pair | token | validate
+ *   plans:       seg[1] = 'checkout'
+ *   plugins:     seg[1] undefined
+ *   sandbox:     seg[1] = files | ports | preview | run; raw file: seg[1]='files', seg[2]='raw'
+ *   schedule:    seg[1] undefined -> list/create; seg[1]='run' -> run; else seg[1]=id -> PATCH/DELETE
+ *   skills:      seg[1] undefined
+ *   usage:       seg[1] undefined
+ *   voice:       seg[1] = speak | transcribe
+ * Unknown path -> 404 { error: 'Not found' }; known path + unsupported method -> 405.
+ * ========================================================================== */
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: POST /api/auth/device
+ * ------------------------------------------------------------------------- */
+interface DeviceBody {
+  deviceId?: string;
+  name?: string;
+}
+
+function sanitizeDeviceId(raw: string): string | null {
+  const id = raw.trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
+  if (id.length < 8 || id.length > 64) return null;
+  return id;
+}
+
+async function authDevicePOST(req: NextRequest) {
+  let body: DeviceBody;
+  try {
+    body = (await req.json()) as DeviceBody;
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+  }
+
+  const deviceId = sanitizeDeviceId(body.deviceId ?? '');
+  if (!deviceId) {
+    return NextResponse.json({ error: 'A valid deviceId is required' }, { status: 400 });
+  }
+
+  const email = `device-${deviceId}@delu.local`;
+  const name = (body.name ?? '').trim().slice(0, 80) || null;
+
+  let user;
+  try {
+    const existing = await db.user.findUnique({ where: { email } });
+    if (existing) {
+      // Adopt a display name the first time it is offered (keep the older one otherwise).
+      user = await db.user.update({
+        where: { id: existing.id },
+        data: { name: existing.name ?? name },
+      });
+    } else {
+      user = await db.user.create({
+        data: {
+          email,
+          name,
+          passwordHash: hashPassword(randomBytes(24).toString('hex')),
+        },
+      });
+    }
+  } catch {
+    return NextResponse.json({ error: 'Could not create your workspace — try again' }, { status: 500 });
+  }
+
+  const { token, expiresAt } = await createSession(user.id);
+  const res = NextResponse.json({
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      plan: user.plan ?? 'FREE',
+    },
+    token,
+  });
+  res.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(expiresAt));
+  return res;
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: POST /api/auth/login
+ * ------------------------------------------------------------------------- */
+interface LoginBody {
+  email?: string;
+  password?: string;
+}
+
+async function authLoginPOST(req: NextRequest) {
+  let body: LoginBody;
+  try {
+    body = (await req.json()) as LoginBody;
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+  }
+
+  const email = (body.email ?? '').trim().toLowerCase();
+  const password = body.password ?? '';
+  if (!email || !password) {
+    return NextResponse.json({ error: 'Email and password are required' }, { status: 400 });
+  }
+
+  const user = await db.user.findUnique({ where: { email } }).catch(() => null);
+  if (!user || !verifyPassword(password, user.passwordHash)) {
+    return NextResponse.json({ error: 'Wrong email or password' }, { status: 401 });
+  }
+
+  const { token, expiresAt } = await createSession(user.id);
+  const res = NextResponse.json({
+    user: { id: user.id, email: user.email, name: user.name, plan: user.plan ?? 'FREE' },
+    token,
+  });
+  res.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(expiresAt));
+  return res;
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: POST /api/auth/logout
+ * ------------------------------------------------------------------------- */
+async function authLogoutPOST(req: NextRequest) {
+  const token = req.cookies.get(SESSION_COOKIE)?.value;
+  if (token) await destroySession(token).catch(() => {});
+  const res = NextResponse.json({ ok: true });
+  res.cookies.set(SESSION_COOKIE, '', clearedCookieOptions());
+  return res;
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: GET /api/auth/me
+ * ------------------------------------------------------------------------- */
+async function authMeGET(req: NextRequest) {
+  const user = await getSessionUser(req);
+  return NextResponse.json({ user });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: POST /api/auth/register
+ * ------------------------------------------------------------------------- */
+interface RegisterBody {
+  email?: string;
+  password?: string;
+  name?: string;
+}
+
+async function authRegisterPOST(req: NextRequest) {
+  let body: RegisterBody;
+  try {
+    body = (await req.json()) as RegisterBody;
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+  }
+
+  const email = (body.email ?? '').trim().toLowerCase();
+  const password = body.password ?? '';
+  const name = (body.name ?? '').trim().slice(0, 80) || email.split('@')[0] || null;
+
+  const invalid = validateCredentials(email, password);
+  if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
+
+  const existing = await db.user.findUnique({ where: { email } }).catch(() => null);
+  if (existing) {
+    return NextResponse.json(
+      { error: 'An account with this email already exists — sign in instead.' },
+      { status: 409 },
+    );
+  }
+
+  let user;
+  try {
+    user = await db.user.create({
+      data: { email, name, passwordHash: hashPassword(password) },
+    });
+  } catch {
+    return NextResponse.json({ error: 'Could not create your account — try again' }, { status: 500 });
+  }
+
+  const { token, expiresAt } = await createSession(user.id);
+  const res = NextResponse.json({
+    user: { id: user.id, email: user.email, name: user.name, plan: user.plan ?? 'FREE' },
+    token,
+  });
+  res.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(expiresAt));
+  return res;
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handlers: GET/POST /api/conversations
+ * ------------------------------------------------------------------------- */
+async function conversationsGET(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  const conversations = await db.conversation.findMany({
+    where: { userId: user.id },
+    orderBy: { updatedAt: 'desc' },
+    take: 200,
+    select: { id: true, title: true, createdAt: true, updatedAt: true },
+  });
+  return NextResponse.json({ conversations });
+}
+
+async function conversationsPOST(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  let title = 'New chat';
+  try {
+    const body = (await req.json()) as { title?: string };
+    if (body.title && body.title.trim()) title = body.title.trim().slice(0, 80);
+  } catch {
+    /* empty body is fine */
+  }
+  const conversation = await db.conversation.create({ data: { title, userId: user.id } });
+  return NextResponse.json({ conversation: { ...conversation, messages: [] } }, { status: 201 });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handlers: GET/PATCH/DELETE /api/conversations/<id>
+ * ------------------------------------------------------------------------- */
+function conversationsParseJsonArray<T>(raw: string | null): T[] | undefined {
+  try {
+    return raw ? (JSON.parse(raw) as T[]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function conversationsUnauthorized() {
+  return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+}
+
+async function conversationsDetailGET(req: NextRequest, id: string) {
+  const user = await getSessionUser(req);
+  if (!user) return conversationsUnauthorized();
+  const conversation = await db.conversation.findFirst({
+    where: { id, userId: user.id },
+    include: { messages: { orderBy: { createdAt: 'asc' } } },
+  });
+  if (!conversation) {
+    return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+  }
+  const messages: StoredMessage[] = conversation.messages.map((m) => ({
+    id: m.id,
+    role: m.role as StoredMessage['role'],
+    content: m.content,
+    attachments: conversationsParseJsonArray<AttachmentRef>(m.attachments),
+    toolCalls: conversationsParseJsonArray<ToolCallInfo>(m.toolCalls),
+    createdAt: m.createdAt.toISOString(),
+  }));
+  const detail: ConversationDetail = {
+    id: conversation.id,
+    title: conversation.title,
+    createdAt: conversation.createdAt.toISOString(),
+    updatedAt: conversation.updatedAt.toISOString(),
+    messages,
+  };
+  return NextResponse.json({ conversation: detail });
+}
+
+async function conversationsDetailPATCH(req: NextRequest, id: string) {
+  const user = await getSessionUser(req);
+  if (!user) return conversationsUnauthorized();
+  try {
+    const body = (await req.json()) as { title?: string };
+    if (!body.title?.trim()) {
+      return NextResponse.json({ error: 'title is required' }, { status: 400 });
+    }
+    const existing = await db.conversation.findFirst({ where: { id, userId: user.id } });
+    if (!existing) {
+      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+    }
+    const conversation = await db.conversation.update({
+      where: { id },
+      data: { title: body.title.trim().slice(0, 120) },
+    });
+    return NextResponse.json({ conversation });
+  } catch {
+    return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
+  }
+}
+
+async function conversationsDetailDELETE(req: NextRequest, id: string) {
+  const user = await getSessionUser(req);
+  if (!user) return conversationsUnauthorized();
+  try {
+    const existing = await db.conversation.findFirst({ where: { id, userId: user.id } });
+    if (!existing) {
+      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+    }
+    await db.conversation.delete({ where: { id } });
+    return NextResponse.json({ ok: true });
+  } catch {
+    return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: GET /api/files/<id>/raw  (binary download, content-type kept)
+ * ------------------------------------------------------------------------- */
+const FILES_RAW_MIME_BY_EXT: Record<string, string> = {
+  txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json',
+  js: 'text/javascript', mjs: 'text/javascript', cjs: 'text/javascript', ts: 'text/typescript',
+  tsx: 'text/typescript', jsx: 'text/javascript', py: 'text/x-python', rb: 'text/x-ruby',
+  go: 'text/x-go', rs: 'text/x-rust', java: 'text/x-java', c: 'text/x-c', cpp: 'text/x-c++',
+  html: 'text/html', htm: 'text/html', css: 'text/css', xml: 'application/xml',
+  yml: 'text/yaml', yaml: 'text/yaml', toml: 'text/plain', sh: 'text/x-sh',
+  svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+  gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/x-m4v',
+  mkv: 'video/x-matroska', avi: 'video/x-msvideo', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg',
+};
+
+function filesRawGuessMime(name: string): string {
+  const ext = name.split('.').pop()?.toLowerCase() ?? '';
+  return FILES_RAW_MIME_BY_EXT[ext] ?? 'application/octet-stream';
+}
+
+async function filesRawGET(req: NextRequest, id: string) {
+  const entry = req.nextUrl.searchParams.get('entry') ?? undefined;
+
+  const file = await getStoredFile(id);
+  if (!file) {
+    return new Response(JSON.stringify({ error: 'File not found' }), {
+      status: 404,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+
+  const abs = resolveUploadPath(file, entry || undefined);
+  if (!abs) {
+    return new Response(JSON.stringify({ error: 'Invalid file path' }), {
+      status: 400,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+
+  try {
+    const buf = await readFile(abs);
+    const mime = entry ? filesRawGuessMime(entry) : file.mime;
+    const download = req.nextUrl.searchParams.get('download') === '1';
+    const headers: Record<string, string> = {
+      'content-type': mime || 'application/octet-stream',
+      'content-disposition': `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(entry ?? file.name)}`,
+      'cache-control': 'private, max-age=3600',
+    };
+    return new Response(new Uint8Array(buf), { headers });
+  } catch {
+    return new Response(JSON.stringify({ error: 'File content not available' }), {
+      status: 404,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: POST /api/files/upload  (multipart upload)
+ * ------------------------------------------------------------------------- */
+async function filesUploadPOST(req: NextRequest) {
+  try {
+    const formData = await req.formData();
+    const file = formData.get('file');
+    if (!(file instanceof File)) {
+      return new Response(JSON.stringify({ error: 'Missing "file" field' }), {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    const { attachment } = await saveUploadedFile(file);
+    return new Response(JSON.stringify({ attachment }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  } catch (e) {
+    const err = e as Error & { status?: number };
+    const status = err.status ?? 500;
+    return new Response(JSON.stringify({ error: err.message || 'Upload failed' }), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handlers: GET/POST /api/host
+ * ------------------------------------------------------------------------- */
+interface PublishBody {
+  slug?: string;
+  entry?: string;
+}
+
+/** Lists the signed-in user's hosted sites. */
+async function hostGET(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  const sites = await db.hostedSite.findMany({
+    where: { userId: user.id },
+    orderBy: { createdAt: 'desc' },
+  });
+  return NextResponse.json({
+    sites: sites.map((s) => ({
+      id: s.id,
+      slug: s.slug,
+      url: `/s/${s.slug}`,
+      entryPath: s.entryPath,
+      status: s.status,
+      createdAt: s.createdAt.toISOString(),
+    })),
+  });
+}
+
+/** Publishes the current sandbox workspace as a hosted site. */
+async function hostPOST(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  let body: PublishBody = {};
+  try {
+    body = (await req.json()) as PublishBody;
+  } catch {
+    /* empty body allowed */
+  }
+
+  const count = await db.hostedSite.count({ where: { userId: user.id, status: 'ACTIVE' } });
+  if (count >= hostingQuotaFor(user.plan)) {
+    return NextResponse.json(
+      { error: 'Hosting quota reached for your plan — unpublish one in the Files panel to free a slot, or upgrade.' },
+      { status: 402 },
+    );
+  }
+
+  const files = await listWorkspaceFiles();
+  if (!files.length) return NextResponse.json({ error: 'Workspace is empty — nothing to publish' }, { status: 400 });
+
+  const entry = (body.entry ?? '').trim() || 'index.html';
+  const entryExists = files.some((f) => f.path === entry);
+  const firstHtml = files.find((f) => f.path.toLowerCase().endsWith('.html'));
+  if (!entryExists && !firstHtml) {
+    return NextResponse.json({ error: 'No HTML entry found — build an index.html first' }, { status: 400 });
+  }
+  const entryPath = entryExists ? entry : firstHtml!.path;
+
+  let slug = (body.slug ?? '').trim().toLowerCase().replace(/[^a-z0-9-_]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+  if (!slug) slug = `site-${randomBytes(3).toString('hex')}`;
+  if (/^(api|s|_next)$/.test(slug)) slug = `${slug}-app`;
+
+  const clash = await db.hostedSite.findUnique({ where: { slug } });
+  if (clash && clash.userId !== user.id) {
+    slug = `${slug}-${randomBytes(2).toString('hex')}`;
+  }
+
+  const site = clash && clash.userId === user.id
+    ? await db.hostedSite.update({
+        where: { id: clash.id },
+        data: { entryPath, status: 'ACTIVE', updatedAt: new Date() },
+      })
+    : await db.hostedSite.create({
+        data: { slug, userId: user.id, entryPath },
+      });
+
+  return NextResponse.json({
+    site: {
+      id: site.id,
+      slug: site.slug,
+      url: `/s/${site.slug}`,
+      entryPath: site.entryPath,
+      status: site.status,
+      createdAt: site.createdAt.toISOString(),
+    },
+    quota: hostingQuotaFor(user.plan),
+  });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: DELETE /api/host/<id>
+ * ------------------------------------------------------------------------- */
+/** Unpublishes (suspends) a hosted site owned by the signed-in user. */
+async function hostDetailDELETE(req: NextRequest, id: string) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  const site = await db.hostedSite.findUnique({ where: { id } });
+  if (!site || site.userId !== user.id) {
+    return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+  }
+
+  await db.hostedSite.delete({ where: { id } });
+  return NextResponse.json({ ok: true });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: GET /api/pc/connector
+ * ------------------------------------------------------------------------- */
+const PC_CONNECTOR_TOKEN_RE = /^dlx_live_[a-f0-9]+$/;
+
+/**
+ * Serves the Open Claude Connector script with the user's token and this deployment's
+ * origin PRE-CONFIGURED — the user just runs it, no flags needed.
+ * GET /api/pc/connector?token=dlx_live_...&name=My%20PC
+ */
+async function pcConnectorGET(req: NextRequest) {
+  const token = (req.nextUrl.searchParams.get('token') ?? '').trim();
+  const name = (req.nextUrl.searchParams.get('name') ?? 'My PC').slice(0, 60);
+
+  if (!PC_CONNECTOR_TOKEN_RE.test(token)) {
+    return NextResponse.json({ error: 'Invalid token' }, { status: 400 });
+  }
+
+  // The token must belong to the signed-in user (browser download).
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+  const record = await db.connectorToken.findUnique({ where: { token }, select: { userId: true, revoked: true } });
+  if (!record || record.revoked || record.userId !== user.id) {
+    return NextResponse.json({ error: 'Token not found for this account' }, { status: 404 });
+  }
+
+  const origin = req.nextUrl.origin;
+
+  const scriptPath = path.join(process.cwd(), 'connector', 'open-claude-connector.mjs');
+  let script: string;
+  try {
+    script = await readFile(scriptPath, 'utf8');
+  } catch {
+    // deployed environments may not ship the connector source; fall back to the public copy
+    try {
+      script = await readFile(path.join(process.cwd(), 'public', 'downloads', 'open-claude-connector.mjs'), 'utf8');
+    } catch {
+      return NextResponse.json({ error: 'Connector script not available in this deployment' }, { status: 404 });
+    }
+  }
+
+  const preset = `// Open Claude Connector — pre-configured for ${user.email} (${name})
+// Generated by Open Claude (${origin}). Treat this file like a password: it contains your connector token.
+process.env.DELU_TOKEN = ${JSON.stringify(token)};
+process.env.DELU_SERVER = ${JSON.stringify(origin)};
+process.env.DELU_NAME = ${JSON.stringify(name)};
+`;
+
+  // name override support inside the script: prefer DELU_NAME over hostname
+  const patched = script.replace(
+    "const pcName = args.name || os.hostname();",
+    "const pcName = args.name || process.env.DELU_NAME || os.hostname();"
+  );
+
+  const body = `${preset}\n${patched}`;
+
+  return new NextResponse(body, {
+    headers: {
+      'content-type': 'text/javascript; charset=utf-8',
+      'content-disposition': `attachment; filename="open-claude-connector-${name.replace(/[^a-zA-Z0-9-_]+/g, '-').toLowerCase() || 'pc'}.mjs"`,
+      'cache-control': 'no-store',
+    },
+  });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: GET /api/pc/list
+ * ------------------------------------------------------------------------- */
+const PC_LIST_BRIDGE_URL = 'http://127.0.0.1:3004';
+const PC_LIST_BRIDGE_SECRET = process.env.PC_BRIDGE_SECRET || 'delu-local-bridge-secret-v1';
+
+interface PcInfo {
+  code: string;
+  name: string;
+  connected: boolean;
+  createdAt: string;
+  lastSeen: string | null;
+}
+
+/** Lists the signed-in user's paired computers and their connection state. */
+async function pcListGET(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  try {
+    const res = await fetch(`${PC_LIST_BRIDGE_URL}/pcs?userId=${encodeURIComponent(user.id)}`, {
+      headers: { 'x-bridge-secret': PC_LIST_BRIDGE_SECRET },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) throw new Error('bridge error');
+    const data = (await res.json()) as { pcs: PcInfo[] };
+    return NextResponse.json({ pcs: data.pcs, available: true });
+  } catch {
+    return NextResponse.json({ pcs: [], available: false });
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handlers: GET/POST /api/pc/pair
+ * ------------------------------------------------------------------------- */
+const PC_PAIR_BRIDGE_URL = 'http://127.0.0.1:3004';
+const PC_PAIR_BRIDGE_SECRET = process.env.PC_BRIDGE_SECRET || 'delu-local-bridge-secret-v1';
+
+/** Public availability probe for the UI. */
+async function pcPairGET() {
+  try {
+    const res = await fetch(`${PC_PAIR_BRIDGE_URL}/health`, {
+      headers: { 'x-bridge-secret': PC_PAIR_BRIDGE_SECRET },
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!res.ok) throw new Error('bad status');
+    return NextResponse.json({ available: true });
+  } catch {
+    return NextResponse.json({ available: false });
+  }
+}
+
+/** Creates a pairing code bound to the signed-in user. */
+async function pcPairPOST(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  let name = 'My PC';
+  try {
+    const body = (await req.json()) as { name?: string };
+    if (body.name?.trim()) name = body.name.trim().slice(0, 60);
+  } catch {
+    /* default name */
+  }
+
+  try {
+    const res = await fetch(`${PC_PAIR_BRIDGE_URL}/pair`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-bridge-secret': PC_PAIR_BRIDGE_SECRET },
+      body: JSON.stringify({ userId: user.id, name }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) throw new Error('bridge rejected');
+    const data = (await res.json()) as { code: string; name: string };
+    return NextResponse.json({ code: data.code, name: data.name });
+  } catch {
+    return NextResponse.json({ error: 'Local bridge is not running (unavailable in this deployment). PC control requires the Open Claude sandbox environment.' }, { status: 503 });
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handlers: GET/POST/DELETE /api/pc/token
+ * ------------------------------------------------------------------------- */
+const PC_TOKEN_PREFIX = 'dlx_live_';
+
+function pcTokenListBody(userId: string) {
+  return db.connectorToken.findMany({
+    where: { userId, revoked: false },
+    orderBy: { createdAt: 'desc' },
+    select: {
+      id: true,
+      name: true,
+      token: true,
+      lastUsedAt: true,
+      createdAt: true,
+    },
+  });
+}
+
+/** Lists the user's connector tokens (full values — needed to copy into the CLI). */
+async function pcTokenGET(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+  return NextResponse.json({ tokens: await pcTokenListBody(user.id) });
+}
+
+/** Creates a new connector token. */
+async function pcTokenPOST(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  let name = 'My computer';
+  try {
+    const body = (await req.json()) as { name?: string };
+    if (body.name?.trim()) name = body.name.trim().slice(0, 60);
+  } catch {
+    /* empty body allowed */
+  }
+
+  const token = `${PC_TOKEN_PREFIX}${randomBytes(24).toString('hex')}`;
+  const created = await db.connectorToken.create({
+    data: { token, userId: user.id, name },
+  });
+
+  return NextResponse.json({
+    token: {
+      id: created.id,
+      name: created.name,
+      token: created.token,
+      lastUsedAt: null,
+      createdAt: created.createdAt.toISOString(),
+    },
+  });
+}
+
+/** Revokes a token by id. */
+async function pcTokenDELETE(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  const id = req.nextUrl.searchParams.get('id') ?? '';
+  if (!id) return NextResponse.json({ error: 'id is required' }, { status: 400 });
+
+  await db.connectorToken.updateMany({
+    where: { id, userId: user.id },
+    data: { revoked: true },
+  });
+  return NextResponse.json({ tokens: await pcTokenListBody(user.id) });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: POST /api/pc/validate
+ * ------------------------------------------------------------------------- */
+/**
+ * INTERNAL endpoint used by the PC bridge mini-service to validate a CLI
+ * connector token. Protected by the shared bridge secret — not for browsers.
+ */
+async function pcValidatePOST(req: NextRequest) {
+  const secret = req.headers.get('x-bridge-secret') ?? '';
+  const expected = process.env.PC_BRIDGE_SECRET || 'delu-local-bridge-secret-v1';
+  if (secret !== expected) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+
+  let body: { token?: string };
+  try {
+    body = (await req.json()) as { token?: string };
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+  }
+
+  const token = (body.token ?? '').trim();
+  if (!token) return NextResponse.json({ error: 'token is required' }, { status: 400 });
+
+  const record = await db.connectorToken.findUnique({
+    where: { token },
+    select: { id: true, userId: true, name: true, revoked: true },
+  });
+  if (!record || record.revoked) {
+    return NextResponse.json({ error: 'Invalid or revoked token' }, { status: 401 });
+  }
+
+  // fire-and-forget lastUsedAt update
+  void db.connectorToken
+    .update({ where: { id: record.id }, data: { lastUsedAt: new Date() } })
+    .catch(() => {});
+
+  return NextResponse.json({ userId: record.userId, name: record.name });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: POST /api/plans/checkout
+ * ------------------------------------------------------------------------- */
+interface CheckoutBody {
+  plan?: string;
+}
+
+const PLANS_CHECKOUT_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+
+/**
+ * Mock checkout (sandbox preview — no real payments). Validates the requested
+ * plan and activates it instantly for 30 days by writing it to the user row.
+ * Wire a real provider (Stripe/Razorpay) inside this route later; the client
+ * only depends on the { ok, plan } response shape.
+ */
+async function plansCheckoutPOST(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  let body: CheckoutBody;
+  try {
+    body = (await req.json()) as CheckoutBody;
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+  }
+
+  const requested = (body.plan ?? '').toUpperCase();
+  if (requested !== 'PRO' && requested !== 'MAX') {
+    return NextResponse.json({ error: 'Choose the Pro or Max plan' }, { status: 400 });
+  }
+
+  const def = planDef(requested);
+
+  // Mock checkout: activate instantly — no payment processor in this preview.
+  await db.user.update({
+    where: { id: user.id },
+    data: {
+      plan: def.id,
+      planExpiresAt: new Date(Date.now() + PLANS_CHECKOUT_TTL_MS),
+    },
+  });
+
+  return NextResponse.json({ ok: true, plan: def.id });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handlers: GET/POST/DELETE /api/plugins
+ * ------------------------------------------------------------------------- */
+/** Catalog + the user's configured state. */
+async function pluginsGET(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  const catalog = PLUGINS.map((p) => ({
+    id: p.id,
+    name: p.name,
+    category: p.category,
+    description: p.description,
+    icon: p.icon,
+    docsUrl: p.docsUrl,
+    keyless: p.auth === 'none',
+    fields: p.fields.map((x) => ({ name: x.name, label: x.label, placeholder: x.placeholder, secret: x.secret ?? false })),
+    actions: p.actions.map((a) => ({ id: a.id, name: a.name, description: a.description })),
+  }));
+
+  const rows = await db.pluginKey.findMany({ where: { userId: user.id } });
+  const configured: Record<string, { enabled: boolean; updatedAt: string }> = {};
+  for (const row of rows) {
+    configured[row.pluginId] = { enabled: row.enabled, updatedAt: row.updatedAt.toISOString() };
+  }
+
+  return NextResponse.json({ catalog, configured });
+}
+
+/** Save keys and/or toggle a plugin for this user. */
+async function pluginsPOST(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  let body: { pluginId?: string; keys?: Record<string, string>; enabled?: boolean };
+  try {
+    body = (await req.json()) as typeof body;
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+  }
+
+  const pluginId = (body.pluginId ?? '').trim().toLowerCase();
+  const plugin = PLUGINS.find((p) => p.id === pluginId);
+  if (!plugin) return NextResponse.json({ error: 'Unknown plugin' }, { status: 404 });
+
+  const existing = await db.pluginKey.findUnique({
+    where: { userId_pluginId: { userId: user.id, pluginId } },
+  });
+
+  // Merge keys: omitted keys preserve stored ones (so toggling doesn't wipe).
+  const incoming = body.keys ?? {};
+  const cleaned: Record<string, string> = {};
+  for (const field of plugin.fields) {
+    const v = String(incoming[field.name] ?? '').trim();
+    if (v) cleaned[field.name] = v;
+  }
+  const mergedKeys =
+    Object.keys(cleaned).length > 0
+      ? JSON.stringify({ ...((JSON.parse(existing?.keysJson ?? '{}') as Record<string, string>) ?? {}), ...cleaned })
+      : existing?.keysJson ?? '{}';
+
+  // A keyed plugin must have all fields filled to be enabled.
+  const parsedKeys = JSON.parse(mergedKeys) as Record<string, string>;
+  const allFilled = plugin.auth === 'none' || plugin.fields.every((x) => (parsedKeys[x.name] ?? '').trim().length > 0);
+  const enabled = body.enabled === undefined ? existing?.enabled ?? true : body.enabled;
+  if (enabled && !allFilled) {
+    return NextResponse.json(
+      { error: `Missing credentials: ${plugin.fields.filter((x) => !(parsedKeys[x.name] ?? '').trim()).map((x) => x.label).join(', ')}` },
+      { status: 400 },
+    );
+  }
+
+  const data = { keysJson: mergedKeys, enabled };
+  await db.pluginKey.upsert({
+    where: { userId_pluginId: { userId: user.id, pluginId } },
+    update: data,
+    create: { userId: user.id, pluginId, ...data },
+  });
+
+  return NextResponse.json({ ok: true });
+}
+
+/** Remove a stored key. */
+async function pluginsDELETE(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  const pluginId = req.nextUrl.searchParams.get('pluginId')?.trim().toLowerCase() ?? '';
+  if (!pluginId) return NextResponse.json({ error: 'pluginId is required' }, { status: 400 });
+
+  await db.pluginKey.deleteMany({ where: { userId: user.id, pluginId } });
+  return NextResponse.json({ ok: true });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handlers: GET/POST/PUT /api/sandbox/files
+ * ------------------------------------------------------------------------- */
+// GET   /api/sandbox/files                  -> list workspace files
+// POST  /api/sandbox/files { path }         -> read a workspace file as text
+// PUT   /api/sandbox/files { path, content }-> write a workspace file (IDE editor save)
+async function sandboxFilesGET() {
+  const files = await listWorkspaceFiles();
+  return new Response(JSON.stringify({ files }), {
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+async function sandboxFilesPOST(req: NextRequest) {
+  try {
+    const body = (await req.json()) as { path?: string };
+    const r = await readWorkspaceFile(body.path ?? '');
+    return new Response(JSON.stringify(r), {
+      status: r.ok ? 200 : 404,
+      headers: { 'content-type': 'application/json' },
+    });
+  } catch {
+    return new Response(JSON.stringify({ ok: false, error: 'Invalid request' }), {
+      status: 400,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+}
+
+async function sandboxFilesPUT(req: NextRequest) {
+  try {
+    const body = (await req.json()) as { path?: string; content?: string };
+    if (typeof body.content !== 'string') {
+      return new Response(JSON.stringify({ ok: false, error: 'content is required' }), {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    const r = await writeWorkspaceFile(body.path ?? '', body.content);
+    return new Response(JSON.stringify(r), {
+      status: r.ok ? 200 : 400,
+      headers: { 'content-type': 'application/json' },
+    });
+  } catch {
+    return new Response(JSON.stringify({ ok: false, error: 'Invalid request' }), {
+      status: 400,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: GET /api/sandbox/files/raw  (media streaming with Range)
+ * ------------------------------------------------------------------------- */
+const SANDBOX_RAW_MEDIA_MIME_BY_EXT: Record<string, string> = {
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+  m4v: 'video/x-m4v',
+  mkv: 'video/x-matroska',
+  avi: 'video/x-msvideo',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  m4a: 'audio/mp4',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  gif: 'image/gif',
+  webp: 'image/webp',
+};
+
+function sandboxRawNodeStreamToWeb(file: string, start?: number, end?: number): ReadableStream<Uint8Array> {
+  const stream = createReadStream(file, start !== undefined ? { start, end } : undefined);
+  return Readable.toWeb(stream) as ReadableStream<Uint8Array>;
+}
+
+/**
+ * GET /api/sandbox/files/raw?path=videos/clip.mp4
+ * Streams a workspace media file (video/audio/image) with proper content-type
+ * and Range support so <video> seeking works.
+ */
+async function sandboxFilesRawGET(req: NextRequest) {
+  const rel = (req.nextUrl.searchParams.get('path') ?? '')
+    .replace(/\\/g, '/')
+    .replace(/^\/+/, '')
+    .trim();
+  if (!rel || rel.split('/').includes('..')) {
+    return new Response(JSON.stringify({ error: 'Invalid path' }), { status: 400, headers: { 'content-type': 'application/json' } });
+  }
+  const ext = rel.split('.').pop()?.toLowerCase() ?? '';
+  const mime = SANDBOX_RAW_MEDIA_MIME_BY_EXT[ext];
+  if (!mime) {
+    return new Response(JSON.stringify({ error: 'Not a previewable media type' }), { status: 415, headers: { 'content-type': 'application/json' } });
+  }
+  const abs = path.join(WORKSPACE_ROOT, rel);
+  const rootAbs = WORKSPACE_ROOT + path.sep;
+  if (!abs.startsWith(rootAbs)) {
+    return new Response(JSON.stringify({ error: 'Invalid path' }), { status: 400, headers: { 'content-type': 'application/json' } });
+  }
+
+  let size: number;
+  try {
+    size = (await stat(abs)).size;
+  } catch {
+    return new Response(JSON.stringify({ error: 'File not found' }), { status: 404, headers: { 'content-type': 'application/json' } });
+  }
+
+  const range = req.headers.get('range');
+  if (range) {
+    const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+    if (m) {
+      let start = m[1] ? Number(m[1]) : 0;
+      let end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+      if (!m[1] && m[2]) {
+        start = Math.max(size - Number(m[2]), 0);
+        end = size - 1;
+      }
+      if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= size) {
+        return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } });
+      }
+      return new Response(sandboxRawNodeStreamToWeb(abs, start, end), {
+        status: 206,
+        headers: {
+          'content-type': mime,
+          'content-length': String(end - start + 1),
+          'content-range': `bytes ${start}-${end}/${size}`,
+          'accept-ranges': 'bytes',
+          'cache-control': 'no-store',
+        },
+      });
+    }
+  }
+
+  return new Response(sandboxRawNodeStreamToWeb(abs), {
+    status: 200,
+    headers: {
+      'content-type': mime,
+      'content-length': String(size),
+      'accept-ranges': 'bytes',
+      'cache-control': 'no-store',
+    },
+  });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handlers: GET/POST/DELETE /api/sandbox/ports
+ * ------------------------------------------------------------------------- */
+/** Lists agent-run dev servers in the sandbox workspace. */
+async function sandboxPortsGET(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+  const servers = await listDevServers();
+  return NextResponse.json({
+    servers,
+    portRange: { min: DEV_PORT_MIN, max: DEV_PORT_MAX },
+  });
+}
+
+/** Starts a dev server (same guardrails as the agent tool). */
+async function sandboxPortsPOST(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+  const body = (await req.json().catch(() => ({}))) as { command?: string; port?: number };
+  const result = await startDevServer(String(body.command ?? ''), Number(body.port ?? 0));
+  if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
+  return NextResponse.json({ server: result.info });
+}
+
+/** Stops a dev server by port. */
+async function sandboxPortsDELETE(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+  const port = Number(req.nextUrl.searchParams.get('port') ?? 0);
+  const result = await stopDevServer(port);
+  if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
+  return NextResponse.json({ ok: true });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: GET /api/sandbox/preview
+ * ------------------------------------------------------------------------- */
+const SANDBOX_PREVIEW_MIME_BY_EXT: Record<string, string> = {
+  html: 'text/html; charset=utf-8',
+  htm: 'text/html; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  js: 'text/javascript; charset=utf-8',
+  mjs: 'text/javascript; charset=utf-8',
+  json: 'application/json; charset=utf-8',
+  svg: 'image/svg+xml',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  ico: 'image/x-icon',
+  txt: 'text/plain; charset=utf-8',
+  md: 'text/plain; charset=utf-8',
+  woff: 'font/woff',
+  woff2: 'font/woff2',
+  mp3: 'audio/mpeg',
+  mp4: 'video/mp4',
+};
+
+/**
+ * Serves a raw file from the sandbox workspace for the Preview iframe.
+ * Path-safe: the resolved file must stay inside the workspace root.
+ */
+async function sandboxPreviewGET(req: NextRequest) {
+  const rel = req.nextUrl.searchParams.get('path') ?? '';
+  if (!rel) {
+    return new Response(JSON.stringify({ error: 'path is required' }), {
+      status: 400,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+
+  const abs = path.resolve(WORKSPACE_ROOT, rel);
+  if (!abs.startsWith(path.resolve(WORKSPACE_ROOT) + path.sep) && abs !== path.resolve(WORKSPACE_ROOT)) {
+    return new Response(JSON.stringify({ error: 'Invalid path' }), {
+      status: 400,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+
+  try {
+    const st = await stat(abs);
+    if (!st.isFile()) throw new Error('not a file');
+    const buf = await readFile(abs);
+    const ext = path.extname(abs).slice(1).toLowerCase();
+    const mime = SANDBOX_PREVIEW_MIME_BY_EXT[ext] ?? 'application/octet-stream';
+    return new Response(new Uint8Array(buf), {
+      headers: {
+        'content-type': mime,
+        'cache-control': 'no-cache',
+        'x-frame-options': 'SAMEORIGIN',
+      },
+    });
+  } catch {
+    return new Response(JSON.stringify({ error: 'File not found in workspace' }), {
+      status: 404,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: POST /api/sandbox/run
+ * ------------------------------------------------------------------------- */
+async function sandboxRunPOST(req: NextRequest) {
+  try {
+    const body = (await req.json()) as { language?: string; code?: string };
+    const language: SandboxLanguage = body.language === 'python' ? 'python' : 'javascript';
+    const result = await runCode(language, body.code ?? '');
+    return new Response(JSON.stringify(result), {
+      headers: { 'content-type': 'application/json' },
+    });
+  } catch (e) {
+    return new Response(
+      JSON.stringify({ ok: false, stdout: '', stderr: '', durationMs: 0, error: e instanceof Error ? e.message : 'Sandbox error' }),
+      { status: 500, headers: { 'content-type': 'application/json' } }
+    );
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handlers: GET/POST /api/schedule
+ * ------------------------------------------------------------------------- */
+interface ScheduleTaskRow {
+  id: string;
+  title: string;
+  prompt: string;
+  scheduleKind: string;
+  runAt: Date | null;
+  intervalMinutes: number | null;
+  status: string;
+  lastRunAt: Date | null;
+  nextRunAt: Date | null;
+  lastResult: string | null;
+  lastStatus: string | null;
+  createdAt: Date;
+}
+
+function scheduleToView(t: ScheduleTaskRow): ScheduledTaskView {
+  return {
+    id: t.id,
+    title: t.title,
+    prompt: t.prompt,
+    scheduleKind: (t.scheduleKind === 'recurring' ? 'recurring' : 'one_time') as ScheduleKind,
+    runAt: t.runAt?.toISOString() ?? null,
+    intervalMinutes: t.intervalMinutes ?? null,
+    status: (['active', 'paused', 'done'].includes(t.status) ? t.status : 'active') as ScheduledTaskView['status'],
+    lastRunAt: t.lastRunAt?.toISOString() ?? null,
+    nextRunAt: t.nextRunAt?.toISOString() ?? null,
+    lastResult: t.lastResult,
+    lastStatus: (t.lastStatus === 'ok' || t.lastStatus === 'error' ? t.lastStatus : null),
+    createdAt: t.createdAt.toISOString(),
+  };
+}
+
+/** Lists the signed-in user's scheduled agent runs. */
+async function scheduleGET(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  const tasks = await db.scheduledTask.findMany({
+    where: { userId: user.id },
+    orderBy: { createdAt: 'desc' },
+    take: 100,
+  });
+  return NextResponse.json({ tasks: tasks.map(scheduleToView) });
+}
+
+interface ScheduleCreateBody {
+  title?: string;
+  prompt?: string;
+  scheduleKind?: ScheduleKind;
+  /** ISO datetime for one-time runs. */
+  runAt?: string;
+  /** Minutes between runs for recurring schedules (min 10). */
+  intervalMinutes?: number;
+}
+
+/** Creates a scheduled agent run. */
+async function schedulePOST(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  let body: ScheduleCreateBody;
+  try {
+    body = (await req.json()) as ScheduleCreateBody;
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+  }
+
+  const title = (body.title ?? '').trim().slice(0, 120);
+  const prompt = (body.prompt ?? '').trim().slice(0, 8000);
+  if (!title) return NextResponse.json({ error: 'Title is required' }, { status: 400 });
+  if (!prompt) return NextResponse.json({ error: 'Prompt is required' }, { status: 400 });
+
+  const kind: ScheduleKind = body.scheduleKind === 'recurring' ? 'recurring' : 'one_time';
+  let runAt: Date | null = null;
+  let intervalMinutes: number | null = null;
+
+  if (kind === 'one_time') {
+    if (!body.runAt) return NextResponse.json({ error: 'Pick a date and time' }, { status: 400 });
+    runAt = new Date(body.runAt);
+    if (Number.isNaN(runAt.getTime())) {
+      return NextResponse.json({ error: 'Invalid date/time' }, { status: 400 });
+    }
+  } else {
+    intervalMinutes = Math.max(10, Math.min(60 * 24 * 7, Math.round(body.intervalMinutes ?? 60)));
+    runAt = new Date(Date.now() + intervalMinutes * 60_000);
+  }
+
+  const active = await db.scheduledTask.count({ where: { userId: user.id, status: 'active' } });
+  if (active >= 20) {
+    return NextResponse.json(
+      { error: 'Schedule limit reached (20 active tasks) — pause or delete some first.' },
+      { status: 400 },
+    );
+  }
+
+  const task = await db.scheduledTask.create({
+    data: {
+      userId: user.id,
+      title,
+      prompt,
+      scheduleKind: kind,
+      runAt,
+      intervalMinutes,
+      status: 'active',
+      nextRunAt: runAt,
+    },
+  });
+
+  return NextResponse.json({ task: scheduleToView(task) }, { status: 201 });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handlers: PATCH/DELETE /api/schedule/<id>
+ * ------------------------------------------------------------------------- */
+/** Pauses / resumes / edits a scheduled task (owner only). */
+async function scheduleDetailPATCH(req: NextRequest, id: string) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  const task = await db.scheduledTask.findFirst({ where: { id, userId: user.id } });
+  if (!task) return NextResponse.json({ error: 'Task not found' }, { status: 404 });
+
+  let body: { status?: string; title?: string; prompt?: string };
+  try {
+    body = (await req.json()) as { status?: string; title?: string; prompt?: string };
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+  }
+
+  const data: Record<string, unknown> = {};
+  if (body.status === 'paused' || body.status === 'active') {
+    data.status = body.status;
+    // Resuming a one-time task whose time already passed: push it forward so
+    // it fires on the next tick rather than instantly.
+    if (body.status === 'active' && task.scheduleKind === 'one_time') {
+      const next = task.runAt && task.runAt.getTime() > Date.now() ? task.runAt : new Date(Date.now() + 60_000);
+      data.runAt = next;
+      data.nextRunAt = next;
+    }
+  }
+  if (typeof body.title === 'string' && body.title.trim()) data.title = body.title.trim().slice(0, 120);
+  if (typeof body.prompt === 'string' && body.prompt.trim()) data.prompt = body.prompt.trim().slice(0, 8000);
+
+  const updated = await db.scheduledTask.update({ where: { id }, data });
+  return NextResponse.json({ ok: true, status: updated.status });
+}
+
+/** Deletes a scheduled task (owner only). */
+async function scheduleDetailDELETE(req: NextRequest, id: string) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  const task = await db.scheduledTask.findFirst({ where: { id, userId: user.id } });
+  if (!task) return NextResponse.json({ error: 'Task not found' }, { status: 404 });
+
+  await db.scheduledTask.delete({ where: { id } });
+  return NextResponse.json({ ok: true });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: POST /api/schedule/run
+ * ------------------------------------------------------------------------- */
+/**
+ * Executes due scheduled tasks for the signed-in user, headlessly: each task's
+ * prompt is run through the real agent (tools included) and the final report
+ * is stored on the task. The app pings this every minute while open; external
+ * cron can also drive it with a bearer token.
+ */
+async function scheduleRunPOST(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  // One run at a time per server instance — the ticker fires every minute and
+  // runs can be slow; skip if the previous tick is still working.
+  const g = globalThis as unknown as { __ocScheduleRunning?: boolean };
+  if (g.__ocScheduleRunning) {
+    return NextResponse.json({ ok: true, skipped: true, ran: [] });
+  }
+  g.__ocScheduleRunning = true;
+
+  const ran: { id: string; title: string; status: 'ok' | 'error' }[] = [];
+
+  try {
+    const due = await db.scheduledTask.findMany({
+      where: {
+        userId: user.id,
+        status: 'active',
+        OR: [{ nextRunAt: { lte: new Date() } }, { runAt: { lte: new Date() } }],
+      },
+      orderBy: { nextRunAt: 'asc' },
+      take: 2, // at most two agent runs per tick — each can take minutes
+    });
+
+    for (const task of due) {
+      await db.scheduledTask.update({
+        where: { id: task.id },
+        data: { nextRunAt: new Date(Date.now() + 90_000) }, // claim: push out while running
+      });
+
+      const state: RunState = { text: '', toolCalls: [], usage: {} };
+      try {
+        await runAgent({
+          settings: { provider: 'zai', apiKey: '', baseUrl: '', model: '', deepThink: true },
+          history: [] as StoredMessage[],
+          userText: task.prompt,
+          fileIds: [],
+          emit: (_e: ChatStreamEvent) => {}, // headless — no stream consumer
+          signal: new AbortController().signal,
+          state,
+          userId: user.id,
+          userPlan: user.plan,
+        });
+        const result = state.text.trim() || '(no output produced)';
+        await db.scheduledTask.update({
+          where: { id: task.id },
+          data: {
+            lastRunAt: new Date(),
+            lastStatus: 'ok',
+            lastResult: result.slice(0, 20_000),
+          },
+        });
+        ran.push({ id: task.id, title: task.title, status: 'ok' });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        await db.scheduledTask.update({
+          where: { id: task.id },
+          data: {
+            lastRunAt: new Date(),
+            lastStatus: 'error',
+            lastResult: `Run failed: ${msg}`.slice(0, 20_000),
+          },
+        });
+        ran.push({ id: task.id, title: task.title, status: 'error' });
+      }
+
+      // Schedule the next occurrence.
+      if (task.scheduleKind === 'recurring' && task.intervalMinutes) {
+        const next = new Date(Date.now() + task.intervalMinutes * 60_000);
+        await db.scheduledTask.update({
+          where: { id: task.id },
+          data: { nextRunAt: next, runAt: next },
+        });
+      } else {
+        await db.scheduledTask.update({
+          where: { id: task.id },
+          data: { status: 'done', nextRunAt: null },
+        });
+      }
+    }
+
+    return NextResponse.json({ ok: true, ran });
+  } finally {
+    g.__ocScheduleRunning = false;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: GET /api/skills
+ * ------------------------------------------------------------------------- */
+/**
+ * Public index of the agent skill library (read-only).
+ * GET /api/skills                 -> categories + counts + total
+ * GET /api/skills?q=video srt     -> fuzzy search results
+ */
+async function skillsGET(req: NextRequest) {
+  const q = (req.nextUrl.searchParams.get('q') ?? '').trim();
+
+  if (q) {
+    const results = findSkills(q, 24).map((s) => ({
+      id: s.id,
+      name: s.name,
+      category: s.category,
+      description: s.description,
+    }));
+    return NextResponse.json({ query: q, total: countSkills(), results });
+  }
+
+  const byCategory = skillsByCategory();
+  const categories = Object.entries(byCategory)
+    .map(([category, list]) => ({
+      category,
+      count: list.length,
+      samples: list.slice(0, 6).map((s) => ({ id: s.id, name: s.name, description: s.description })),
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  return NextResponse.json({ total: countSkills(), categories });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: GET /api/usage
+ * ------------------------------------------------------------------------- */
+async function usageGET(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  const summary = await getUsageSummary(user.id);
+  if (!summary) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+  return NextResponse.json({ usage: summary });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: POST /api/voice/speak
+ * ------------------------------------------------------------------------- */
+async function voiceSpeakPOST(req: NextRequest) {
+  try {
+    const user = await getSessionUser(req);
+    if (!user) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+
+    const body = (await req.json().catch(() => null)) as
+      | { text?: string }
+      | null;
+    const text = (body?.text ?? '').toString().trim();
+    if (!text) {
+      return new Response(JSON.stringify({ error: 'Missing "text" field' }), {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+
+    // Cap the payload — TTS handles at most 4000 characters per request.
+    const clipped = text.slice(0, 4000);
+
+    const zai = await ZAI.create();
+    const res = (await zai.audio.tts.create({
+      input: clipped,
+      speed: 1,
+      response_format: 'mp3',
+    })) as unknown as Response;
+
+    const buf = Buffer.from(await (res as Response).arrayBuffer());
+    if (buf.length === 0) {
+      return new Response(JSON.stringify({ error: 'Empty audio from TTS' }), {
+        status: 502,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+
+    return new Response(buf as unknown as BodyInit, {
+      status: 200,
+      headers: {
+        'content-type': 'audio/mpeg',
+        'cache-control': 'no-store',
+      },
+    });
+  } catch (e) {
+    const err = e as Error;
+    return new Response(
+      JSON.stringify({ error: err.message || 'Speech synthesis failed' }),
+      {
+        status: 500,
+        headers: { 'content-type': 'application/json' },
+      },
+    );
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: POST /api/voice/transcribe
+ * ------------------------------------------------------------------------- */
+async function voiceTranscribePOST(req: NextRequest) {
+  try {
+    const user = await getSessionUser(req);
+    if (!user) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+
+    const form = await req.formData();
+    const file = form.get('audio') as File | null;
+    if (!file) {
+      return new Response(JSON.stringify({ error: 'Missing "audio" field' }), {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+
+    const buf = Buffer.from(await file.arrayBuffer());
+    if (buf.length === 0) {
+      return new Response(JSON.stringify({ error: 'Empty audio recording' }), {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    const b64 = buf.toString('base64');
+
+    const zai = await ZAI.create();
+    const res = await zai.audio.asr.create({ file_base64: b64 });
+
+    // Defensive extraction — the SDK response shape may vary.
+    const payload = (res ?? {}) as {
+      text?: string;
+      data?: { text?: string };
+    };
+    const text =
+      (payload.text ?? payload.data?.text ?? '').toString().trim();
+
+    return new Response(JSON.stringify({ text }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  } catch (e) {
+    const err = e as Error;
+    return new Response(
+      JSON.stringify({ error: err.message || 'Transcription failed' }),
+      {
+        status: 500,
+        headers: { 'content-type': 'application/json' },
+      },
+    );
+  }
+}
+
+/* ===========================================================================
+ * Router — resolves seg[] to a canonical route key, then per-method tables.
+ * ========================================================================== */
+type SegCtx = { params: Promise<{ seg: string[] }> };
+
+type RouteKey =
+  | 'auth/device'
+  | 'auth/login'
+  | 'auth/logout'
+  | 'auth/me'
+  | 'auth/register'
+  | 'conversations'
+  | 'conversations/detail'
+  | 'files/raw'
+  | 'files/upload'
+  | 'host'
+  | 'host/detail'
+  | 'pc/connector'
+  | 'pc/list'
+  | 'pc/pair'
+  | 'pc/token'
+  | 'pc/validate'
+  | 'plans/checkout'
+  | 'plugins'
+  | 'sandbox/files'
+  | 'sandbox/files/raw'
+  | 'sandbox/ports'
+  | 'sandbox/preview'
+  | 'sandbox/run'
+  | 'schedule'
+  | 'schedule/detail'
+  | 'schedule/run'
+  | 'skills'
+  | 'usage'
+  | 'voice/speak'
+  | 'voice/transcribe';
+
+function notFound() {
+  return NextResponse.json({ error: 'Not found' }, { status: 404 });
+}
+
+function methodNotAllowed() {
+  return NextResponse.json({ error: 'Method not allowed' }, { status: 405 });
+}
+
+function resolveRoute(seg: string[]): { key: RouteKey; id: string } | null {
+  const p1 = seg[1] ?? '';
+  switch (seg[0]) {
+    case 'auth':
+      if (seg.length === 2) {
+        if (p1 === 'device' || p1 === 'login' || p1 === 'logout' || p1 === 'me' || p1 === 'register') {
+          return { key: `auth/${p1}` as RouteKey, id: '' };
+        }
+      }
+      return null;
+    case 'conversations':
+      if (seg.length === 1) return { key: 'conversations', id: '' };
+      if (seg.length === 2) return { key: 'conversations/detail', id: p1 };
+      return null;
+    case 'files':
+      if (seg.length === 3 && seg[2] === 'raw') return { key: 'files/raw', id: p1 };
+      if (seg.length === 2 && p1 === 'upload') return { key: 'files/upload', id: '' };
+      return null;
+    case 'host':
+      if (seg.length === 1) return { key: 'host', id: '' };
+      if (seg.length === 2) return { key: 'host/detail', id: p1 };
+      return null;
+    case 'pc':
+      if (seg.length === 2) {
+        if (p1 === 'connector' || p1 === 'list' || p1 === 'pair' || p1 === 'token' || p1 === 'validate') {
+          return { key: `pc/${p1}` as RouteKey, id: '' };
+        }
+      }
+      return null;
+    case 'plans':
+      if (seg.length === 2 && p1 === 'checkout') return { key: 'plans/checkout', id: '' };
+      return null;
+    case 'plugins':
+      if (seg.length === 1) return { key: 'plugins', id: '' };
+      return null;
+    case 'sandbox':
+      if (seg.length === 2 && (p1 === 'files' || p1 === 'ports' || p1 === 'preview' || p1 === 'run')) {
+        return { key: `sandbox/${p1}` as RouteKey, id: '' };
+      }
+      if (seg.length === 3 && p1 === 'files' && seg[2] === 'raw') return { key: 'sandbox/files/raw', id: '' };
+      return null;
+    case 'schedule':
+      if (seg.length === 1) return { key: 'schedule', id: '' };
+      if (seg.length === 2) {
+        return p1 === 'run' ? { key: 'schedule/run', id: '' } : { key: 'schedule/detail', id: p1 };
+      }
+      return null;
+    case 'skills':
+      if (seg.length === 1) return { key: 'skills', id: '' };
+      return null;
+    case 'usage':
+      if (seg.length === 1) return { key: 'usage', id: '' };
+      return null;
+    case 'voice':
+      if (seg.length === 2 && (p1 === 'speak' || p1 === 'transcribe')) {
+        return { key: `voice/${p1}` as RouteKey, id: '' };
+      }
+      return null;
+    default:
+      return null;
+  }
+}
+
+type Handler = (req: NextRequest, id: string) => Promise<Response>;
+
+const GET_HANDLERS: Partial<Record<RouteKey, Handler>> = {
+  'auth/me': authMeGET,
+  'conversations': conversationsGET,
+  'conversations/detail': conversationsDetailGET,
+  'files/raw': filesRawGET,
+  'host': hostGET,
+  'pc/connector': pcConnectorGET,
+  'pc/list': pcListGET,
+  'pc/pair': () => pcPairGET(),
+  'pc/token': pcTokenGET,
+  'plugins': pluginsGET,
+  'sandbox/files': () => sandboxFilesGET(),
+  'sandbox/files/raw': sandboxFilesRawGET,
+  'sandbox/ports': sandboxPortsGET,
+  'sandbox/preview': sandboxPreviewGET,
+  'schedule': scheduleGET,
+  'skills': skillsGET,
+  'usage': usageGET,
+};
+
+const POST_HANDLERS: Partial<Record<RouteKey, Handler>> = {
+  'auth/device': authDevicePOST,
+  'auth/login': authLoginPOST,
+  'auth/logout': authLogoutPOST,
+  'auth/register': authRegisterPOST,
+  'conversations': conversationsPOST,
+  'files/upload': filesUploadPOST,
+  'host': hostPOST,
+  'pc/pair': pcPairPOST,
+  'pc/token': pcTokenPOST,
+  'pc/validate': pcValidatePOST,
+  'plans/checkout': plansCheckoutPOST,
+  'plugins': pluginsPOST,
+  'sandbox/files': sandboxFilesPOST,
+  'sandbox/ports': sandboxPortsPOST,
+  'sandbox/run': sandboxRunPOST,
+  'schedule': schedulePOST,
+  'schedule/run': scheduleRunPOST,
+  'voice/speak': voiceSpeakPOST,
+  'voice/transcribe': voiceTranscribePOST,
+};
+
+const PUT_HANDLERS: Partial<Record<RouteKey, Handler>> = {
+  'sandbox/files': sandboxFilesPUT,
+};
+
+const PATCH_HANDLERS: Partial<Record<RouteKey, Handler>> = {
+  'conversations/detail': conversationsDetailPATCH,
+  'schedule/detail': scheduleDetailPATCH,
+};
+
+const DELETE_HANDLERS: Partial<Record<RouteKey, Handler>> = {
+  'conversations/detail': conversationsDetailDELETE,
+  'host/detail': hostDetailDELETE,
+  'pc/token': pcTokenDELETE,
+  'plugins': pluginsDELETE,
+  'sandbox/ports': sandboxPortsDELETE,
+  'schedule/detail': scheduleDetailDELETE,
+};
+
+const HANDLERS_BY_METHOD: Record<string, Partial<Record<RouteKey, Handler>>> = {
+  GET: GET_HANDLERS,
+  POST: POST_HANDLERS,
+  PUT: PUT_HANDLERS,
+  PATCH: PATCH_HANDLERS,
+  DELETE: DELETE_HANDLERS,
+};
+
+async function dispatchApi(req: NextRequest, seg: string[], method: string): Promise<Response> {
+  const route = resolveRoute(seg);
+  if (!route) return notFound();
+  const handler = HANDLERS_BY_METHOD[method]?.[route.key];
+  if (!handler) return methodNotAllowed();
+  return handler(req, route.id);
+}
+
+export async function GET(req: NextRequest, ctx: SegCtx) {
+  const { seg } = await ctx.params;
+  return dispatchApi(req, seg ?? [], 'GET');
+}
+
+export async function POST(req: NextRequest, ctx: SegCtx) {
+  const { seg } = await ctx.params;
+  return dispatchApi(req, seg ?? [], 'POST');
+}
+
+export async function PUT(req: NextRequest, ctx: SegCtx) {
+  const { seg } = await ctx.params;
+  return dispatchApi(req, seg ?? [], 'PUT');
+}
+
+export async function PATCH(req: NextRequest, ctx: SegCtx) {
+  const { seg } = await ctx.params;
+  return dispatchApi(req, seg ?? [], 'PATCH');
+}
+
+export async function DELETE(req: NextRequest, ctx: SegCtx) {
+  const { seg } = await ctx.params;
+  return dispatchApi(req, seg ?? [], 'DELETE');
+}
