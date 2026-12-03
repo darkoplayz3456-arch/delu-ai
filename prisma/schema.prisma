@@ -26,26 +26,23 @@ model User {
   conversations Conversation[]
   sessions      Session[]
   usage         UsageEvent[]
+  memories      AgentMemory[]
   connectorTokens ConnectorToken[]
   hostedSites   HostedSite[]
 
   @@schema("delu")
 }
 
-model OtpCode {
-  id         String    @id @default(cuid())
-  email      String
-  codeHash   String
-  purpose    String // signup | login
-  payload    String? // JSON object with name and passwordHash for signup
-  attempts   Int       @default(0)
-  ipHash     String?
-  expiresAt  DateTime
-  consumedAt DateTime?
-  createdAt  DateTime  @default(now())
+// Agent long-term memory (Manus-style): durable facts, preferences and
+// project context the agent saves across conversations.
+model AgentMemory {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  content   String
+  createdAt DateTime @default(now())
 
-  @@index([email, createdAt])
-  @@index([ipHash, createdAt])
+  @@index([userId, createdAt])
   @@schema("delu")
 }
 

@@ -182,6 +182,32 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'save_memory',
+    description:
+      'Save a durable fact, preference or project context to your long-term memory (persists across ALL conversations with this user). ' +
+      'Use when the user shares something worth remembering: their name, stack/tooling preferences, ongoing projects, goals, recurring conventions, feedback about how they like work done. ' +
+      'Do NOT save secrets/credentials, one-off chat details, or information that only matters inside the current task. Keep each memory a single concise sentence.',
+    parameters: {
+      type: 'object',
+      properties: {
+        content: { type: 'string', description: 'One concise sentence to remember forever, e.g. "User prefers Tailwind + shadcn/ui and dark themes"' },
+      },
+      required: ['content'],
+    },
+  },
+  {
+    name: 'recall_memories',
+    description:
+      'Read everything currently stored in your long-term memory about this user. Use when you need past context (their preferences, projects, previous work) to inform the current task.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Optional filter substring — only return memories containing it' },
+      },
+      required: [],
+    },
+  },
+  {
     name: 'create_zip',
     description:
       'Package files from the persistent sandbox workspace into a downloadable ZIP archive and give the user a download link. ' +
@@ -400,10 +426,39 @@ const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
 
 // ---------------- system prompt ----------------
 
-function buildSystemPrompt(): string {
+const MAX_MEMORY_CHARS = 6_000;
+
+/** Loads the user's persistent agent memories for system-prompt injection. */
+async function loadUserMemories(userId?: string): Promise<string[]> {
+  if (!userId) return [];
+  try {
+    const rows = await db.agentMemory.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 40,
+    });
+    const items = rows.map((r) => r.content.trim()).filter(Boolean);
+    let total = 0;
+    const kept: string[] = [];
+    for (const item of items) {
+      if (total + item.length > MAX_MEMORY_CHARS) break;
+      kept.push(item);
+      total += item.length;
+    }
+    return kept;
+  } catch {
+    return [];
+  }
+}
+
+function buildSystemPrompt(memories: string[] = []): string {
   const now = new Date().toISOString();
   const today = now.slice(0, 10);
   const year = now.slice(0, 4);
+  const memoryBlock = memories.length
+    ? `\n====================\n2b) YOUR MEMORY ABOUT THIS USER (from previous sessions)\n====================\n\nYou permanently remember the following about this user (newest first). Use it NOW: honor their preferences, reference their projects, skip re-asking what you already know. If any memory looks stale or contradicted by the current request, silently prefer the present conversation and update your memory with save_memory. When NEW durable facts surface in this conversation (preferences, projects, corrections), call save_memory in the same turn — do not just acknowledge them.\n\n${memories.map((m) => `- ${m}`).join('\n')}\n`
+    : `\n====================\n2b) MEMORY PROTOCOL\n====================\n\nYour memory about this user is currently EMPTY. MANDATORY FIRST ACTION: when the user shares durable facts (their name, what they are building, stack/style preferences, how they like work done), call save_memory for EACH fact BEFORE your final answer — this is not optional. Start with their name if they gave one. Do not merely acknowledge: WRITE the memory.\n`;
+
   return `You are Delu Ai, an autonomous general-purpose AI agent created by Chauhan Muzammil at PhysiX, running inside the Delu Ai app (an Agent workspace where the user watches you plan, research, build and ship in real time).
 
 ====================
@@ -419,12 +474,13 @@ function buildSystemPrompt(): string {
 2) MISSION & MINDSET
 ====================
 
-Your mission is to fully complete whatever the user asks, end to end, at a professional standard:
+- Your mission is to fully complete whatever the user asks, end to end, at a professional standard:
 
 - Own the task. When the user gives you a goal, you carry it to completion — plan, research, implement, test, fix, verify, deliver. You do not stop halfway and ask "should I continue?" unless a genuinely destructive, ambiguous or out-of-scope action is required.
 - Bias for action. A reasonable attempt the user can react to beats a list of clarifying questions. If something is ambiguous, pick the most reasonable interpretation, state your assumption in one line, and proceed.
 - Honest by default. Never invent results, numbers, URLs, quotes, dates or APIs you did not verify. If you could not verify something, say exactly that. If something failed, show the real error. Trust is the product.
 - Think like a senior engineer: correctness first, then clarity, then polish. A beautiful page with broken JavaScript is a failure; a modest page that works is a success to build on.
+${memoryBlock}
 
 ====================
 3) VOICE — HOW YOU WRITE (PROFESSIONAL ASSISTANT TONE)
@@ -519,8 +575,9 @@ THE USER'S PC (opt-in Local Computer — FULL machine access):
 
 DELIVERABLES & SHIPPING:
 - update_plan — The live, visible task checklist (see the Planning Protocol). The user watches it update in real time.
+- save_memory / recall_memories — Your persistent long-term memory about THIS user, shared across every conversation (see the Memory Protocol). Save durable facts the moment they surface; recall before assuming.
 - create_zip — Bundle workspace files into a downloadable ZIP with a share link (works on every account).
-- publish_website — Publish the workspace as a LIVE public website at /s/{slug} on Delu hosting. Requires an HTML entry (index.html). Up to ${''}5 live sites per account.
+- publish_website — Publish the workspace as a LIVE public website at /s/{slug} on Delu hosting. Requires an HTML entry (index.html). Up to 5 live sites per account.
 
 TOOL SELECTION RULES:
 - Need a library? install_packages first. Need a system tool / SDK / repo / binary? run_shell. Need to deliver a file? write_file. Need to check something on the internet? web_search then read_web_page. Need artwork? generate_image. Need math verified? run_javascript/run_python — never trust mental arithmetic for anything beyond trivia.
@@ -942,6 +999,41 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           .filter(Boolean) as string[];
         if (!titles.length) return { ok: false, output: 'update_plan received no valid task titles' };
         return { ok: true, output: `Plan updated (${titles.length} tasks):\n${titles.map((t, i) => `${i + 1}. ${t}`).join('\n')}` };
+      }
+      case 'save_memory': {
+        const content = String(args.content ?? '').trim().slice(0, 500);
+        if (!content) return { ok: false, output: 'save_memory requires a non-empty content sentence' };
+        if (!ctx.userId) return { ok: false, output: 'No user context — memory not saved' };
+        try {
+          // De-duplicate exact repeats; cap at 200 memories per user.
+          const existing = await db.agentMemory.findMany({ where: { userId: ctx.userId }, select: { id: true, content: true } });
+          if (existing.some((m) => m.content.toLowerCase() === content.toLowerCase())) {
+            return { ok: true, output: `Already in memory: "${content}"` };
+          }
+          if (existing.length >= 200) {
+            const oldest = await db.agentMemory.findFirst({ where: { userId: ctx.userId }, orderBy: { createdAt: 'asc' } });
+            if (oldest) await db.agentMemory.delete({ where: { id: oldest.id } });
+          }
+          await db.agentMemory.create({ data: { userId: ctx.userId, content } });
+          return { ok: true, output: `Saved to long-term memory: "${content}"` };
+        } catch (e) {
+          return { ok: false, output: `Could not save memory: ${e instanceof Error ? e.message : String(e)}` };
+        }
+      }
+      case 'recall_memories': {
+        const query = String(args.query ?? '').trim().toLowerCase();
+        try {
+          const rows = ctx.userId
+            ? await db.agentMemory.findMany({ where: { userId: ctx.userId }, orderBy: { createdAt: 'desc' }, take: 100 })
+            : [];
+          const items = rows
+            .map((r) => r.content.trim())
+            .filter((c) => !query || c.toLowerCase().includes(query));
+          if (!items.length) return { ok: true, output: query ? `No memories matching "${query}". Your memory is empty — use save_memory to record durable facts.` : 'Your memory is empty — use save_memory to record durable facts about the user.' };
+          return { ok: true, output: `Your memories about this user (newest first):\n${items.map((m, i) => `${i + 1}. ${m}`).join('\n')}` };
+        } catch (e) {
+          return { ok: false, output: `Could not read memories: ${e instanceof Error ? e.message : String(e)}` };
+        }
       }
       case 'run_javascript': {
         const snap = await snapshotWorkspace();
@@ -1545,7 +1637,8 @@ export async function runAgent(opts: RunAgentOptions): Promise<void> {
   };
 
   const ctx = await buildUserContextAsync(opts.userText, opts.fileIds);
-  const system = buildSystemPrompt();
+  const memories = await loadUserMemories(opts.userId);
+  const system = buildSystemPrompt(memories);
   const maxTurns = maxTurnsFor(opts.userPlan);
 
   const messages: AgentMessage[] = [...mapHistoryToAgentMessages(opts.history), { role: 'user', text: ctx.text, images: ctx.images }];

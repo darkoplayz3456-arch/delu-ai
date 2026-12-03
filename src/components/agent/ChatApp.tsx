@@ -34,7 +34,7 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import type { AttachmentRef } from "@/lib/types";
-import { useAuthStore, useUsageStore, useUiStore } from "@/lib/store";
+import { useAuthStore, useUsageStore, useUiStore, isDeviceEmail } from "@/lib/store";
 import Sidebar, { ThemeToggle } from "@/components/agent/Sidebar";
 import ChatMessages from "@/components/agent/ChatMessages";
 import ChatInput from "@/components/agent/ChatInput";
@@ -92,7 +92,7 @@ function UserMenu() {
           <span className="flex items-center gap-1.5 truncate text-sm font-medium">
             {displayName}
           </span>
-          {user?.email && (
+          {user?.email && !isDeviceEmail(user.email) && (
             <span className="truncate text-xs font-normal text-muted-foreground">
               {user.email}
             </span>

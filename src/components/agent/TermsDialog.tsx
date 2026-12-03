@@ -38,11 +38,11 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             <section className="space-y-1">
               <h3 className="font-semibold text-foreground">2. Accounts</h3>
               <p>
-                Accounts require a verified Gmail address confirmed by a
-                one-time code. One person may maintain one account; creating
-                multiple accounts (&ldquo;alts&rdquo;), automating sign-ups, or
-                bypassing rate limits is prohibited and may result in removal
-                without refund.
+                Delu uses instant device accounts — no email or password is
+                collected. Your workspace is tied to this browser; clearing
+                site data creates a fresh workspace. One person may maintain
+                one account; automating sign-ups or bypassing rate limits is
+                prohibited and may result in removal without refund.
               </p>
             </section>
             <section className="space-y-1">

@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { ModelSettings, SandboxResult } from "@/lib/types";
 import { authHeaders, storeToken } from "@/lib/auth-token";
+import { getDeviceId } from "@/lib/device";
 
 // ---------------------------------------------------------------------------
 // Persisted settings store
@@ -48,21 +49,17 @@ export interface AuthUser {
 
 export type AuthStatus = 'loading' | 'authed' | 'guest';
 
-export interface OtpRequestResult {
-  ok: boolean;
-  delivery?: 'email' | 'preview';
-  devCode?: string;
-  expiresAt?: string;
-  error?: string;
+/** Device users have a synthetic email (device-…@delu.local) — never show it. */
+export function isDeviceEmail(email: string | null | undefined): boolean {
+  return !!email && email.endsWith('@delu.local');
 }
 
 interface AuthStore {
   user: AuthUser | null;
   status: AuthStatus;
   load: () => Promise<void>;
-  signIn: (email: string, password: string) => Promise<void>;
-  requestOtp: (args: { email: string; mode: 'signup' | 'login'; name?: string; password?: string; referral?: string }) => Promise<OtpRequestResult>;
-  verifyOtp: (args: { email: string; code: string; mode: 'signup' | 'login' }) => Promise<void>;
+  /** Instant device sign-in — no email/OTP/password anywhere. */
+  deviceSignIn: (name?: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -91,41 +88,18 @@ export const useAuthStore = create<AuthStore>()((set) => ({
       set({ user: null, status: "guest" });
     }
   },
-  signIn: async (email, password) => {
-    const res = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...authHeaders() },
-      body: JSON.stringify({ email, password }),
+  deviceSignIn: async (name) => {
+    const deviceId = getDeviceId();
+    if (!deviceId) throw new Error('Storage unavailable — enable localStorage and retry');
+    const res = await fetch('/api/auth/device', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceId, name }),
     });
     const data = await parseAuthResponse(res);
-    if (!res.ok || !data.user) throw new Error(data.error || "Sign in failed");
+    if (!res.ok || !data.user) throw new Error(data.error || 'Could not start Delu — try again');
     storeToken(data.token ?? null);
-    set({ user: data.user, status: "authed" });
-  },
-  requestOtp: async ({ email, mode, name, password, referral }) => {
-    try {
-      const res = await fetch("/api/auth/otp/request", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, mode, name, password, referral }),
-      });
-      const data = (await res.json().catch(() => ({}))) as OtpRequestResult;
-      if (!res.ok) return { ok: false, error: data.error || `HTTP ${res.status}` };
-      return { ok: true, delivery: data.delivery, devCode: data.devCode, expiresAt: data.expiresAt };
-    } catch {
-      return { ok: false, error: "Network error" };
-    }
-  },
-  verifyOtp: async ({ email, code, mode }) => {
-    const res = await fetch("/api/auth/otp/verify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...authHeaders() },
-      body: JSON.stringify({ email, code, mode }),
-    });
-    const data = await parseAuthResponse(res);
-    if (!res.ok || !data.user) throw new Error(data.error || "Verification failed");
-    storeToken(data.token ?? null);
-    set({ user: data.user, status: "authed" });
+    set({ user: data.user, status: 'authed' });
   },
   signOut: async () => {
     await fetch("/api/auth/logout", {
