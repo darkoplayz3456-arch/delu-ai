@@ -15,8 +15,10 @@ import {
   stopDevServer,
   listDevServers,
   watchYoutube,
+  watchVideo,
   WORKSPACE_ROOT,
 } from './sandbox';
+import { AGENT_SKILLS, findSkills, skillsByCategory } from './skills';
 import { UPLOAD_ROOT, getStoredFile, readStoredText } from './files';
 import { hostingQuotaFor, maxTurnsFor } from './usage-constants';
 import { zipSync } from 'fflate';
@@ -346,6 +348,22 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'watch_video',
+    description:
+      'WATCH a video with REAL EYES (vision): downloads the video (YouTube link, direct video URL, or the user\u2019s UPLOADED video via file_id), extracts evenly-spaced keyframes with ffmpeg and analyzes them with a vision model, plus the transcript when captions exist. ' +
+      'Use to SEE what happens in a video: scenes, visual style, animations, products, on-screen text, people and actions. Prefer this over watch_youtube whenever visual understanding matters; combine both for full coverage.',
+    parameters: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'Video URL \u2014 YouTube (youtube.com/watch?v=... or youtu.be/...) or a direct video file URL (.mp4/.webm/...)' },
+        file_id: { type: 'string', description: 'fileId of a video the user uploaded (attachments with kind "video")' },
+        question: { type: 'string', description: 'Optional specific question to answer about the video' },
+        max_frames: { type: 'number', description: 'Keyframes to extract (default 12, max 20)' },
+      },
+      required: [],
+    },
+  },
+  {
     name: 'dev_server',
     description:
       'Start, stop or list long-lived processes (dev servers) inside the sandbox on managed ports 3100-3199. ' +
@@ -361,6 +379,21 @@ export const TOOLS: ToolDef[] = [
         port: { type: 'number', description: '(start/stop) Port between 3100 and 3199' },
       },
       required: ['action'],
+    },
+  },
+  {
+    name: 'use_skill',
+    description:
+      'Load one of 570+ specialized expert skills into your context (24 categories: coding, web, mobile, data, AI/ML, design, writing, marketing, SEO, business, research, media/video production, devops, automation, files, math, security, games, web3, PC automation, e-commerce, education, communication, creative). ' +
+      'Call it BEFORE doing specialized work so you execute with expert methodology instead of improvising. Search the library with action "search".',
+    parameters: {
+      type: 'object',
+      properties: {
+        skill: { type: 'string', description: 'Skill id or keywords, e.g. "build-landing-page" or "video subtitles"' },
+        input: { type: 'string', description: 'What you need the skill for right now (task context)' },
+        action: { type: 'string', enum: ['load', 'search', 'categories'], description: 'load (default) applies the skill; search lists matches; categories shows the library overview' },
+      },
+      required: [],
     },
   },
   {
@@ -561,8 +594,15 @@ GENERATION (multimedia skills):
 - generate_speech — Text-to-speech saved to audio/*.mp3. Narrations, voiceovers, spoken summaries.
 - search_images — Search the REAL web for images (direct URLs + captions). Existing photos of real people/places/products — not AI art. Download into the workspace with run_shell curl when needed.
 
-MEDIA UNDERSTANDING:
-- watch_youtube — WATCH a YouTube video: title, channel, duration + the full English transcript. Learn from tutorials, summarize, extract facts, then BUILD something inspired by it (combine with code/image tools).
+MEDIA UNDERSTANDING (you have REAL EYES for video):
+- watch_video — WATCH any video like a human would: YouTube links, direct video URLs, or videos the USER UPLOADED (pass the attachment's file_id). It downloads the video, extracts evenly-spaced keyframes and analyzes them with vision, plus the transcript when captions exist. Use it to SEE scenes, visual style, animations, products, on-screen text, people and actions. This is how you learn visual techniques from videos — study an animation tutorial's actual motion, not just its captions.
+- watch_youtube — YouTube transcript (what is SAID): fast title/duration/captions fetch for learning, summarizing and extracting facts. Combine with watch_video for full coverage.
+- Uploaded videos arrive as attachments with kind "video" — call watch_video with their file_id to actually watch them.
+
+SKILL LIBRARY (570+ EXPERT SKILLS — use them):
+- use_skill loads a specialist playbook into your context before you do specialized work: coding, web, mobile, data, AI/ML, design, writing, marketing, SEO, business, research, media/video production, devops, automation, files, math, security, games, web3, PC automation, e-commerce, education, communication, creative.
+- Search it with use_skill action:"search" input:"<keywords>"; browse with action:"categories"; load with skill:"<id>". When a task matches a skill domain (e.g. landing page, subtitles, RAG, pricing), LOAD THE SKILL FIRST and follow its methodology — it makes you noticeably better at that job.
+- Skills are methodology, not magic: they direct which real tools to use and always include a verification step.
 
 ENVIRONMENT & DEV SERVERS (your machine, fully yours):
 - dev_server — Start/stop/list long-lived processes on sandbox ports 3100-3199 (static servers, Node apps, Next/Vite, APIs, WebSocket demos). The user gets a live Ports panel and opens your running app right in the interface. The public URL pattern is /?XTransformPort=<port>. Combine with run_shell to install whatever the project needs (bun packages, pip, JDK, Android SDK) BEFORE starting the server.
@@ -743,7 +783,7 @@ Work like a top-tier terminal coding agent (the Claude Code standard), adapted f
 
 The user loves motion. When they ask for animations — or share a YouTube link — run this pipeline:
 
-1. WATCH: if the user gives a YouTube URL (or asks you to learn how people do it), call watch_youtube and READ the transcript for concrete techniques (timing curves, easing, sequencing, staggering, storyboarding).
+1. WATCH: if the user gives a YouTube URL (or asks you to learn how people do it), call watch_video to SEE the actual motion (keyframes + vision) AND watch_youtube for the narration (timing curves, easing values, sequencing, staggering, storyboarding). Frames show what captions cannot: easing feel, spacing, layering, typography.
 2. EXTRACT: name the exact techniques you found in one or two visible sentences ("the tutorial uses staggered fade-ups with a 120ms delay and cubic-bezier(0.22,1,0.36,1)").
 3. BUILD: implement the animation as REAL code — CSS @keyframes + transitions, Web Animations API, canvas, or JS requestAnimationFrame loops in the project files. For page-level motion deliver index.html + styles.css + app.js in the workspace.
 4. LEVELS: go beyond the tutorial — micro-interactions (hover, press, reveal-on-scroll with IntersectionObserver), springy easing, choreographed sequences, particle or canvas effects when it earns its place. Respect prefers-reduced-motion.
@@ -1359,6 +1399,79 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         );
         return { ok: true, output: truncateToolOutput(header + lines.join('\n')) };
       }
+      case 'watch_video': {
+        const url = String(args.url ?? '').trim();
+        const fileId = String(args.file_id ?? '').trim();
+        const question = String(args.question ?? '').trim();
+        const maxFrames = Number(args.max_frames) || 12;
+        if (!url && !fileId) {
+          return { ok: false, output: 'watch_video requires a video URL (YouTube or direct) or the file_id of an uploaded video' };
+        }
+        const result = await withTimeout(
+          watchVideo({ url: url || undefined, fileId: fileId || undefined, maxFrames }),
+          TOOL_TIMEOUT_MS,
+          'watch_video'
+        );
+        if (result.error && !result.frames.length) {
+          return { ok: false, output: `watch_video failed: ${result.error}${result.title ? ` (video: "${result.title}")` : ''}` };
+        }
+
+        // Vision analysis over the extracted keyframes
+        const zai = await createZai();
+        const stamps = result.frames.map((f) => f.timestampSec).join(', ');
+        const analysisPrompt =
+          `You are the vision channel of an AI agent watching a video on behalf of its user. ` +
+          `The images below are evenly-spaced keyframes extracted from ONE video` +
+          `${result.durationSec ? ` (${Math.round(result.durationSec)} seconds long` : ''}${result.width ? `, ${result.width}x${result.height}` : result.durationSec ? ')' : ''}` +
+          `. Frame timestamps in order: ${stamps}s.` +
+          (question ? `\n\nAnswer this specific question about the video: "${question}"` : '') +
+          `\n\nAnalyze what you SEE:\n1. What kind of video this is and its subject.\n` +
+          `2. What happens over time — segment-by-segment based on the timestamps.\n` +
+          `3. Visual style: palette, composition, motion/camera behavior, on-screen text or UI, branding.\n` +
+          `4. Anything notable: products, code, diagrams, animations, people, actions.\n` +
+          `Be concrete and grounded in the actual frames. If a frame is unclear, say so honestly.`;
+        const content: unknown[] = [
+          { type: 'text', text: analysisPrompt },
+          ...result.frames.map((f) => ({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${f.base64}` } })),
+        ];
+        let analysis = '';
+        try {
+          const res = (await withTimeout(
+            zai.chat.completions.createVision({
+              model: 'glm-4.5v',
+              messages: [{ role: 'user', content }] as never,
+              stream: false,
+              thinking: { type: 'disabled' },
+            } as never) as unknown as Promise<{ choices?: { message?: { content?: string } }[] }>,
+            TOOL_TIMEOUT_MS,
+            'watch_video (vision)'
+          )) as { choices?: { message?: { content?: string } }[] };
+          analysis = res?.choices?.[0]?.message?.content ?? '';
+        } catch (e) {
+          analysis = `(vision analysis failed: ${(e as Error).message.slice(0, 150)} — metadata and transcript below still stand)`;
+        }
+
+        const mins = result.durationSec ? Math.floor(result.durationSec / 60) : 0;
+        const secs = result.durationSec ? Math.round(result.durationSec % 60) : 0;
+        const header =
+          `# Video analysis${result.title ? `: ${result.title}` : ''}\n` +
+          `Source: ${result.source}${result.durationSec ? ` · ${mins}m ${secs}s` : ''}` +
+          `${result.width ? ` · ${result.width}x${result.height}` : ''} · ${result.frames.length} keyframes (${stamps}s)\n\n`;
+        const parts: string[] = [
+          header,
+          '## WHAT THE VIDEO SHOWS (vision over extracted keyframes)\n',
+          analysis || '(no visual analysis available)',
+        ];
+        if (result.transcript) {
+          parts.push(
+            '\n\n## WHAT IS SAID (transcript)\n' +
+              result.transcript.slice(0, 12_000) +
+              (result.transcript.length > 12_000 ? '\n... [transcript truncated]' : '')
+          );
+        }
+        if (result.warning) parts.push(`\n\nNote: ${result.warning}`);
+        return { ok: true, output: truncateToolOutput(parts.join('\n')) };
+      }
       case 'watch_youtube': {
         const url = String(args.url ?? '').trim();
         if (!url) return { ok: false, output: 'Empty YouTube URL' };
@@ -1371,6 +1484,65 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         return {
           ok: true,
           output: truncateToolOutput(header + (info.transcript ?? '') + (info.transcriptTruncated ? '\n... [transcript truncated]' : '')),
+        };
+      }
+      case 'use_skill': {
+        const skillQuery = String(args.skill ?? '').trim();
+        const input = String(args.input ?? '').trim();
+        const action = String(args.action ?? '').trim();
+
+        if (action === 'categories') {
+          const byCat = skillsByCategory();
+          const lines = Object.entries(byCat)
+            .map(([cat, list]) => `- ${cat} (${list.length} skills)`)
+            .join('\n');
+          return {
+            ok: true,
+            output:
+              `SKILL LIBRARY — ${AGENT_SKILLS.length} skills in ${Object.keys(byCat).length} categories:\n${lines}\n\n` +
+              `Search with use_skill action:"search" input:"<keywords>", or load a skill with use_skill skill:"<skill-id>" input:"<task>"`,
+          };
+        }
+
+        if (action === 'search' || (!skillQuery && input)) {
+          const q = action === 'search' ? (input || skillQuery) : input;
+          const results = findSkills(q || '', 8);
+          if (!results.length) {
+            return {
+              ok: true,
+              output: `No skills matched "${(q || '').slice(0, 80)}". Try use_skill action:"categories" to browse, or different keywords.`,
+            };
+          }
+          return {
+            ok: true,
+            output:
+              `Matching skills (${results.length} of ${AGENT_SKILLS.length}):\n` +
+              results.map((s) => `- ${s.id} — ${s.name} (${s.category}): ${s.description}`).join('\n') +
+              `\n\nLoad one with use_skill skill:"<skill-id>".`,
+          };
+        }
+
+        if (!skillQuery) {
+          return { ok: false, output: 'use_skill requires a skill id or keywords, or action:"search" / action:"categories"' };
+        }
+
+        const normalized = skillQuery.toLowerCase().replace(/\s+/g, '-');
+        const skill = AGENT_SKILLS.find((s) => s.id === normalized) ?? findSkills(skillQuery, 3)[0];
+        if (!skill) {
+          return {
+            ok: false,
+            output: `No skill matched "${skillQuery.slice(0, 80)}". Try use_skill action:"search" input:"${skillQuery.slice(0, 60)}" to find the right one.`,
+          };
+        }
+
+        const header =
+          `# SKILL LOADED: ${skill.name} (${skill.category})\n${skill.description}\n\n` +
+          `APPLY THESE EXPERT INSTRUCTIONS to the current task NOW, using your real tools (run_javascript, run_python, run_shell, write_file, ` +
+          `web_search, read_web_page, generate_image, generate_video, generate_speech, watch_video, dev_server, create_zip, publish_website, ...). ` +
+          `Honor the verification step — never claim done without it:\n\n${skill.prompt}`;
+        return {
+          ok: true,
+          output: input ? `${header}\n\n## Current task context\n${input.slice(0, 600)}` : header,
         };
       }
       case 'dev_server': {

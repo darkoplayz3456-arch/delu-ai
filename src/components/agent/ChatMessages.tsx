@@ -220,6 +220,22 @@ function AttachmentChip({ attachment }: { attachment: import("@/lib/types").Atta
       </a>
     );
   }
+  if (attachment.kind === "video") {
+    return (
+      <span className="flex flex-col gap-1 rounded-lg border p-2">
+        <video
+          src={`/api/files/${attachment.fileId}/raw`}
+          controls
+          preload="metadata"
+          className="max-h-48 w-56 rounded-md bg-black"
+          aria-label={`Video attachment ${attachment.name}`}
+        />
+        <span className="max-w-56 truncate px-0.5 text-[11px] text-muted-foreground">
+          {attachment.name} · {formatBytes(attachment.size)}
+        </span>
+      </span>
+    );
+  }
   return (
     <span className="flex h-16 items-center gap-2 rounded-lg border bg-muted px-3">
       <FileText className="size-5 shrink-0 text-muted-foreground" aria-hidden />

@@ -21,7 +21,7 @@ export interface ModelSettings {
   deepThink?: boolean;
 }
 
-export type FileKind = 'image' | 'zip' | 'text' | 'other';
+export type FileKind = 'image' | 'zip' | 'text' | 'video' | 'other';
 
 export interface ZipEntryInfo {
   path: string;

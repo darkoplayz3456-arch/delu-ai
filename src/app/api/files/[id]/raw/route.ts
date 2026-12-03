@@ -52,6 +52,8 @@ const MIME_BY_EXT: Record<string, string> = {
   yml: 'text/yaml', yaml: 'text/yaml', toml: 'text/plain', sh: 'text/x-sh',
   svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
   gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/x-m4v',
+  mkv: 'video/x-matroska', avi: 'video/x-msvideo', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg',
 };
 
 function guessMime(name: string): string {

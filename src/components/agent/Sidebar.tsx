@@ -17,6 +17,7 @@ import {
   Settings,
   Smartphone,
   Trash2,
+  Wand2,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -30,6 +31,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { SkillsDialog } from "@/components/agent/SkillsDialog";
 import {
   Dialog,
   DialogContent,
@@ -151,6 +153,7 @@ export function Sidebar({
   const usageSummary = useUsageStore((s) => s.summary);
   const loadUsage = useUsageStore((s) => s.load);
   const [renaming, setRenaming] = useState<ConversationSummary | null>(null);
+  const [skillsOpen, setSkillsOpen] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const [deleting, setDeleting] = useState<ConversationSummary | null>(null);
   const [installEvt, setInstallEvt] = useState<Event | null>(null);
@@ -390,6 +393,10 @@ export function Sidebar({
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" side="top" className="w-60">
+              <DropdownMenuItem onClick={() => setSkillsOpen(true)}>
+                <Wand2 className="size-4" aria-hidden />
+                Skill library
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setUsageOpen(true)}>
                 <Activity className="size-4" aria-hidden />
                 Usage dashboard
@@ -462,6 +469,9 @@ export function Sidebar({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Skill library browser */}
+      <SkillsDialog open={skillsOpen} onOpenChange={setSkillsOpen} />
 
       {/* Delete confirm */}
       <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>

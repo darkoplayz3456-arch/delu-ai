@@ -533,6 +533,179 @@ print(json.dumps(files))`;
   }
 }
 
+// ---------- Video understanding (download + ffmpeg keyframe extraction) ----------
+
+const VIDEO_DIR = path.join(WORKSPACE_ROOT, '.video-watch');
+const MAX_VIDEO_BYTES = 120 * 1024 * 1024; // 120MB download cap
+
+export interface VideoFrame {
+  timestampSec: number;
+  base64: string; // jpeg
+}
+
+export interface VideoWatchResult {
+  title?: string;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  fps?: number;
+  frames: VideoFrame[];
+  transcript?: string;
+  source: 'upload' | 'youtube' | 'url';
+  error?: string;
+  warning?: string;
+}
+
+function parseDuration(dur: string | undefined): number | undefined {
+  if (!dur) return undefined;
+  const n = Number(dur);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+/**
+ * Makes a video WATCHABLE by the agent: resolves the source (uploaded file,
+ * YouTube URL or direct video URL), downloads it, probes it with ffprobe and
+ * extracts evenly-spaced keyframes as small JPEGs (base64) for vision analysis.
+ */
+export async function watchVideo(opts: {
+  url?: string;
+  fileId?: string;
+  maxFrames?: number;
+}): Promise<VideoWatchResult> {
+  const maxFrames = Math.min(Math.max(opts.maxFrames ?? 12, 4), 20);
+  const url = (opts.url ?? '').trim();
+  const isYoutube = /^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//i.test(url);
+
+  await mkdir(VIDEO_DIR, { recursive: true });
+  const srcPath = path.join(VIDEO_DIR, 'src.mp4');
+
+  let transcript: string | undefined;
+  let title: string | undefined;
+  let source: VideoWatchResult['source'] = 'url';
+
+  try {
+    await import('fs/promises').then((m) => m.rm(srcPath, { force: true }));
+  } catch { /* ignore */ }
+
+  if (opts.fileId) {
+    // 1) Uploaded video file — resolve from the uploads store
+    source = 'upload';
+    const { getStoredFile, resolveUploadPath } = await import('./files');
+    const stored = await getStoredFile(opts.fileId);
+    if (!stored) return { frames: [], source, error: 'Uploaded file not found' };
+    const abs = resolveUploadPath(stored);
+    if (!abs) return { frames: [], source, error: 'Could not resolve the uploaded file path' };
+    title = stored.name;
+    try {
+      await import('fs/promises').then((m) => m.copyFile(abs, srcPath));
+    } catch (e) {
+      return { frames: [], source, error: `Could not stage the uploaded video: ${(e as Error).message.slice(0, 120)}` };
+    }
+  } else if (isYoutube) {
+    // 2) YouTube — download a small rendition + fetch the transcript
+    source = 'youtube';
+    const dl = await ensureYoutubeDl();
+    if (!dl.ok) return { frames: [], source, error: dl.error };
+    const ytdlpScript = `import sys, yt_dlp
+url = sys.argv[1]
+opts = {
+    'quiet': True, 'noplaylist': True,
+    'format': 'worst[ext=mp4]/best[height<=480]/best',
+    'max_filesize': ${MAX_VIDEO_BYTES},
+    'outtmpl': sys.argv[2],
+}
+with yt_dlp.YoutubeDL(opts) as ydl:
+    ydl.download([url])
+print('done')`;
+    const res = await execCapture('python3', ['-c', ytdlpScript, url, path.join(VIDEO_DIR, 'src.%(ext)s')], WORKSPACE_ROOT, 420_000, {
+      PYTHONPATH: PYLIBS_DIR, HOME: VIDEO_DIR,
+    });
+    // find the produced file
+    try {
+      const { readdir: rd, rename: rn } = await import('fs/promises');
+      const files = (await rd(VIDEO_DIR)).filter((f) => /^src\./.test(f) && !f.endsWith('.mp4.tmp') && f !== 'src.mp4');
+      if (!files.length) {
+        return { frames: [], source, error: `YouTube download failed: ${(res.stderr || res.err?.message || 'no file produced').slice(0, 200)}` };
+      }
+      await rn(path.join(VIDEO_DIR, files[0]), srcPath);
+    } catch (e) {
+      return { frames: [], source, error: `Could not locate the downloaded video: ${(e as Error).message.slice(0, 120)}` };
+    }
+    // transcript best-effort (captions may not exist)
+    try {
+      const info = await watchYoutube(url);
+      if (!info.error && info.transcript) transcript = info.transcript;
+      if (info.title) title = info.title;
+    } catch { /* transcript optional */ }
+  } else if (/^https?:\/\//i.test(url)) {
+    // 3) Direct video URL — curl download with size cap
+    const res = await execCapture('curl', ['-fsSL', '--max-filesize', String(MAX_VIDEO_BYTES), '--max-time', '300', '-o', srcPath, url], WORKSPACE_ROOT, 320_000);
+    if (res.err) {
+      return { frames: [], source, error: `Video download failed: ${(res.stderr || res.err.message).slice(0, 200)}` };
+    }
+  } else {
+    return { frames: [], source, error: 'Provide a video URL, a YouTube link, or a fileId of an uploaded video' };
+  }
+
+  // probe
+  const probe = await execCapture('ffprobe', [
+    '-v', 'error', '-select_streams', 'v:0',
+    '-show_entries', 'stream=width,height,r_frame_rate:format=duration',
+    '-of', 'json', srcPath,
+  ], WORKSPACE_ROOT, 60_000);
+  let width: number | undefined; let height: number | undefined; let fps: number | undefined;
+  let durationSec: number | undefined;
+  try {
+    const j = JSON.parse(probe.stdout || '{}');
+    width = j.streams?.[0]?.width;
+    height = j.streams?.[0]?.height;
+    const rate = String(j.streams?.[0]?.r_frame_rate ?? '');
+    if (/^\d+\/\d+$/.test(rate)) {
+      const [a, b] = rate.split('/').map(Number);
+      if (b > 0) fps = Math.round((a / b) * 100) / 100;
+    }
+    durationSec = parseDuration(j.format?.duration);
+  } catch { /* probe optional */ }
+
+  if (!durationSec || durationSec <= 0) {
+    return { frames: [], source, title, error: 'Could not read the video duration — the file may be corrupt or an unsupported codec' };
+  }
+
+  // extract frames evenly
+  const frames: VideoFrame[] = [];
+  const step = durationSec / (maxFrames + 1);
+  for (let i = 1; i <= maxFrames; i++) {
+    const t = Math.min(step * i, Math.max(durationSec - 0.2, 0));
+    const outPath = path.join(VIDEO_DIR, `frame-${i}.jpg`);
+    const ex = await execCapture('ffmpeg', [
+      '-y', '-ss', t.toFixed(2), '-i', srcPath,
+      '-frames:v', '1', '-vf', 'scale=512:-2', '-q:v', '5', outPath,
+    ], WORKSPACE_ROOT, 60_000);
+    if (ex.err) continue;
+    try {
+      const buf = await import('fs/promises').then((m) => m.readFile(outPath));
+      if (buf.byteLength > 0) frames.push({ timestampSec: Math.round(t), base64: buf.toString('base64') });
+    } catch { /* skip missing frame */ }
+  }
+
+  // cleanup the source video (frames are what matter)
+  try {
+    await import('fs/promises').then((m) => m.rm(srcPath, { force: true }));
+    const { readdir: rd } = await import('fs/promises');
+    for (const f of await rd(VIDEO_DIR)) {
+      if (/^frame-\d+\.jpg$/.test(f)) {
+        await import('fs/promises').then((m) => m.rm(path.join(VIDEO_DIR, f), { force: true }));
+      }
+    }
+  } catch { /* ignore */ }
+
+  if (!frames.length) {
+    return { frames, source, title, durationSec, error: 'No frames could be extracted — unsupported codec or corrupt file' };
+  }
+  const warning = frames.length < maxFrames ? `Only ${frames.length}/${maxFrames} frames extracted` : undefined;
+  return { title, durationSec, width, height, fps, frames, transcript, source, warning };
+}
+
 export async function installPackages(ecosystem: 'npm' | 'pip', packages: string[]): Promise<SandboxResult> {
   const pkgs = (packages || []).map((p) => p.trim()).filter(Boolean);
   if (!pkgs.length) return { ok: false, stdout: '', stderr: '', durationMs: 0, error: 'No packages specified' };

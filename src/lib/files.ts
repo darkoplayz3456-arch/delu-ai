@@ -23,6 +23,8 @@ const TEXT_EXTENSIONS = new Set([
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
 
+const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'avi', 'mkv', 'm4v', 'mpg', 'mpeg', '3gp', 'flv', 'wmv']);
+
 function ext(name: string): string {
   const base = name.split('/').pop() ?? name;
   const parts = base.split('.');
@@ -32,6 +34,7 @@ function ext(name: string): string {
 function classify(name: string, mime: string): FileKind {
   const e = ext(name);
   if (mime.startsWith('image/') || IMAGE_EXTENSIONS.has(e)) return 'image';
+  if (mime.startsWith('video/') || VIDEO_EXTENSIONS.has(e)) return 'video';
   if (mime.includes('zip') || e === 'zip') return 'zip';
   if (TEXT_EXTENSIONS.has(e) || mime.startsWith('text/') || mime.includes('json') || mime.includes('xml')) return 'text';
   return 'other';

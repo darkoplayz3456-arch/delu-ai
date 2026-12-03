@@ -16,6 +16,7 @@ import {
   Check,
   ChevronsUpDown,
   FileText,
+  Film,
   FolderOpen,
   Globe,
   ImageIcon,
@@ -616,6 +617,10 @@ export function ChatInput({
                           alt={att.name}
                           className="size-11 rounded-md object-cover"
                         />
+                      ) : att?.kind === "video" ? (
+                        <span className="flex size-11 items-center justify-center rounded-md bg-background">
+                          <Film className="size-5 text-muted-foreground" aria-hidden />
+                        </span>
                       ) : att?.kind === "zip" ? (
                         <span className="flex size-11 items-center justify-center rounded-md bg-background">
                           <Archive className="size-5 text-muted-foreground" aria-hidden />

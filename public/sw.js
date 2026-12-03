@@ -2,7 +2,7 @@
  * v3: never caches error responses (a poisoned 500 page can never stick),
  * auto-activates new versions immediately so deploys propagate on their own.
  */
-const CACHE = "delu-shell-v5";
+const CACHE = "delu-shell-v6";
 const SHELL = [
   "/",
   "/logo.png",
