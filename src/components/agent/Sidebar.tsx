@@ -253,11 +253,11 @@ export function Sidebar({
       <div className="flex items-center gap-2.5 px-4 pb-1.5 pt-4">
         <img
           src="/logo.png"
-          alt="Delu Ai logo"
+          alt="Open Claude logo"
           className="size-8 shrink-0 rounded-lg"
           aria-hidden
         />
-        <span className="truncate text-[15px] font-semibold tracking-tight">Delu Ai</span>
+        <span className="truncate text-[15px] font-semibold tracking-tight">Open Claude</span>
       </div>
 
       {/* Primary nav */}
@@ -426,7 +426,7 @@ export function Sidebar({
           </Button>
         </div>
         <p className="pb-0.5 pt-1.5 text-center text-[10px] text-muted-foreground">
-          Delu Ai — a <span className="font-medium">PhysiX</span> company by <span className="font-medium">Chauhan Muzammil</span>
+          Open Claude — a <span className="font-medium">PhysiX</span> company by <span className="font-medium">Chauhan Muzammil</span>
         </p>
       </div>
 

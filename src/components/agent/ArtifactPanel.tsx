@@ -8,10 +8,13 @@ import {
   ChevronRight,
   ExternalLink,
   FileText,
+  Film,
   FolderOpen,
   Globe,
+  Image as ImageIcon,
   Loader2,
   Monitor,
+  Music,
   Pencil,
   Play,
   RefreshCw,
@@ -578,6 +581,37 @@ interface WorkspaceFile {
   size: number;
 }
 
+type WorkspaceMediaKind = "video" | "audio" | "image";
+
+const WS_MEDIA_EXTS: Record<string, WorkspaceMediaKind> = {
+  mp4: "video",
+  webm: "video",
+  mov: "video",
+  m4v: "video",
+  mkv: "video",
+  avi: "video",
+  mp3: "audio",
+  wav: "audio",
+  ogg: "audio",
+  m4a: "audio",
+  jpg: "image",
+  jpeg: "image",
+  png: "image",
+  gif: "image",
+  webp: "image",
+};
+
+function workspaceMediaKind(p: string): WorkspaceMediaKind | null {
+  const ext = p.split(".").pop()?.toLowerCase() ?? "";
+  return WS_MEDIA_EXTS[ext] ?? null;
+}
+
+function WorkspaceMediaIcon({ kind, className }: { kind: WorkspaceMediaKind; className?: string }) {
+  if (kind === "video") return <Film className={cn(className, "text-primary/70")} aria-hidden />;
+  if (kind === "audio") return <Music className={cn(className, "text-primary/70")} aria-hidden />;
+  return <ImageIcon className={cn(className, "text-primary/70")} aria-hidden />;
+}
+
 function WorkspaceTab() {
   const workspaceVersion = useUiStore((s) => s.workspaceVersion);
   const bumpWorkspaceVersion = useUiStore((s) => s.bumpWorkspace);
@@ -592,6 +626,7 @@ function WorkspaceTab() {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [media, setMedia] = useState<WorkspaceFile | null>(null);
 
   const hasHtml = (files ?? []).some((f) => f.path.toLowerCase().endsWith(".html"));
 
@@ -614,6 +649,16 @@ function WorkspaceTab() {
   }, [loadFiles, workspaceVersion]);
 
   const openFile = useCallback(async (file: WorkspaceFile) => {
+    // Media files play in an inline preview instead of the text viewer.
+    if (workspaceMediaKind(file.path)) {
+      setSelected(null);
+      setContent(null);
+      setEditing(false);
+      setDraft(null);
+      setMedia(file);
+      return;
+    }
+    setMedia(null);
     setSelected(file);
     setLoadingFile(true);
     setEditing(false);
@@ -666,6 +711,61 @@ function WorkspaceTab() {
       setSaving(false);
     }
   }, [selected, draft, saving, bumpWorkspaceVersion]);
+
+  if (media) {
+    const kind = workspaceMediaKind(media.path) ?? "video";
+    const src = `/api/sandbox/files/raw?path=${encodeURIComponent(media.path)}&v=${media.size}`;
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex items-center gap-2 border-b px-3 py-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            onClick={() => setMedia(null)}
+            aria-label="Back to workspace files"
+          >
+            <ArrowLeft className="size-4" aria-hidden />
+          </Button>
+          <WorkspaceMediaIcon kind={kind} className="size-4 shrink-0" />
+          <p className="min-w-0 truncate font-mono text-sm">{media.path}</p>
+          <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+            {formatBytes(media.size)}
+          </span>
+        </div>
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="flex min-h-full items-center justify-center p-3">
+            {kind === "video" ? (
+              <video
+                key={src}
+                src={src}
+                controls
+                playsInline
+                preload="metadata"
+                className="max-h-[70dvh] w-full rounded-lg bg-black"
+                aria-label={`Video preview ${media.path}`}
+              />
+            ) : kind === "audio" ? (
+              <div className="w-full max-w-md rounded-lg border bg-card p-6">
+                <div className="mb-4 flex items-center justify-center gap-3">
+                  <Music className="size-8 text-primary" aria-hidden />
+                  <p className="truncate text-sm font-medium">{media.path.split("/").pop()}</p>
+                </div>
+                <audio key={src} src={src} controls className="w-full" aria-label={`Audio preview ${media.path}`} />
+              </div>
+            ) : (
+              <img
+                key={src}
+                src={src}
+                alt={media.path}
+                className="max-h-[70dvh] w-full rounded-lg object-contain"
+              />
+            )}
+          </div>
+        </ScrollArea>
+      </div>
+    );
+  }
 
   if (selected) {
     return (
@@ -818,7 +918,11 @@ function WorkspaceTab() {
                     className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     aria-label={`Open ${f.path}`}
                   >
-                    <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                    {workspaceMediaKind(f.path) ? (
+                      <WorkspaceMediaIcon kind={workspaceMediaKind(f.path)!} className="size-3.5 shrink-0" />
+                    ) : (
+                      <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                    )}
                     <span className="min-w-0 flex-1 truncate font-mono text-xs">{f.path}</span>
                     <span className="shrink-0 text-[11px] text-muted-foreground">
                       {formatBytes(f.size)}

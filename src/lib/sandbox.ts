@@ -706,6 +706,487 @@ print('done')`;
   return { title, durationSec, width, height, fps, frames, transcript, source, warning };
 }
 
+// ---------- Video editing (ffmpeg studio pipeline) ----------
+
+export type VideoEditAction = 'edit' | 'concat' | 'gif' | 'extract_audio' | 'thumbnail' | 'info';
+
+export interface VideoEditOptions {
+  action: VideoEditAction;
+  // sources (one of)
+  fileId?: string;
+  url?: string;
+  path?: string;
+  paths?: string[]; // for concat
+  // timeline
+  start?: number;
+  end?: number;
+  speed?: number; // 0.25 - 4
+  reverse?: boolean;
+  // geometry
+  rotate?: number; // 0 | 90 | 180 | 270
+  flip?: 'horizontal' | 'vertical';
+  scaleWidth?: number;
+  scaleHeight?: number;
+  cropWidth?: number;
+  cropHeight?: number;
+  cropX?: number;
+  cropY?: number;
+  fps?: number;
+  // look
+  brightness?: number; // -1..1
+  contrast?: number; // -100..100
+  saturation?: number; // 0..3
+  gamma?: number; // 0.1..10
+  grayscale?: boolean;
+  vintage?: boolean;
+  sharpen?: boolean;
+  softBlur?: boolean;
+  fadeInSec?: number;
+  fadeOutSec?: number;
+  // audio
+  mute?: boolean;
+  volume?: number; // 0..2
+  audioPath?: string; // workspace audio file to use as new soundtrack
+  // text / watermark
+  text?: string;
+  textPosition?: 'top' | 'center' | 'bottom';
+  textSize?: number;
+  textColor?: string;
+  watermarkPath?: string;
+  watermarkOpacity?: number; // 0..1
+  watermarkPosition?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'center';
+  // output
+  outputName?: string;
+  crf?: number; // 16-28, default 20
+}
+
+export interface VideoEditResult {
+  ok: boolean;
+  action: VideoEditAction;
+  outputPath?: string;
+  sizeBytes?: number;
+  width?: number;
+  height?: number;
+  fps?: number;
+  durationSec?: number;
+  command?: string;
+  error?: string;
+}
+
+const EDIT_DIR = path.join(WORKSPACE_ROOT, '.video-edit');
+const DEFAULT_FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf';
+const EDIT_TIMEOUT_MS = 600_000;
+
+const MEDIA_EXTS = new Set(['mp4', 'webm', 'mov', 'm4v', 'mkv', 'avi', 'mp3', 'wav', 'ogg', 'm4a', 'jpg', 'jpeg', 'png', 'gif', 'webp']);
+
+function sanitizeWorkspaceRelPath(p: string): string | null {
+  const rel = (p ?? '').replace(/\\/g, '/').replace(/^\/+/, '').trim();
+  if (!rel || rel.split('/').includes('..')) return null;
+  const ext = rel.split('.').pop()?.toLowerCase() ?? '';
+  if (!MEDIA_EXTS.has(ext)) return null;
+  return rel;
+}
+
+function escapeDrawText(t: string): string {
+  return t
+    .replace(/\\/g, '\\\\')
+    .replace(/:/g, '\\:')
+    .replace(/'/g, "\\'")
+    .replace(/%/g, '\\%')
+    .replace(/\[/g, '\\[')
+    .replace(/\]/g, '\\]');
+}
+
+function watermarkPosFilter(pos: VideoEditOptions['watermarkPosition']): string {
+  switch (pos) {
+    case 'top-left': return '10:10';
+    case 'top-right': return 'W-w-10:10';
+    case 'bottom-left': return '10:H-h-10';
+    case 'center': return '(W-w)/2:(H-h)/2';
+    default: return 'W-w-10:H-h-10'; // bottom-right
+  }
+}
+
+/** Stages a single video source into `dest` (upload / YouTube / URL / workspace path). */
+async function stageVideoSource(opts: { fileId?: string; url?: string; workspacePath?: string }, dest: string): Promise<string | null> {
+  await mkdir(EDIT_DIR, { recursive: true });
+  try {
+    await import('fs/promises').then((m) => m.rm(dest, { force: true }));
+  } catch { /* ignore */ }
+
+  if (opts.fileId) {
+    const { getStoredFile, resolveUploadPath } = await import('./files');
+    const stored = await getStoredFile(opts.fileId);
+    if (!stored) return 'Uploaded file not found';
+    const abs = resolveUploadPath(stored);
+    if (!abs) return 'Could not resolve the uploaded file path';
+    try {
+      await import('fs/promises').then((m) => m.copyFile(abs, dest));
+    } catch (e) {
+      return `Could not stage the uploaded video: ${(e as Error).message.slice(0, 140)}`;
+    }
+    return null;
+  }
+
+  const url = (opts.url ?? '').trim();
+  if (url) {
+    const isYoutube = /^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//i.test(url);
+    if (isYoutube) {
+      const dl = await ensureYoutubeDl();
+      if (!dl.ok) return dl.error ?? 'yt-dlp unavailable';
+      const ytdlpScript = `import sys, yt_dlp
+url = sys.argv[1]
+opts = {
+    'quiet': True, 'noplaylist': True,
+    'format': 'best[height<=720][ext=mp4]/best[height<=720]/best[ext=mp4]/best',
+    'max_filesize': ${MAX_VIDEO_BYTES},
+    'outtmpl': sys.argv[2],
+}
+with yt_dlp.YoutubeDL(opts) as ydl:
+    ydl.download([url])
+print('done')`;
+      const res = await execCapture('python3', ['-c', ytdlpScript, url, path.join(EDIT_DIR, 'dl.%(ext)s')], WORKSPACE_ROOT, 420_000, {
+        PYTHONPATH: PYLIBS_DIR, HOME: EDIT_DIR,
+      });
+      try {
+        const { readdir: rd, rename: rn } = await import('fs/promises');
+        const files = (await rd(EDIT_DIR)).filter((f) => /^dl\./.test(f) && !f.endsWith('.part'));
+        if (!files.length) return `YouTube download failed: ${(res.stderr || res.err?.message || 'no file produced').slice(0, 200)}`;
+        await rn(path.join(EDIT_DIR, files[0]), dest);
+      } catch (e) {
+        return `Could not locate the downloaded video: ${(e as Error).message.slice(0, 140)}`;
+      }
+      return null;
+    }
+    if (/^https?:\/\//i.test(url)) {
+      const res = await execCapture('curl', ['-fsSL', '--max-filesize', String(MAX_VIDEO_BYTES), '--max-time', '300', '-o', dest, url], WORKSPACE_ROOT, 320_000);
+      if (res.err) return `Video download failed: ${(res.stderr || res.err.message).slice(0, 200)}`;
+      return null;
+    }
+    return 'Invalid URL';
+  }
+
+  if (opts.workspacePath) {
+    const rel = sanitizeWorkspaceRelPath(opts.workspacePath);
+    if (!rel) return 'Invalid or non-media workspace path';
+    const abs = path.join(WORKSPACE_ROOT, rel);
+    if (!existsSync(abs)) return `Workspace file not found: ${rel}`;
+    try {
+      await import('fs/promises').then((m) => m.copyFile(abs, dest));
+    } catch (e) {
+      return `Could not stage workspace video: ${(e as Error).message.slice(0, 140)}`;
+    }
+    return null;
+  }
+
+  return 'Provide a file_id, url, path (or paths for concat)';
+}
+
+async function probeVideo(file: string): Promise<{ width?: number; height?: number; fps?: number; durationSec?: number }> {
+  const probe = await execCapture('ffprobe', [
+    '-v', 'error', '-select_streams', 'v:0',
+    '-show_entries', 'stream=width,height,r_frame_rate:format=duration',
+    '-of', 'json', file,
+  ], WORKSPACE_ROOT, 60_000);
+  try {
+    const j = JSON.parse(probe.stdout || '{}');
+    const rate = String(j.streams?.[0]?.r_frame_rate ?? '');
+    let fps: number | undefined;
+    if (/^\d+\/\d+$/.test(rate)) {
+      const [a, b] = rate.split('/').map(Number);
+      if (b > 0) fps = Math.round((a / b) * 100) / 100;
+    }
+    return {
+      width: j.streams?.[0]?.width,
+      height: j.streams?.[0]?.height,
+      fps,
+      durationSec: parseDuration(j.format?.duration),
+    };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Full ffmpeg editing pipeline for the agent's video studio.
+ * Combines many operations into ONE re-encode pass where possible.
+ */
+export async function editVideo(opts: VideoEditOptions): Promise<VideoEditResult> {
+  const action = opts.action ?? 'edit';
+  const fail = (error: string): VideoEditResult => ({ ok: false, action, error });
+
+  const ffmpegOk = await hasBinary('ffmpeg', ['-version']);
+  if (!ffmpegOk) return fail('ffmpeg is not available in this environment (video editing requires the sandbox runtime)');
+
+  // ---------- info ----------
+  if (action === 'info') {
+    const staged = path.join(EDIT_DIR, 'probe-src');
+    const err = await stageVideoSource({ fileId: opts.fileId, url: opts.url, workspacePath: opts.path }, staged);
+    if (err) return fail(err);
+    const info = await probeVideo(staged);
+    try {
+      await import('fs/promises').then((m) => m.rm(staged, { force: true }));
+    } catch { /* ignore */ }
+    if (!info.durationSec) return fail('Could not probe the video — unsupported codec or corrupt file');
+    return { ok: true, action, ...info, sizeBytes: existsSync(staged) ? (await stat(staged)).size : undefined };
+  }
+
+  // ---------- concat ----------
+  const stamp = randomHex6();
+  const baseName = ((opts.outputName ?? '').toLowerCase().replace(/[^a-z0-9-_]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 50)) || 'edit';
+
+  if (action === 'concat') {
+    const list = (opts.paths ?? [opts.path]).filter(Boolean).map((p) => sanitizeWorkspaceRelPath(String(p))).filter(Boolean) as string[];
+    if (list.length < 2) return fail('concat needs at least 2 workspace video paths in "paths"');
+    const listFile = path.join(EDIT_DIR, 'concat.txt');
+    const lines: string[] = [];
+    for (const rel of list) {
+      const abs = path.join(WORKSPACE_ROOT, rel);
+      if (!existsSync(abs)) return fail(`Workspace file not found: ${rel}`);
+      lines.push(`file '${abs.replace(/'/g, "'\\''")}'`);
+    }
+    await mkdir(EDIT_DIR, { recursive: true });
+    await writeFile(listFile, lines.join('\n'), 'utf8');
+    const outName = `videos/${baseName}-${stamp}.mp4`;
+    const outAbs = path.join(WORKSPACE_ROOT, outName);
+    await mkdir(path.dirname(outAbs), { recursive: true });
+    const args = ['-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', outAbs];
+    const res = await execCapture('ffmpeg', args, WORKSPACE_ROOT, EDIT_TIMEOUT_MS);
+    if (res.err || !existsSync(outAbs)) {
+      return fail(`Concat failed: ${(res.stderr || res.err?.message || 'unknown error').slice(-400)}`);
+    }
+    const meta = await probeVideo(outAbs);
+    return {
+      ok: true, action, outputPath: outName,
+      sizeBytes: (await stat(outAbs)).size, command: `ffmpeg ${args.join(' ')}`, ...meta,
+    };
+  }
+
+  // ---------- single-source actions ----------
+  const staged = path.join(EDIT_DIR, 'src.mp4');
+  const stageErr = await stageVideoSource({ fileId: opts.fileId, url: opts.url, workspacePath: opts.path }, staged);
+  if (stageErr) return fail(stageErr);
+  const probe = await probeVideo(staged);
+
+  // ---------- thumbnail ----------
+  if (action === 'thumbnail') {
+    const at = Math.min(
+      Math.max(typeof opts.start === 'number' && opts.start > 0 ? opts.start : (probe.durationSec ?? 1) * 0.25, 0.1),
+      Math.max((probe.durationSec ?? 1) - 0.2, 0.1),
+    );
+    const outName = `images/${baseName}-${stamp}.jpg`;
+    const outAbs = path.join(WORKSPACE_ROOT, outName);
+    await mkdir(path.dirname(outAbs), { recursive: true });
+    const res = await execCapture('ffmpeg', ['-y', '-ss', at.toFixed(2), '-i', staged, '-frames:v', '1', '-q:v', '3', outAbs], WORKSPACE_ROOT, 120_000);
+    if (res.err || !existsSync(outAbs)) return fail(`Thumbnail failed: ${(res.stderr || res.err?.message || 'unknown').slice(-300)}`);
+    try { await import('fs/promises').then((m) => m.rm(staged, { force: true })); } catch { /* ignore */ }
+    return { ok: true, action, outputPath: outName, sizeBytes: (await stat(outAbs)).size, ...probe };
+  }
+
+  // ---------- extract audio ----------
+  if (action === 'extract_audio') {
+    const outName = `audio/${baseName}-${stamp}.mp3`;
+    const outAbs = path.join(WORKSPACE_ROOT, outName);
+    await mkdir(path.dirname(outAbs), { recursive: true });
+    const res = await execCapture('ffmpeg', ['-y', '-i', staged, '-vn', '-c:a', 'libmp3lame', '-b:a', '192k', outAbs], WORKSPACE_ROOT, EDIT_TIMEOUT_MS);
+    if (res.err || !existsSync(outAbs)) return fail(`Audio extraction failed: ${(res.stderr || res.err?.message || 'unknown').slice(-300)}`);
+    try { await import('fs/promises').then((m) => m.rm(staged, { force: true })); } catch { /* ignore */ }
+    return { ok: true, action, outputPath: outName, sizeBytes: (await stat(outAbs)).size, durationSec: probe.durationSec };
+  }
+
+  // ---------- gif ----------
+  if (action === 'gif') {
+    const start = Math.max(opts.start ?? 0, 0);
+    const dur = Math.min(Math.max((opts.end ?? Math.min((probe.durationSec ?? 5), start + 5)) - start, 0.5), 20);
+    const fps = Math.min(Math.max(opts.fps ?? 12, 5), 24);
+    const width = Math.min(Math.max(opts.scaleWidth ?? 480, 120), 1280);
+    const outName = `videos/${baseName}-${stamp}.gif`;
+    const outAbs = path.join(WORKSPACE_ROOT, outName);
+    const palette = path.join(EDIT_DIR, 'palette.png');
+    await mkdir(path.dirname(outAbs), { recursive: true });
+    const p1 = await execCapture('ffmpeg', ['-y', '-ss', start.toFixed(2), '-t', dur.toFixed(2), '-i', staged, '-vf', `fps=${fps},scale=${width}:-2:flags=lanczos,palettegen=max_colors=128`, palette], WORKSPACE_ROOT, 300_000);
+    if (p1.err) return fail(`GIF palette pass failed: ${(p1.stderr || p1.err?.message || 'unknown').slice(-300)}`);
+    const p2 = await execCapture('ffmpeg', ['-y', '-ss', start.toFixed(2), '-t', dur.toFixed(2), '-i', staged, '-i', palette, '-lavfi', `fps=${fps},scale=${width}:-2:flags=lanczos[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=3`, outAbs], WORKSPACE_ROOT, 300_000);
+    if (p2.err || !existsSync(outAbs)) return fail(`GIF encode failed: ${(p2.stderr || p2.err?.message || 'unknown').slice(-300)}`);
+    try { await import('fs/promises').then((m) => { m.rm(staged, { force: true }); m.rm(palette, { force: true }); }); } catch { /* ignore */ }
+    return { ok: true, action, outputPath: outName, sizeBytes: (await stat(outAbs)).size };
+  }
+
+  // ---------- full edit pipeline ----------
+  const filters: string[] = [];
+  const inputArgs: string[] = [];
+  const outputArgs: string[] = [];
+
+  // trim
+  const hasTrim = typeof opts.start === 'number' && opts.start > 0;
+  const dur = typeof opts.end === 'number' && opts.end > (opts.start ?? 0) ? opts.end - (opts.start ?? 0) : undefined;
+  if (hasTrim) inputArgs.push('-ss', String(Math.max(opts.start ?? 0, 0)));
+  if (dur !== undefined && dur > 0) inputArgs.push('-t', String(dur));
+
+  // rotation / flips
+  const rotate = [90, 180, 270].includes(Number(opts.rotate)) ? Number(opts.rotate) : 0;
+  if (rotate === 90) filters.push('transpose=1');
+  if (rotate === 180) filters.push('transpose=1,transpose=1');
+  if (rotate === 270) filters.push('transpose=2');
+  if (opts.flip === 'horizontal') filters.push('hflip');
+  if (opts.flip === 'vertical') filters.push('vflip');
+
+  // crop before scale (so scale keeps the cropped aspect)
+  if (opts.cropWidth && opts.cropHeight) {
+    const x = Math.max(opts.cropX ?? 0, 0);
+    const y = Math.max(opts.cropY ?? 0, 0);
+    filters.push(`crop=${Math.round(opts.cropWidth)}:${Math.round(opts.cropHeight)}:${Math.round(x)}:${Math.round(y)}`);
+  }
+
+  // scale
+  if (opts.scaleWidth || opts.scaleHeight) {
+    if (opts.scaleWidth && opts.scaleHeight) filters.push(`scale=${Math.round(opts.scaleWidth)}:${Math.round(opts.scaleHeight)}`);
+    else if (opts.scaleWidth) filters.push(`scale=${Math.round(opts.scaleWidth)}:-2`);
+    else filters.push(`scale=-2:${Math.round(opts.scaleHeight ?? 720)}`);
+  }
+
+  // fps
+  if (opts.fps && opts.fps >= 1 && opts.fps <= 120) filters.push(`fps=${opts.fps}`);
+
+  // color grading
+  const eqParts: string[] = [];
+  if (typeof opts.brightness === 'number' && opts.brightness !== 0) eqParts.push(`brightness=${Math.min(Math.max(opts.brightness, -1), 1).toFixed(2)}`);
+  if (typeof opts.contrast === 'number' && opts.contrast !== 0) eqParts.push(`contrast=${(1 + Math.min(Math.max(opts.contrast, -100), 100) / 100).toFixed(2)}`);
+  if (typeof opts.saturation === 'number' && opts.saturation !== 1) eqParts.push(`saturation=${Math.min(Math.max(opts.saturation, 0), 3).toFixed(2)}`);
+  if (typeof opts.gamma === 'number' && opts.gamma !== 1) eqParts.push(`gamma=${Math.min(Math.max(opts.gamma, 0.1), 10).toFixed(2)}`);
+  if (eqParts.length) filters.push(`eq=${eqParts.join(':')}`);
+  if (opts.grayscale) filters.push('hue=s=0');
+  if (opts.vintage) filters.push('curves=r=0/0.86:g=0.03/0.9:b=0.08/0.82,vignette=PI/4,format=yuv420p');
+  if (opts.sharpen) filters.push('unsharp=5:5:1.0:5:5:0.0');
+  if (opts.softBlur) filters.push('gblur=sigma=6');
+
+  // text overlay
+  const text = (opts.text ?? '').trim();
+  if (text) {
+    const size = Math.min(Math.max(Math.round(opts.textSize ?? 42), 14), 200);
+    const color = /^#[0-9a-fA-F]{6}$/.test(opts.textColor ?? '') ? (opts.textColor as string).replace('#', '0x') : 'white';
+    const pos = opts.textPosition ?? 'bottom';
+    const yExpr = pos === 'top' ? 'h*0.08' : pos === 'center' ? '(h-text_h)/2' : 'h-text_h-h*0.08';
+    filters.push(`drawtext=fontfile=${DEFAULT_FONT}:text='${escapeDrawText(text.slice(0, 120))}':fontsize=${size}:fontcolor=${color}:borderw=3:bordercolor=black:x=(w-text_w)/2:y=${yExpr}`);
+  }
+
+  // fades (need duration; use probe duration minus trims as approximation)
+  const effDur = dur ?? probe.durationSec;
+  const fadeIn = Math.min(Math.max(opts.fadeInSec ?? 0, 0), 10);
+  const fadeOut = Math.min(Math.max(opts.fadeOutSec ?? 0, 0), 10);
+  if (fadeIn > 0 && effDur) filters.push(`fade=t=in:st=0:d=${fadeIn.toFixed(2)}`);
+  if (fadeOut > 0 && effDur) {
+    const outStart = Math.max((dur !== undefined ? dur : effDur) - fadeOut, 0);
+    filters.push(`fade=t=out:st=${outStart.toFixed(2)}:d=${fadeOut.toFixed(2)}`);
+  }
+
+  // watermark overlay (second input)
+  const wmRel = opts.watermarkPath ? sanitizeWorkspaceRelPath(opts.watermarkPath) : null;
+  if (wmRel) {
+    const wmAbs = path.join(WORKSPACE_ROOT, wmRel);
+    if (!existsSync(wmAbs)) return fail(`Watermark image not found: ${wmRel}`);
+  }
+
+  // speed
+  const speed = typeof opts.speed === 'number' && opts.speed > 0 ? Math.min(Math.max(opts.speed, 0.25), 4) : 1;
+  const speedVideo = speed !== 1 ? `setpts=PTS/${speed}` : null;
+  const audioFilters: string[] = [];
+  if (speed !== 1) {
+    // cascade atempo (each covers 0.5-2)
+    let remaining = speed;
+    while (remaining > 2.0) { audioFilters.push('atempo=2.0'); remaining /= 2.0; }
+    while (remaining < 0.5) { audioFilters.push('atempo=0.5'); remaining /= 0.5; }
+    audioFilters.push(`atempo=${remaining.toFixed(4)}`);
+  }
+  if (typeof opts.volume === 'number' && opts.volume !== 1 && !opts.mute) {
+    audioFilters.push(`volume=${Math.min(Math.max(opts.volume, 0), 2).toFixed(2)}`);
+  }
+
+  const doReverse = opts.reverse === true;
+  if (doReverse && (effDur ?? 0) > 180) return fail('reverse is limited to clips up to 3 minutes (memory)');
+  if (doReverse) {
+    if (speedVideo) filters.push(speedVideo);
+    if (audioFilters.length) outputArgs.push('-af', `${audioFilters.join(',')},areverse`);
+    else outputArgs.push('-af', 'areverse');
+    filters.push('reverse');
+  } else {
+    if (speedVideo) filters.push(speedVideo);
+    if (audioFilters.length) outputArgs.push('-af', audioFilters.join(','));
+  }
+
+  if (filters.length && !filters.some((f) => f.startsWith('format='))) filters.push('format=yuv420p');
+
+  const outName = `videos/${baseName}-${stamp}.mp4`;
+  const outAbs = path.join(WORKSPACE_ROOT, outName);
+  await mkdir(path.dirname(outAbs), { recursive: true });
+  const crf = Math.min(Math.max(Math.round(opts.crf ?? 20), 16), 28);
+
+  const args: string[] = ['-y'];
+  if (inputArgs.length) args.push(...inputArgs);
+  args.push('-i', staged);
+  let overlayActive = false;
+  let complexLavfi = '';
+  if (wmRel) {
+    const opacity = Math.min(Math.max(opts.watermarkOpacity ?? 0.85, 0.05), 1);
+    args.push('-i', path.join(WORKSPACE_ROOT, wmRel));
+    const chain = filters.length ? `[0:v]${filters.join(',')}[base]` : null;
+    const pos = watermarkPosFilter(opts.watermarkPosition);
+    complexLavfi = chain
+      ? `${chain};[base][1:v]scale2ref[main][wmk];[wmk]format=rgba,colorchannelmixer=aa=${opacity.toFixed(2)}[wm];[main][wm]overlay=${pos}:format=auto[vout]`
+      : `[0:v][1:v]scale2ref[main][wmk];[wmk]format=rgba,colorchannelmixer=aa=${opacity.toFixed(2)}[wm];[main][wm]overlay=${pos}:format=auto[vout]`;
+    args.push('-filter_complex', complexLavfi);
+    overlayActive = true;
+  } else if (filters.length) {
+    args.push('-vf', filters.join(','));
+  }
+
+  // soundtrack replacement
+  const audioRel = opts.audioPath ? sanitizeWorkspaceRelPath(opts.audioPath) : null;
+  if (opts.mute && !audioRel) {
+    outputArgs.push('-an');
+  } else if (audioRel) {
+    const audioAbs = path.join(WORKSPACE_ROOT, audioRel);
+    if (!existsSync(audioAbs)) return fail(`Audio file not found: ${audioRel}`);
+    args.push('-i', audioAbs);
+    const audioIdx = wmRel ? '2' : '1';
+    if (overlayActive) {
+      outputArgs.push('-map', '[vout]', '-map', `${audioIdx}:a:0`, '-shortest');
+    } else {
+      outputArgs.push('-map', '0:v:0', '-map', `${audioIdx}:a:0`, '-shortest');
+    }
+  } else if (overlayActive) {
+    outputArgs.push('-map', '[vout]', '-map', '0:a:0?');
+  }
+
+  if (!outputArgs.some((a) => a === '-c:v')) {
+    outputArgs.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(crf), '-pix_fmt', 'yuv420p');
+  }
+  if (!outputArgs.includes('-an')) {
+    if (!outputArgs.some((a) => a === '-c:a')) outputArgs.push('-c:a', 'aac', '-b:a', '160k');
+    outputArgs.push('-movflags', '+faststart');
+  }
+  args.push(...outputArgs, outAbs);
+
+  const res = await execCapture('ffmpeg', args, WORKSPACE_ROOT, EDIT_TIMEOUT_MS);
+  if (res.err || !existsSync(outAbs)) {
+    return fail(`Edit failed: ${(res.stderr || res.err?.message || 'unknown error').slice(-500)}`);
+  }
+  const meta = await probeVideo(outAbs);
+  try { await import('fs/promises').then((m) => m.rm(staged, { force: true })); } catch { /* ignore */ }
+  return {
+    ok: true,
+    action: 'edit',
+    outputPath: outName,
+    sizeBytes: (await stat(outAbs)).size,
+    command: `ffmpeg ${args.join(' ').slice(0, 800)}`,
+    ...meta,
+  };
+}
+
+function randomHex6(): string {
+  return Math.random().toString(16).slice(2, 8);
+}
+
 export async function installPackages(ecosystem: 'npm' | 'pip', packages: string[]): Promise<SandboxResult> {
   const pkgs = (packages || []).map((p) => p.trim()).filter(Boolean);
   if (!pkgs.length) return { ok: false, stdout: '', stderr: '', durationMs: 0, error: 'No packages specified' };

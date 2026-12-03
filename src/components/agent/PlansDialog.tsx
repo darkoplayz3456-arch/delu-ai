@@ -196,10 +196,10 @@ export function PlansDialog() {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Crown className="size-5 text-primary" aria-hidden />
-            Upgrade Delu
+            Upgrade Open Claude
           </DialogTitle>
           <DialogDescription>
-            Delu is usage-based: every plan unlocks more agent autonomy. Checkout is
+            Open Claude is usage-based: every plan unlocks more agent autonomy. Checkout is
             instant in this preview.
           </DialogDescription>
         </DialogHeader>

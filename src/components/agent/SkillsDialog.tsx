@@ -29,7 +29,7 @@ interface CategoryBlock {
   samples: { id: string; name: string; description: string }[];
 }
 
-/** Browse the 570+ skill library the agent draws on. Search shows matching skills. */
+/** Browse the 589+ skill library the agent draws on. Search shows matching skills. */
 export function SkillsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const [query, setQuery] = useState("");
   const [total, setTotal] = useState<number | null>(null);
@@ -114,7 +114,7 @@ export function SkillsDialog({ open, onOpenChange }: { open: boolean; onOpenChan
             )}
           </DialogTitle>
           <DialogDescription>
-            Expert playbooks Delu loads on demand — coding, video production, research, design and 21 more categories.
+            Expert playbooks Open Claude loads on demand — coding, video production, research, design and 21 more categories.
           </DialogDescription>
         </DialogHeader>
 
@@ -170,7 +170,7 @@ export function SkillsDialog({ open, onOpenChange }: { open: boolean; onOpenChan
           )}
           {!loading && shown.length === 0 && (
             <div className="py-10 text-center text-sm text-muted-foreground">
-              No skills match. Try different keywords — or just ask Delu in chat; it searches this library itself.
+              No skills match. Try different keywords — or just ask Open Claude in chat; it searches this library itself.
             </div>
           )}
           {!loading && (
@@ -200,7 +200,7 @@ export function SkillsDialog({ open, onOpenChange }: { open: boolean; onOpenChan
         </ScrollArea>
 
         <div className="flex items-center justify-between border-t pt-3 text-[11px] text-muted-foreground">
-          <span>Delu picks and loads these automatically while it works.</span>
+          <span>Open Claude picks and loads these automatically while it works.</span>
           <Button variant="ghost" size="sm" className="h-7 px-2" onClick={resetFilters}>
             Reset
           </Button>

@@ -29,7 +29,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             <section className="space-y-1">
               <h3 className="font-semibold text-foreground">1. The service</h3>
               <p>
-                Delu Ai (&ldquo;the Service&rdquo;) is an autonomous AI agent web
+                Open Claude (&ldquo;the Service&rdquo;) is an autonomous AI agent web
                 application made by Chauhan Muzammil. It plans tasks, researches
                 the live internet, writes and executes code in a sandbox,
                 packages files, and hosts user-published websites.
@@ -38,7 +38,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             <section className="space-y-1">
               <h3 className="font-semibold text-foreground">2. Accounts</h3>
               <p>
-                Delu uses instant device accounts — no email or password is
+                Open Claude uses instant device accounts — no email or password is
                 collected. Your workspace is tied to this browser; clearing
                 site data creates a fresh workspace. One person may maintain
                 one account; automating sign-ups or bypassing rate limits is
@@ -48,7 +48,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             <section className="space-y-1">
               <h3 className="font-semibold text-foreground">3. Usage &amp; plans</h3>
               <p>
-                Delu tracks usage (runs, tool calls, tokens) transparently in
+                Open Claude tracks usage (runs, tool calls, tokens) transparently in
                 your Usage dashboard — usage never gates your access. Optional
                 paid plans (Pro, Max) unlock longer autonomous runs, larger
                 sub-agent swarms and more hosting slots. Plan purchases are
@@ -73,7 +73,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               <h3 className="font-semibold text-foreground">5. User content &amp; hosting</h3>
               <p>
                 You own what you build. You are responsible for everything you
-                publish to Delu hosting (/s/ URLs) and must have the rights to
+                publish to Open Claude hosting (/s/ URLs) and must have the rights to
                 distribute it. We may suspend any hosted site that violates
                 these terms or applicable law.
               </p>
@@ -116,7 +116,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               </p>
             </section>
             <p className="pt-2 text-xs">
-              Delu Ai — a PhysiX company by Chauhan Muzammil. Questions? Reach out in-app.
+              Open Claude — a PhysiX company by Chauhan Muzammil. Questions? Reach out in-app.
             </p>
           </div>
         </ScrollArea>

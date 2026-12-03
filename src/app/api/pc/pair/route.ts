@@ -44,6 +44,6 @@ export async function POST(req: NextRequest) {
     const data = (await res.json()) as { code: string; name: string };
     return NextResponse.json({ code: data.code, name: data.name });
   } catch {
-    return NextResponse.json({ error: 'Local bridge is not running (unavailable in this deployment). PC control requires the Delu Ai sandbox environment.' }, { status: 503 });
+    return NextResponse.json({ error: 'Local bridge is not running (unavailable in this deployment). PC control requires the Open Claude sandbox environment.' }, { status: 503 });
   }
 }

@@ -100,7 +100,7 @@ export function UsageDialog() {
             Usage
           </DialogTitle>
           <DialogDescription>
-            Delu is free to use — this dashboard shows exactly how much you have
+            Open Claude is free to use — this dashboard shows exactly how much you have
             used, like a local agent&apos;s token meter. No credits, no gating.
           </DialogDescription>
         </DialogHeader>

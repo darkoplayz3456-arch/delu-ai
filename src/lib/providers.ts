@@ -19,6 +19,78 @@ export class ProviderError extends Error {
   }
 }
 
+const RETRYABLE_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
+
+export function isRetryableProviderError(e: unknown): boolean {
+  if (e instanceof ProviderError) {
+    if (e.status !== undefined && RETRYABLE_STATUS.has(e.status)) return true;
+    return /fetch failed|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|getaddrinfo|connect timeout|UND_ERR|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|socket hang up|network|empty stream/i.test(
+      e.message,
+    );
+  }
+  const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+  // SDK errors carry "API request failed with status 502 ..." — retry those too.
+  return /API request failed with status (408|409|425|429|500|502|503|504)\b/i.test(msg) ||
+    /fetch failed|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|getaddrinfo|UND_ERR|ETIMEDOUT|ECONNRESET|socket hang up|network error/i.test(msg);
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Retries a provider call on transient upstream failures (502/503/429, cold
+ * gateway pages, network blips) with exponential backoff + jitter. The abort
+ * signal short-circuits the wait so Stop always works.
+ */
+export async function withProviderRetries<T>(
+  fn: () => Promise<T>,
+  opts: { attempts?: number; signal?: AbortSignal; label?: string } = {},
+): Promise<T> {
+  const attempts = Math.max(1, opts.attempts ?? 3);
+  let lastErr: unknown;
+  for (let i = 0; i < attempts; i++) {
+    if (opts.signal?.aborted) throw lastErr ?? new DOMException('Aborted', 'AbortError');
+    try {
+      return await fn();
+    } catch (e) {
+      lastErr = e;
+      if (i === attempts - 1 || !isRetryableProviderError(e)) throw e;
+      const backoff = Math.min(8_000, 700 * Math.pow(2, i)) + Math.random() * 400;
+      console.warn(`[${opts.label ?? 'provider'}] transient failure (${i + 1}/${attempts}), retrying in ${Math.round(backoff)}ms`);
+      await sleep(backoff);
+    }
+  }
+  throw lastErr;
+}
+
+/**
+ * Upstream gateways sometimes fail with a full HTML error page. Never surface
+ * that to the chat: strip tags, decode entities, collapse whitespace.
+ */
+export function sanitizeProviderMessage(text: string): string {
+  if (!text) return text;
+  let out = text;
+  const looksHtml = /<[a-z!][\s\S]*>/i.test(out.slice(0, 2_000));
+  if (looksHtml) {
+    out = out
+      .replace(/<!DOCTYPE[^>]*>/gi, ' ')
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<[^>]+>/g, ' ');
+  }
+  out = out
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (out.length > 240) out = `${out.slice(0, 240)}…`;
+  return out || 'Upstream provider error';
+}
+
 export const DEFAULT_BASE_URLS: Record<ProviderId, string> = {
   zai: '',
   zai_api: 'https://api.z.ai/api/paas/v4',
@@ -214,14 +286,14 @@ async function readErrorBody(res: Response): Promise<string> {
         (errObj && typeof errObj === 'object' ? errObj.message : undefined) ??
         (typeof errObj === 'string' ? errObj : undefined) ??
         (json.message as string) ??
-        text.slice(0, 300);
+        text;
     } catch {
-      detail = text.slice(0, 300);
+      detail = text;
     }
   } catch {
     detail = res.statusText;
   }
-  return detail || res.statusText;
+  return sanitizeProviderMessage(detail || res.statusText);
 }
 
 // ---------------- OpenAI-family provider ----------------
@@ -329,7 +401,7 @@ async function openaiFamilyChat(
   };
   if (settings.provider === 'openrouter') {
     headers['HTTP-Referer'] = 'https://delu-ai.app';
-    headers['X-Title'] = 'Delu Ai';
+    headers['X-Title'] = 'Open Claude';
   }
 
   const res = await fetch(joinUrl(baseUrl, '/chat/completions'), {
@@ -467,8 +539,9 @@ async function zaiChat(
       stream: true,
       thinking: { type: thinkingType },
     };
-    const res = (await withFriendlyFetchError(() =>
-      zai.chat.completions.createVision(body as never),
+    const res = (await withProviderRetries(
+      () => withFriendlyFetchError(() => zai.chat.completions.createVision(body as never)),
+      { signal: callbacks.signal, label: 'zai-vision' },
     )) as unknown;
     return finishZaiTurn(res, callbacks);
   }
@@ -484,14 +557,15 @@ async function zaiChat(
     body.tool_choice = 'auto';
   }
 
-  const res = (await withFriendlyFetchError(() =>
-    zai.chat.completions.create(body as never),
+  const res = (await withProviderRetries(
+    () => withFriendlyFetchError(() => zai.chat.completions.create(body as never)),
+    { signal: callbacks.signal, label: 'zai-chat' },
   )) as unknown;
   return finishZaiTurn(res, callbacks);
 }
 
 /**
- * The built-in engine's endpoint is only reachable inside the Delu Ai sandbox
+ * The built-in engine's endpoint is only reachable inside the Open Claude sandbox
  * network. On external deployments (e.g. Vercel) a fetch to it fails at the
  * network level — surface an actionable message instead of "fetch failed".
  */
@@ -508,8 +582,21 @@ async function withFriendlyFetchError<T>(fn: () => Promise<T>): Promise<T> {
       )
     ) {
       throw new ProviderError(
-        "The built-in engine is only available inside the Delu Ai preview environment. On this deployment, open Settings → Model → provider and connect your own API key to chat.",
+        "The built-in engine is only available inside the Open Claude preview environment. On this deployment, open Settings → Model → provider and connect your own API key to chat.",
       );
+    }
+    // The SDK surfaces upstream failures as plain Errors whose message contains
+    // the raw response body — often a full HTML gateway page. Normalize those
+    // into a ProviderError with the HTTP status so retries kick in and the
+    // chat never sees a wall of markup.
+    const statusMatch = /API request failed with status (\d{3})/.exec(msg);
+    if (statusMatch) {
+      const status = Number(statusMatch[1]);
+      const rawBody = e instanceof Error ? e.message : String(e);
+      throw new ProviderError(sanitizeProviderMessage(rawBody), status);
+    }
+    if (e instanceof ProviderError) {
+      throw new ProviderError(sanitizeProviderMessage(e.message), e.status);
     }
     throw e;
   }

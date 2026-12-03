@@ -1,8 +1,8 @@
-/* Delu Ai service worker — app-shell caching for PWA installs.
+/* Open Claude service worker — app-shell caching for PWA installs.
  * v3: never caches error responses (a poisoned 500 page can never stick),
  * auto-activates new versions immediately so deploys propagate on their own.
  */
-const CACHE = "delu-shell-v6";
+const CACHE = "delu-shell-v7";
 const SHELL = [
   "/",
   "/logo.png",

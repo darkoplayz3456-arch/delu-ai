@@ -62,7 +62,7 @@ interface TokenRow {
   createdAt: string;
 }
 
-/** Local Computer — connect the user's own PC via the Delu Connector (token + EXE). */
+/** Local Computer — connect the user's own PC via the Open Claude Connector (token + EXE). */
 function LocalComputerCard() {
   const [pcs, setPcs] = useState<PcRow[] | null>(null);
   const [available, setAvailable] = useState(true);
@@ -152,7 +152,7 @@ function LocalComputerCard() {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium">Local computer</p>
           <p className="text-xs text-muted-foreground">
-            Run the Delu Connector on your PC and the agent can run commands, manage files, open apps — anything you can do, with your permission.
+            Run the Open Claude Connector on your PC and the agent can run commands, manage files, open apps — anything you can do, with your permission.
           </p>
         </div>
         <Button size="icon" variant="ghost" className="size-7 shrink-0" onClick={() => void load()} disabled={loading} aria-label="Refresh computers">
@@ -242,10 +242,10 @@ function LocalComputerCard() {
 
       {/* Downloads + instructions */}
       <div className="space-y-2 rounded-md border border-border/60 bg-muted/30 p-2.5">
-        <p className="text-xs font-medium">1. Download the Delu Connector for your OS</p>
+        <p className="text-xs font-medium">1. Download the Open Claude Connector for your OS</p>
         <div className="flex flex-wrap gap-1.5">
           <a
-            href="/downloads/Delu-Connector-Setup.exe"
+            href="/downloads/Open Claude-Connector-Setup.exe"
             download
             className="inline-flex h-7 items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs font-medium transition-colors hover:border-primary/50 hover:text-foreground"
           >
@@ -253,7 +253,7 @@ function LocalComputerCard() {
             Windows (exe)
           </a>
           <a
-            href="/downloads/delu-connector-macos"
+            href="/downloads/open-claude-connector-macos"
             download
             className="inline-flex h-7 items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs font-medium transition-colors hover:border-primary/50 hover:text-foreground"
           >
@@ -261,7 +261,7 @@ function LocalComputerCard() {
             macOS
           </a>
           <a
-            href="/downloads/delu-connector-linux"
+            href="/downloads/open-claude-connector-linux"
             download
             className="inline-flex h-7 items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs font-medium transition-colors hover:border-primary/50 hover:text-foreground"
           >
@@ -350,7 +350,7 @@ function SettingsForm() {
       <DialogHeader>
         <DialogTitle>Model settings</DialogTitle>
         <DialogDescription>
-          Choose which engine powers Delu Ai. Works out of the box with no
+          Choose which engine powers Open Claude. Works out of the box with no
           key, or bring your own for more models.
         </DialogDescription>
       </DialogHeader>
@@ -370,7 +370,7 @@ function SettingsForm() {
               {PROVIDER_ORDER.map((p) => (
                 <SelectItem key={p} value={p}>
                   {p === "zai"
-                    ? "Delu Ai engine — no key required (default)"
+                    ? "Open Claude engine — no key required (default)"
                     : PROVIDER_LABELS[p]}
                 </SelectItem>
               ))}

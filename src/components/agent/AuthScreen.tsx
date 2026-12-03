@@ -27,7 +27,7 @@ export function AuthSplash() {
         animate={{ scale: 1, opacity: 1 }}
         transition={{ duration: 0.3 }}
         src="/logo.png"
-        alt="Delu Ai logo"
+        alt="Open Claude logo"
         className="size-16 rounded-2xl shadow-lg"
       />
       <motion.p
@@ -36,7 +36,7 @@ export function AuthSplash() {
         transition={{ delay: 0.15 }}
         className="text-sm text-muted-foreground"
       >
-        Starting Delu Ai…
+        Starting Open Claude…
       </motion.p>
       <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />
     </div>
@@ -76,7 +76,7 @@ export function AuthScreen() {
         if (displayName) saveDisplayName(displayName);
       } catch (err) {
         startedRef.current = false;
-        setError(err instanceof Error ? err.message : "Could not start Delu — try again");
+        setError(err instanceof Error ? err.message : "Could not start Open Claude — try again");
       } finally {
         setPending(false);
       }
@@ -110,11 +110,11 @@ export function AuthScreen() {
         <motion.div variants={item} className="mb-7 flex flex-col items-center gap-3 text-center">
           <img
             src="/logo.png"
-            alt="Delu Ai logo"
+            alt="Open Claude logo"
             className="size-16 rounded-2xl shadow-lg shadow-primary/20"
           />
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight">Delu Ai</h1>
+            <h1 className="text-3xl font-semibold tracking-tight">Open Claude</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               Your chill agent that plans, builds and ships.
             </p>
@@ -129,7 +129,7 @@ export function AuthScreen() {
           {pending ? (
             <div className="flex flex-col items-center gap-3 py-6" aria-live="polite">
               <Loader2 className="size-6 animate-spin text-primary" aria-hidden />
-              <p className="text-sm font-medium">Entering Delu…</p>
+              <p className="text-sm font-medium">Entering Open Claude…</p>
               <p className="text-xs text-muted-foreground">Waking up your workspace</p>
             </div>
           ) : (
@@ -141,7 +141,7 @@ export function AuthScreen() {
 
               <div className="space-y-2">
                 <label htmlFor="welcome-name" className="text-sm font-medium">
-                  What should Delu call you? <span className="text-muted-foreground">(optional)</span>
+                  What should Open Claude call you? <span className="text-muted-foreground">(optional)</span>
                 </label>
                 <Input
                   id="welcome-name"
@@ -180,7 +180,7 @@ export function AuthScreen() {
 
         {/* Footer credit */}
         <motion.p variants={item} className="mt-6 text-center text-xs text-muted-foreground">
-          Delu Ai &mdash; a <span className="font-medium text-foreground">PhysiX</span> company by{" "}
+          Open Claude &mdash; a <span className="font-medium text-foreground">PhysiX</span> company by{" "}
           <span className="font-medium text-foreground">Chauhan Muzammil</span>
         </motion.p>
         <motion.button

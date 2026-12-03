@@ -2,7 +2,7 @@ import { db } from './db';
 
 /**
  * Usage system (replaces the old credits economy).
- * Delu is free to use — instead of gating runs behind a balance, every
+ * Open Claude is free to use — instead of gating runs behind a balance, every
  * message / tool call / token is recorded so the user can see exactly
  * how much they have used, like Claude Code's /usage.
  */

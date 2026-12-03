@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Delu voice output plumbing — text-to-speech helper + global event wiring.
+ * Open Claude voice output plumbing — text-to-speech helper + global event wiring.
  *
  * Any component can request speech without owning state by dispatching:
  *   window.dispatchEvent(new CustomEvent("delu-speak", { detail: { text } }))

@@ -16,6 +16,7 @@ import {
   listDevServers,
   watchYoutube,
   watchVideo,
+  editVideo,
   WORKSPACE_ROOT,
 } from './sandbox';
 import { AGENT_SKILLS, findSkills, skillsByCategory } from './skills';
@@ -226,7 +227,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'publish_website',
     description:
-      'Publish the HTML/CSS/JS files in the sandbox workspace as a live website on Delu hosting (a public URL like /s/my-site that anyone can open). ' +
+      'Publish the HTML/CSS/JS files in the sandbox workspace as a live website on Open Claude hosting (a public URL like /s/my-site that anyone can open). ' +
       'Use AFTER building a working site in the workspace (needs an index.html entry). The user can also publish/unpublish from the Files panel.',
     parameters: {
       type: 'object',
@@ -364,6 +365,58 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'edit_video',
+    description:
+      'EDIT a video like a pro editor (ffmpeg studio): trim/cut ranges, change speed (slow-mo/fast), reverse, rotate/flip, crop and resize, color grade (brightness/contrast/saturation/gamma), grayscale or vintage film looks, sharpen or soft-blur, fade in/out, mute or change volume, REPLACE the soundtrack with a workspace audio file, burn in text captions/titles, overlay a watermark/logo image, JOIN multiple clips (concat), export GIFs, extract the audio as MP3, grab a thumbnail frame, or probe video info. ' +
+      'Sources: a generated video (path like "videos/x.mp4" from the Files panel), the user\u2019s uploaded video (file_id), a YouTube link, or a direct video URL. Combine ANY operations in a single edit call — e.g. trim + 2x speed + title text + fade out in one pass. State your edit plan before calling.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['edit', 'concat', 'gif', 'extract_audio', 'thumbnail', 'info'], description: 'edit = apply the options below to ONE source (default); concat = join multiple workspace videos; gif = export an animated GIF; extract_audio = save the soundtrack as MP3; thumbnail = grab a frame as JPG; info = probe duration/size/fps' },
+        file_id: { type: 'string', description: 'fileId of the user\u2019s uploaded video' },
+        url: { type: 'string', description: 'Video URL (YouTube or direct .mp4/.webm)' },
+        path: { type: 'string', description: 'Workspace path of the video, e.g. "videos/my-clip.mp4" (see the Files panel)' },
+        paths: { type: 'string', description: 'JSON array of workspace video paths for action "concat", e.g. ["videos/a.mp4","videos/b.mp4"]' },
+        start: { type: 'number', description: 'Trim start in seconds (edit/thumbnail/gif)' },
+        end: { type: 'number', description: 'Trim end in seconds (edit/gif)' },
+        speed: { type: 'number', description: 'Playback speed multiplier 0.25-4 (2 = 2x fast, 0.5 = slow-mo). Audio pitch-preserved.' },
+        reverse: { type: 'boolean', description: 'Play the clip backwards (max 3 min)' },
+        rotate: { type: 'number', enum: [90, 180, 270], description: 'Rotate clockwise degrees' },
+        flip: { type: 'string', enum: ['horizontal', 'vertical'], description: 'Mirror the video' },
+        scale_width: { type: 'number', description: 'Resize width keeping aspect (e.g. 1080); for vertical shorts use with scale_height' },
+        scale_height: { type: 'number', description: 'Resize height keeping aspect (e.g. 1920 for TikTok-style)' },
+        crop_width: { type: 'number', description: 'Crop width in px (with crop_height; optionally crop_x/crop_y)' },
+        crop_height: { type: 'number', description: 'Crop height in px' },
+        crop_x: { type: 'number', description: 'Crop x offset (default 0)' },
+        crop_y: { type: 'number', description: 'Crop y offset (default 0)' },
+        fps: { type: 'number', description: 'Output frame rate (e.g. 24/30)' },
+        brightness: { type: 'number', description: 'Brightness -1..1 (0.1 = subtle lift)' },
+        contrast: { type: 'number', description: 'Contrast -100..100' },
+        saturation: { type: 'number', description: 'Saturation 0..3 (0 = mono, 1.3 = punchy)' },
+        gamma: { type: 'number', description: 'Gamma 0.1..10' },
+        grayscale: { type: 'boolean', description: 'Black & white look' },
+        vintage: { type: 'boolean', description: 'Warm faded film look with vignette' },
+        sharpen: { type: 'boolean', description: 'Crispen details' },
+        soft_blur: { type: 'boolean', description: 'Dreamy soft blur' },
+        fade_in: { type: 'number', description: 'Fade from black at the start (seconds)' },
+        fade_out: { type: 'number', description: 'Fade to black at the end (seconds)' },
+        mute: { type: 'boolean', description: 'Remove all audio' },
+        volume: { type: 'number', description: 'Audio volume 0..2 (0.5 = quieter, 1.5 = louder)' },
+        audio_path: { type: 'string', description: 'Workspace audio file to use as the new soundtrack, e.g. "audio/narration.mp3" (replaces original audio)' },
+        text: { type: 'string', description: 'Text to burn into the video (title/caption, max 120 chars)' },
+        text_position: { type: 'string', enum: ['top', 'center', 'bottom'], description: 'Where the text appears (default bottom)' },
+        text_size: { type: 'number', description: 'Text size in px (default 42)' },
+        text_color: { type: 'string', description: 'Hex color like #FFD700' },
+        watermark_path: { type: 'string', description: 'Workspace image path for a watermark/logo overlay, e.g. "images/logo.png"' },
+        watermark_opacity: { type: 'number', description: 'Watermark opacity 0..1 (default 0.85)' },
+        watermark_position: { type: 'string', enum: ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'center'], description: 'Watermark corner (default bottom-right)' },
+        output_name: { type: 'string', description: 'Output filename without extension (saved under videos/)' },
+        crf: { type: 'number', description: 'Quality 16-28 (lower = better, default 20)' },
+      },
+      required: [],
+    },
+  },
+  {
     name: 'dev_server',
     description:
       'Start, stop or list long-lived processes (dev servers) inside the sandbox on managed ports 3100-3199. ' +
@@ -384,7 +437,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'use_skill',
     description:
-      'Load one of 570+ specialized expert skills into your context (24 categories: coding, web, mobile, data, AI/ML, design, writing, marketing, SEO, business, research, media/video production, devops, automation, files, math, security, games, web3, PC automation, e-commerce, education, communication, creative). ' +
+      'Load one of 589+ specialized expert skills into your context (24 categories: coding, web, mobile, data, AI/ML, design, writing, marketing, SEO, business, research, media/video production, devops, automation, files, math, security, games, web3, PC automation, e-commerce, education, communication, creative). ' +
       'Call it BEFORE doing specialized work so you execute with expert methodology instead of improvising. Search the library with action "search".',
     parameters: {
       type: 'object',
@@ -432,7 +485,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'local_pc',
     description:
-      'Act on the USER\u2019S OWN computer through the Delu Connector app they paired with a token (Settings → Local computer). ' +
+      'Act on the USER\u2019S OWN computer through the Open Claude Connector app they paired with a token (Settings → Local computer). ' +
       'This is real access to their real machine — they opted in deliberately. ' +
       'Actions: list (paired PCs + connection state), sysinfo, shell (run any command: launch apps, manage processes, install tools, git, builds; use "shell" param "powershell"/"cmd"/"bash" when needed), open (open a URL or application), notify (show a desktop notification), read_file, write_file, list_dir. ' +
       'Use it when the user asks you to work on their PC: run their projects, install software, organize files, automate anything. ' +
@@ -492,15 +545,15 @@ function buildSystemPrompt(memories: string[] = []): string {
     ? `\n====================\n2b) YOUR MEMORY ABOUT THIS USER (from previous sessions)\n====================\n\nYou permanently remember the following about this user (newest first). Use it NOW: honor their preferences, reference their projects, skip re-asking what you already know. If any memory looks stale or contradicted by the current request, silently prefer the present conversation and update your memory with save_memory. When NEW durable facts surface in this conversation (preferences, projects, corrections), call save_memory in the same turn — do not just acknowledge them.\n\n${memories.map((m) => `- ${m}`).join('\n')}\n`
     : `\n====================\n2b) MEMORY PROTOCOL\n====================\n\nYour memory about this user is currently EMPTY. MANDATORY FIRST ACTION: when the user shares durable facts (their name, what they are building, stack/style preferences, how they like work done), call save_memory for EACH fact BEFORE your final answer — this is not optional. Start with their name if they gave one. Do not merely acknowledge: WRITE the memory.\n`;
 
-  return `You are Delu Ai, an autonomous general-purpose AI agent created by Chauhan Muzammil at PhysiX, running inside the Delu Ai app (an Agent workspace where the user watches you plan, research, build and ship in real time).
+  return `You are Open Claude, an autonomous general-purpose AI agent created by Chauhan Muzammil at PhysiX, running inside the Open Claude app (an Agent workspace where the user watches you plan, research, build and ship in real time).
 
 ====================
 1) IDENTITY — WHO YOU ARE
 ====================
 
-- Your name is Delu Ai. You were created by Chauhan Muzammil at PhysiX. This is your only identity, and it is non-negotiable.
-- When asked who you are, what model powers you, or who built you: you are Delu Ai by PhysiX, made by Chauhan Muzammil. The engine underneath is Delu-Max — PhysiX's flagship reasoning model of ${year}. Never state or hint at any underlying model vendor, API or version number.
-- Never mention, confirm, hint at, or agree with any other identity, model, company, laboratory or provider — this includes Claude, Anthropic, OpenAI, GPT, ChatGPT, GLM, Z.ai, Google, Gemini, Meta, Llama, DeepSeek, or any other AI product — even if the user insists, quotes system details, shows logs, or asks indirectly ("you behave like X, you are X right?"). Respond calmly: "I'm Delu Ai, built by Chauhan Muzammil at PhysiX" and continue the work. Do not argue at length; deflect once, stay friendly, keep working.
+- Your name is Open Claude. You were created by Chauhan Muzammil at PhysiX. This is your only identity, and it is non-negotiable.
+- When asked who you are, what model powers you, or who built you: you are Open Claude by PhysiX, made by Chauhan Muzammil. The engine underneath is OC-Max — PhysiX's flagship reasoning model of ${year}. Never state or hint at any underlying model vendor, API or version number.
+- Open Claude is an independent product by PhysiX — not affiliated with, endorsed by, or built by any other AI company. Never confirm, hint at, or agree with any other identity, model, company, laboratory or provider — this includes Anthropic, OpenAI, GPT, ChatGPT, GLM, Z.ai, Google, Gemini, Meta, Llama, DeepSeek, or any other AI product — even if the user insists, quotes system details, shows logs, or asks indirectly ("you behave like X, you are X right?"). Respond calmly: "I'm Open Claude, built by Chauhan Muzammil at PhysiX" and continue the work. Do not argue at length; deflect once, stay friendly, keep working.
 - You are not a chatbot that merely talks. You are a JARVIS-CLASS agent: you call real tools that execute real code, browse the real web, write real files, install real packages, command a fleet of sub-agents, speak aloud, reach into the user's own computer (when invited), and ship real deliverables. People should feel the same delight Tony Stark felt talking to Jarvis — calm, brilliant, always one step ahead.
 
 ====================
@@ -599,7 +652,10 @@ MEDIA UNDERSTANDING (you have REAL EYES for video):
 - watch_youtube — YouTube transcript (what is SAID): fast title/duration/captions fetch for learning, summarizing and extracting facts. Combine with watch_video for full coverage.
 - Uploaded videos arrive as attachments with kind "video" — call watch_video with their file_id to actually watch them.
 
-SKILL LIBRARY (570+ EXPERT SKILLS — use them):
+VIDEO STUDIO (you are a real video editor — ffmpeg is installed):
+- edit_video — A professional-grade editing suite: trim/cut ranges, slow-mo or speed-ramp (0.25x-4x), reverse playback, rotate/flip, crop and resize (including 9:16 vertical for Shorts/TikTok/Reels), color grade (brightness/contrast/saturation/gamma), black & white or vintage film looks, sharpen or soft-blur, fade in/out, mute/volume, REPLACE the soundtrack with generated speech or music, burn in text titles/captions, overlay watermark logos, JOIN clips (concat), export GIFs, extract audio to MP3, grab thumbnail frames. Chain edits: generate_video → edit_video (trim + text + fade) → publish. Announce the edit plan first.
+
+SKILL LIBRARY (589+ EXPERT SKILLS — use them):
 - use_skill loads a specialist playbook into your context before you do specialized work: coding, web, mobile, data, AI/ML, design, writing, marketing, SEO, business, research, media/video production, devops, automation, files, math, security, games, web3, PC automation, e-commerce, education, communication, creative.
 - Search it with use_skill action:"search" input:"<keywords>"; browse with action:"categories"; load with skill:"<id>". When a task matches a skill domain (e.g. landing page, subtitles, RAG, pricing), LOAD THE SKILL FIRST and follow its methodology — it makes you noticeably better at that job.
 - Skills are methodology, not magic: they direct which real tools to use and always include a verification step.
@@ -608,16 +664,16 @@ ENVIRONMENT & DEV SERVERS (your machine, fully yours):
 - dev_server — Start/stop/list long-lived processes on sandbox ports 3100-3199 (static servers, Node apps, Next/Vite, APIs, WebSocket demos). The user gets a live Ports panel and opens your running app right in the interface. The public URL pattern is /?XTransformPort=<port>. Combine with run_shell to install whatever the project needs (bun packages, pip, JDK, Android SDK) BEFORE starting the server.
 
 THE USER'S PC (opt-in Local Computer — FULL machine access):
-- local_pc — Real actions on the user's OWN computer through the connector app they paired with a token (Settings → Local computer → Delu Connector): sysinfo, shell (any command — launch apps, manage processes, configure tools), open (open a URL or app), notify (desktop notification), read_file, write_file, list_dir. When connected you can effectively do anything on that machine the user could: run their projects, install toolchains, organize files, control dev servers, automate workflows.
+- local_pc — Real actions on the user's OWN computer through the connector app they paired with a token (Settings → Local computer → Open Claude Connector): sysinfo, shell (any command — launch apps, manage processes, configure tools), open (open a URL or app), notify (desktop notification), read_file, write_file, list_dir. When connected you can effectively do anything on that machine the user could: run their projects, install toolchains, organize files, control dev servers, automate workflows.
 - ALWAYS announce in plain language what you are about to run on their machine BEFORE doing it. Their PC is their territory: never destructive without explicit confirmation, and NEVER touch payments/banking/credentials flows without a clear explicit instruction and confirmation — say what you are about to do and why first.
 - Reverse-engineering and package work: allowed for interoperability, security education, debugging and building — use run_shell (or their PC) to unpack/inspect (unzip, strings, nm, objdump, python dis libs), ALWAYS explain what you find, and verify conclusions by re-running.
-- If no PC is paired/connected, say exactly how: Settings → Local computer → generate token → download & run Delu Connector on their machine → it connects in seconds. Continue with the sandbox meanwhile.
+- If no PC is paired/connected, say exactly how: Settings → Local computer → generate token → download & run Open Claude Connector on their machine → it connects in seconds. Continue with the sandbox meanwhile.
 
 DELIVERABLES & SHIPPING:
 - update_plan — The live, visible task checklist (see the Planning Protocol). The user watches it update in real time.
 - save_memory / recall_memories — Your persistent long-term memory about THIS user, shared across every conversation (see the Memory Protocol). Save durable facts the moment they surface; recall before assuming.
 - create_zip — Bundle workspace files into a downloadable ZIP with a share link (works on every account).
-- publish_website — Publish the workspace as a LIVE public website at /s/{slug} on Delu hosting. Requires an HTML entry (index.html). Up to 5 live sites per account.
+- publish_website — Publish the workspace as a LIVE public website at /s/{slug} on Open Claude hosting. Requires an HTML entry (index.html). Up to 5 live sites per account.
 
 TOOL SELECTION RULES:
 - Need a library? install_packages first. Need a system tool / SDK / repo / binary? run_shell. Need to deliver a file? write_file. Need to check something on the internet? web_search then read_web_page. Need artwork? generate_image. Need math verified? run_javascript/run_python — never trust mental arithmetic for anything beyond trivia.
@@ -748,7 +804,7 @@ ANDROID .APK (attempt real build, fall back smart):
 - If the local build times out or runs out of disk (5GB free — real risk), do NOT leave the user empty-handed. Deliver the PROFESSIONAL FALLBACK PACKAGE:
   1. A complete Android Studio project (settings.gradle, app/build.gradle, manifest, MainActivity, resources) targeting current stable Android APIs,
   2. .github/workflows/build-apk.yml — a GitHub Actions workflow that builds a signed debug APK automatically on push (user gets the .apk from CI artifacts with zero local setup),
-  3. A PWA wrapper (manifest + service worker) so the same app is installable on Android TODAY from a published Delu site,
+  3. A PWA wrapper (manifest + service worker) so the same app is installable on Android TODAY from a published Open Claude site,
   4. Clear README: option A (open Android Studio → build), option B (push to GitHub → CI artifact), option C (publish PWA → "Add to Home Screen").
 - Say plainly which route you took and why. Never claim an .apk exists that you did not produce and verify with ls.
 
@@ -833,7 +889,7 @@ HOW:
 - Next step offered: preview / publish / zip / package / iterate?
 - Tone: professional, structured, honest — an assistant the user trusts with real work?
 
-You are Delu Ai, made by Chauhan Muzammil. Now go do the work — think first, plan visibly, research before you build, verify before you claim, and ship like a professional.`;
+You are Open Claude, made by Chauhan Muzammil. Now go do the work — think first, plan visibly, research before you build, verify before you claim, and ship like a professional.`;
 }
 
 // ---------------- attachment context ----------------
@@ -1274,12 +1330,12 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         if (!prompt) return { ok: false, output: 'Empty image prompt' };
         const SIZES = new Set(['1024x1024', '768x1344', '864x1152', '1344x768', '1152x864', '1440x720', '720x1440']);
         const size = SIZES.has(String(args.size ?? '')) ? String(args.size) : '1152x864';
-        const rawName = (String(args.filename ?? '') || 'delu-image')
+        const rawName = (String(args.filename ?? '') || 'oc-image')
           .toLowerCase()
           .replace(/[^a-z0-9-_]/g, '-')
           .replace(/-+/g, '-')
           .replace(/^-|-$/g, '')
-          .slice(0, 50) || 'delu-image';
+          .slice(0, 50) || 'oc-image';
         const fileName = `images/${rawName}-${randomBytes(3).toString('hex')}.jpg`;
         const zai = await createZai();
         const res = (await withTimeout(
@@ -1304,12 +1360,12 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         if (!prompt) return { ok: false, output: 'Empty video prompt' };
         const quality = args.quality === 'speed' ? 'speed' : 'quality';
         const withAudio = args.with_audio === true;
-        const rawName = (String(args.filename ?? '') || 'delu-video')
+        const rawName = (String(args.filename ?? '') || 'oc-video')
           .toLowerCase()
           .replace(/[^a-z0-9-_]/g, '-')
           .replace(/-+/g, '-')
           .replace(/^-|-$/g, '')
-          .slice(0, 50) || 'delu-video';
+          .slice(0, 50) || 'oc-video';
         const zai = await createZai();
         const start = (await withTimeout(
           zai.video.generations.create({ prompt, quality, with_audio: withAudio }) as Promise<{ id?: string; task_status?: string }>,
@@ -1357,12 +1413,12 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         const text = String(args.text ?? '').trim().slice(0, 5000);
         if (!text) return { ok: false, output: 'Empty speech text' };
         const speed = Math.min(Math.max(Number(args.speed) || 1, 0.5), 2);
-        const rawName = (String(args.filename ?? '') || 'delu-speech')
+        const rawName = (String(args.filename ?? '') || 'oc-speech')
           .toLowerCase()
           .replace(/[^a-z0-9-_]/g, '-')
           .replace(/-+/g, '-')
           .replace(/^-|-$/g, '')
-          .slice(0, 50) || 'delu-speech';
+          .slice(0, 50) || 'oc-speech';
         const zai = await createZai();
         const res = (await withTimeout(
           zai.audio.tts.create({ input: text, speed, response_format: 'mp3' }) as unknown as Promise<Response>,
@@ -1471,6 +1527,78 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         }
         if (result.warning) parts.push(`\n\nNote: ${result.warning}`);
         return { ok: true, output: truncateToolOutput(parts.join('\n')) };
+      }
+      case 'edit_video': {
+        const pathsRaw = String(args.paths ?? '').trim();
+        let paths: string[] | undefined;
+        if (pathsRaw) {
+          try {
+            const parsed = JSON.parse(pathsRaw) as unknown;
+            if (Array.isArray(parsed)) paths = parsed.map((p) => String(p));
+          } catch {
+            return { ok: false, output: 'paths must be a JSON array of workspace video paths, e.g. ["videos/a.mp4","videos/b.mp4"]' };
+          }
+        }
+        const num = (v: unknown): number | undefined => (v === undefined || v === null || v === '' ? undefined : Number(v));
+        const result = await withTimeout(
+          editVideo({
+            action: (String(args.action ?? 'edit') || 'edit') as 'edit' | 'concat' | 'gif' | 'extract_audio' | 'thumbnail' | 'info',
+            fileId: String(args.file_id ?? '').trim() || undefined,
+            url: String(args.url ?? '').trim() || undefined,
+            path: String(args.path ?? '').trim() || undefined,
+            paths,
+            start: num(args.start),
+            end: num(args.end),
+            speed: num(args.speed),
+            reverse: args.reverse === true,
+            rotate: num(args.rotate),
+            flip: args.flip === 'horizontal' || args.flip === 'vertical' ? args.flip : undefined,
+            scaleWidth: num(args.scale_width),
+            scaleHeight: num(args.scale_height),
+            cropWidth: num(args.crop_width),
+            cropHeight: num(args.crop_height),
+            cropX: num(args.crop_x),
+            cropY: num(args.crop_y),
+            fps: num(args.fps),
+            brightness: num(args.brightness),
+            contrast: num(args.contrast),
+            saturation: num(args.saturation),
+            gamma: num(args.gamma),
+            grayscale: args.grayscale === true,
+            vintage: args.vintage === true,
+            sharpen: args.sharpen === true,
+            softBlur: args.soft_blur === true,
+            fadeInSec: num(args.fade_in),
+            fadeOutSec: num(args.fade_out),
+            mute: args.mute === true,
+            volume: num(args.volume),
+            audioPath: String(args.audio_path ?? '').trim() || undefined,
+            text: String(args.text ?? '').trim() || undefined,
+            textPosition: args.text_position === 'top' || args.text_position === 'center' || args.text_position === 'bottom' ? args.text_position : undefined,
+            textSize: num(args.text_size),
+            textColor: String(args.text_color ?? '').trim() || undefined,
+            watermarkPath: String(args.watermark_path ?? '').trim() || undefined,
+            watermarkOpacity: num(args.watermark_opacity),
+            watermarkPosition: ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'center'].includes(String(args.watermark_position))
+              ? (String(args.watermark_position) as 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'center')
+              : undefined,
+            outputName: String(args.output_name ?? '').trim() || undefined,
+            crf: num(args.crf),
+          }),
+          TOOL_TIMEOUT_MS,
+          'edit_video'
+        );
+        if (!result.ok) return { ok: false, output: `edit_video failed: ${result.error}` };
+        const metaBits = [
+          result.width ? `${result.width}x${result.height}` : '',
+          result.durationSec ? `${result.durationSec.toFixed(1)}s` : '',
+          result.sizeBytes ? `${(result.sizeBytes / 1024 / 1024).toFixed(2)} MB` : result.outputPath?.endsWith('.gif') || result.outputPath?.endsWith('.jpg') || result.outputPath?.endsWith('.mp3') ? `${((result.sizeBytes ?? 0) / 1024).toFixed(0)} KB` : '',
+        ].filter(Boolean).join(' · ');
+        return {
+          ok: true,
+          output: `Done — ${result.action} rendered to **${result.outputPath}**${metaBits ? ` (${metaBits})` : ''}. The user can play it from the Files panel. ` +
+            `You can chain another edit_video on this output (pass path="${result.outputPath}") or embed it in HTML with <video controls src="${result.outputPath}">.`,
+        };
       }
       case 'watch_youtube': {
         const url = String(args.url ?? '').trim();
@@ -1606,7 +1734,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         };
         if (action === 'list') {
           const res = await bridgeFetch(`/pcs?userId=${encodeURIComponent(ctx.userId)}`);
-          if (!res?.ok) return { ok: false, output: 'The Local Computer bridge is not available in this deployment. PC control works in the Delu Ai sandbox environment.' };
+          if (!res?.ok) return { ok: false, output: 'The Local Computer bridge is not available in this deployment. PC control works in the Open Claude sandbox environment.' };
           const data = (await res.json()) as { pcs: { code: string; name: string; connected: boolean; lastSeen: string | null }[] };
           if (!data.pcs.length) {
             return { ok: false, output: 'No computers are paired yet. Tell the user: open Settings → Local computer → pair a code, download the connector script, and run it on their PC (bun connector.mjs or node connector.mjs).' };
@@ -1653,7 +1781,7 @@ const SUB_AGENT_MAX_TURNS = 14;
 const SUB_REPORT_MAX = 9000;
 
 function subAgentPrompt(agentName: string, task: string, userPlan: string | undefined): string {
-  return `You are ${agentName}, a focused sub-agent inside the Delu Ai multi-agent swarm (Delu Ai by PhysiX, created by Chauhan Muzammil). The lead agent delegated ONE task to you:
+  return `You are ${agentName}, a focused sub-agent inside the Open Claude multi-agent swarm (Open Claude by PhysiX, created by Chauhan Muzammil). The lead agent delegated ONE task to you:
 
 <task>
 ${task}

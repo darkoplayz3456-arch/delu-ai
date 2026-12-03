@@ -6,7 +6,7 @@ import type { ProviderId } from './types';
  * default; users can switch it to a faster variant in the model picker.
  */
 export const PROVIDER_LABELS: Record<ProviderId, string> = {
-  zai: 'Delu Ai engine',
+  zai: 'Open Claude engine',
   zai_api: 'GLM (Z.ai API)',
   openai: 'OpenAI',
   anthropic: 'Anthropic',

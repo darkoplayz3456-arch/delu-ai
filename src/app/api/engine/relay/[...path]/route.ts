@@ -7,7 +7,7 @@ export const maxDuration = 300;
  * Built-in engine relay.
  *
  * The engine's internal API (internal-api.z.ai) is only reachable from the
- * Delu Ai preview network — Vercel functions cannot connect to it directly.
+ * Open Claude preview network — Vercel functions cannot connect to it directly.
  * This relay runs INSIDE the preview network and forwards engine calls made
  * from external deployments:
  *

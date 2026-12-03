@@ -6,7 +6,7 @@ import { SESSION_COOKIE, createSession, hashPassword, sessionCookieOptions } fro
 export const runtime = 'nodejs';
 
 /**
- * Instant device sign-in — the ONLY auth channel in Delu Ai.
+ * Instant device sign-in — the ONLY auth channel in Open Claude.
  * No email, no OTP, no password: the browser generates a persistent device id
  * (localStorage) and we map it to a workspace user. One POST and you are in.
  */

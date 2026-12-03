@@ -3,7 +3,7 @@ import { db } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
 import { runAgent } from '@/lib/agent';
 import { toAttachmentRef } from '@/lib/files';
-import { ProviderError } from '@/lib/providers';
+import { ProviderError, sanitizeProviderMessage } from '@/lib/providers';
 import { recordUsage } from '@/lib/usage';
 import type { AttachmentRef, ChatStreamEvent, ModelSettings, StoredMessage, ToolCallInfo } from '@/lib/types';
 
@@ -147,10 +147,13 @@ export async function POST(req: NextRequest) {
       } catch (e) {
         const aborted = req.signal.aborted;
         if (!aborted) {
-          const msg =
+          const rawMsg =
             e instanceof ProviderError
               ? `Provider error: ${e.message}`
               : `Error: ${e instanceof Error ? e.message : String(e)}`;
+          // Upstream gateways occasionally return full HTML pages as error
+          // bodies — strip them so the chat shows one clean sentence.
+          const msg = sanitizeProviderMessage(rawMsg);
           // Persist the failure into the assistant message so the chat shows a
           // visible, durable error bubble — not just a transient toast.
           if (!state.text) {

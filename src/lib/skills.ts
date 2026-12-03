@@ -1,4 +1,4 @@
-// Delu Ai Agent Skill Library — 500+ specialized skills the agent loads on demand.
+// Open Claude Agent Skill Library — 500+ specialized skills the agent loads on demand.
 // Each skill is expert methodology the agent applies with its real tools:
 // run_javascript, run_python, run_shell, write_file, web_search, read_web_page,
 // generate_image, generate_video, generate_speech, search_images, watch_video,
@@ -662,6 +662,41 @@ export const AGENT_SKILLS: AgentSkill[] = [
   { id: 'comic-strip-create', name: 'Create a comic strip', category: 'Fun & Creative', description: 'Script + panels for a working strip.', prompt: 'Write the strip: setup in panel 1, complication, subverted payoff (the laugh is the gap between expectation and panel 4). Script each panel (scene, dialogue ≤ 20 words, visual note), generate_image the key panels with consistent character prompts (same descriptor string). Save comic-script.md + panels to images/.' },
   { id: 'horror-story-atmosphere', name: 'Write atmospheric horror', category: 'Fun & Creative', description: 'Dread through specifics, not gore.', prompt: 'Build dread with: the wrong detail in a normal scene (the uncanny), escalating violation of the known, sensory specificity (sound and absence of sound), and restraint (the monster stays mostly unseen). Pacing via sentence length (verify rhythm in run_python). Save horror.md.' },
   { id: 'name-generator-suite', name: 'Build name generators', category: 'Fun & Creative', description: 'Names for characters, teams, projects, businesses.', prompt: 'Design the generator (phonotactic rules per culture/vibe in run_python — syllable banks + constraints, never gibberish), produce 30 names per requested category with style notes, and build a rerollable HTML generator. Verify output pronounceability (rule check). Save names.md + generator.html.' },
+
+// ===================== Media Production — Video Studio (edit_video) =====================
+{ id: 'video-trim-cut', name: 'Video Trim & Cut Editor', category: 'Media Production',
+  description: 'Precisely trim, split and clean up video clips with the edit_video tool (ffmpeg).',
+  prompt: 'Use edit_video for ALL cutting. Trim = start/end seconds in ONE re-encode pass (never suggest external tools). Workflow: 1) edit_video action:"info" to get exact duration; 2) confirm or infer the cut range the user wants; 3) edit_video action:"edit" with start/end (+output_name); 4) verify by reporting the new duration/size from the tool result. For multiple separate cuts, chain: each output becomes the next source via path:"videos/<prev>.mp4". Present the final file path and tell the user to click it in the Files panel to play.' },
+{ id: 'video-speed-slowmo', name: 'Speed Ramps & Slow Motion', category: 'Media Production',
+  description: 'Slow-mo, fast-forward and reverse playback with pitch-preserved audio via edit_video.',
+  prompt: 'Use edit_video action:"edit" speed:<0.25-4>. 0.5 = cinematic slow-mo, 2 = snappy fast-cut, audio stays pitch-correct (atempo cascade). speed + trim + fades can combine in ONE call — prefer that over multiple passes. For silent slow-mo add mute:true. Verify the tool reports the expected new duration (old/speed) before telling the user it is done.' },
+{ id: 'video-look-grading', name: 'Color Grading & Looks', category: 'Media Production',
+  description: 'Cinematic color grading: contrast/saturation grading, black & white, vintage film, sharpening via edit_video.',
+  prompt: 'Use edit_video action:"edit" with the look parameters: brightness (-1..1), contrast (-100..100), saturation (0..3, 0 = mono), gamma, grayscale:true, vintage:true (faded film + vignette), sharpen:true, soft_blur:true. Suggest tasteful presets: "cinematic teal" = contrast 12 + saturation 1.15 + gamma 1.05; "moody B&W" = grayscale:true + contrast 18; "vintage 8mm" = vintage:true + saturation 0.85. One pass per look; chain trims separately. Show before/after paths to the user.' },
+{ id: 'video-text-titles', name: 'Burn-in Titles & Captions', category: 'Media Production',
+  description: 'Burn text titles, captions and watermarks directly into video frames via edit_video.',
+  prompt: 'Use edit_video action:"edit" text:"<text>" text_position:top/center/bottom text_size:<px> text_color:"#hex". Text renders with a bold font + black outline (readable on any footage). Keep text under ~40 chars per line for readability; for multiple captions run sequential passes (each pass adds one caption — chain via path). For logo/watermark: watermark_path:"images/<logo>.png" watermark_position + watermark_opacity:0.8. Announce the exact text and position before rendering.' },
+{ id: 'video-vertical-shorts', name: 'Vertical Shorts & Reels Reframe', category: 'Media Production',
+  description: 'Convert landscape footage to 9:16 TikTok/Shorts/Reels format with smart crop via edit_video.',
+  prompt: 'Use edit_video action:"info" first to get source dimensions. For a 16:9 source to 9:16: crop_width = source_h * 9/16, crop_height = source_h (center crop: crop_x = (source_w - crop_w)/2, crop_y = 0), then scale_height:1920. Combine with text_position:"center" for hook text and fade_in/fade_out:0.5. One edit_video call can do crop+scale+text+fades together — do that. Report the final resolution (should be 1080x1920) and duration.' },
+{ id: 'video-audio-replace', name: 'Soundtrack Replacement & Voiceover', category: 'Media Production',
+  description: 'Replace a video soundtrack with generated speech or music, adjust volume, or mute via edit_video.',
+  prompt: 'Pipeline: 1) generate_speech the narration to audio/<name>.mp3 (or use an existing workspace audio file); 2) edit_video action:"edit" path:"videos/<clip>.mp4" audio_path:"audio/<name>.mp3" — the new track replaces the original and the video is cut to the shorter of the two (-shortest); 3) volume:<0-2> to mix, mute:true for silent. Mention to the user that if narration is longer than the clip, the clip will be trimmed to fit (or generate the video longer).' },
+{ id: 'video-gif-export', name: 'GIF Export & Loops', category: 'Media Production',
+  description: 'Export high-quality animated GIFs from any video segment via edit_video.',
+  prompt: 'Use edit_video action:"gif" with start/end (max 20s), fps (10-15 for size balance, 24 for smoothness), scale_width (480 default; 320 for chat-size). Two-pass palette export gives high quality. If the user wants a looping hero GIF for a site, suggest webm/mp4 video instead (smaller, smoother) — but deliver the GIF they asked for. Report final size; GIFs over ~8MB get suggestion: reduce fps or width.' },
+{ id: 'video-concat-join', name: 'Multi-Clip Joining (Montage)', category: 'Media Production',
+  description: 'Join multiple video clips into one montage/sequence via edit_video concat.',
+  prompt: 'Use edit_video action:"concat" paths:"[\"videos/a.mp4\",\"videos/b.mp4\"]" (all workspace paths, order = playback order). Clips with different resolutions/framerates are re-encoded to match the first. For a polished montage: pre-normalize each clip (same scale_height + fps via individual edit_video edit passes) BEFORE concat, then add fade_in/fade_out on the joined file. Verify total duration ≈ sum of parts from the tool result.' },
+{ id: 'video-audio-extract', name: 'Audio Extraction & Thumbnails', category: 'Media Production',
+  description: 'Pull MP3 audio or thumbnail cover frames out of any video via edit_video.',
+  prompt: 'edit_video action:"extract_audio" saves the soundtrack as audio/<name>.mp3 (192kbps). edit_video action:"thumbnail" grabs a frame (start param picks the moment, default 25% in) as images/<name>.jpg — perfect for video covers/previews. Both work on uploaded videos (file_id), URLs, or workspace paths. Tell the user where the output landed (audio/ or images/ folder).' },
+{ id: 'video-youtube-remix', name: 'YouTube Watch → Edit Pipeline', category: 'Media Production',
+  description: 'Watch a YouTube video with vision, then cut/grade it into a new deliverable.',
+  prompt: 'Full pipeline: 1) watch_video (vision keyframes) and/or watch_youtube (transcript) to understand the source; 2) propose an edit plan to the user (which moments, what text, what look); 3) edit_video with url:"<youtube-url>" + start/end to cut the best moments (720p max rendition is downloaded automatically); 4) optionally grade/text/speed in the same call; 5) deliver the final videos/<name>.mp4 path. This is how you turn "clip that funny part of this video" into a real file. Respect copyright: edits are for the user private use, not republishing.' },
+{ id: 'video-ai-generation', name: 'AI Video Generation Pipeline', category: 'Media Production',
+  description: 'Generate original AI video clips and post-produce them with the editor.',
+  prompt: 'generate_video creates 1-5 clips from a rich prompt (subject, motion, camera, lighting, style) — poll until SUCCESS, saved to videos/<name>.mp4. Then post-produce with edit_video: trim leader/trailer, add text_position:"center" title, fade_in:0.6 fade_out:0.8, speed if needed. For a narrated promo: generate_speech script → edit_video audio_path. Chain multiple generated shots with concat into a mini-film. Always verify each tool result before claiming completion.' },
 ];
 
 // ---------------- helpers ----------------

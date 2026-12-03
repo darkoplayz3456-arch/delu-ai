@@ -43,44 +43,45 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* ---- Warm Claude-inspired palette ---- */
+/* ---- Open Claude — pure black theme (forced, both palettes black) ---- */
 
-:root {
+:root,
+.dark {
   --radius: 0.625rem;
-  --background: #faf9f5;
-  --foreground: #262624;
-  --card: #ffffff;
-  --card-foreground: #262624;
-  --popover: #ffffff;
-  --popover-foreground: #262624;
-  --primary: #c96442;
+  --background: #000000;
+  --foreground: #ededea;
+  --card: #0a0a0a;
+  --card-foreground: #ededea;
+  --popover: #0d0d0d;
+  --popover-foreground: #ededea;
+  --primary: #e0763c;
   --primary-foreground: #ffffff;
-  --secondary: #f0eee6;
-  --secondary-foreground: #262624;
-  --muted: #f0eee6;
-  --muted-foreground: #6e6d66;
-  --accent: #f0eee6;
-  --accent-foreground: #262624;
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: #e3e1d7;
-  --input: #e3e1d7;
-  --ring: #c96442;
-  --chart-1: #c96442;
+  --secondary: #141414;
+  --secondary-foreground: #ededea;
+  --muted: #141414;
+  --muted-foreground: #8a887f;
+  --accent: #191919;
+  --accent-foreground: #ededea;
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: #1c1c1c;
+  --input: #1c1c1c;
+  --ring: #e0763c;
+  --chart-1: #e0763c;
   --chart-2: #8a9a5b;
   --chart-3: #d9a441;
   --chart-4: #7a6e5d;
   --chart-5: #a44a3f;
-  --sidebar: #f0eee6;
-  --sidebar-foreground: #262624;
-  --sidebar-primary: #c96442;
+  --sidebar: #030303;
+  --sidebar-foreground: #ededea;
+  --sidebar-primary: #e0763c;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e7e4da;
-  --sidebar-accent-foreground: #262624;
-  --sidebar-border: #e3e1d7;
-  --sidebar-ring: #c96442;
+  --sidebar-accent: #141414;
+  --sidebar-accent-foreground: #ededea;
+  --sidebar-border: #1a1a1a;
+  --sidebar-ring: #e0763c;
 }
 
-/* ---- Delu black theme (Manus-style) ---- */
+/* ---- Explicit dark block (identical values — kept for tooling clarity) ---- */
 
 .dark {
   --background: #000000;

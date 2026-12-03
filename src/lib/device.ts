@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Persistent anonymous device identity — the whole auth system in Delu Ai.
+ * Persistent anonymous device identity — the whole auth system in Open Claude.
  * The browser generates a random device id once and keeps it in localStorage;
  * the server maps it to a workspace user (device-<id>@delu.local). No email,
  * no OTP, no password — one POST and the user is in.

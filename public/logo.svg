@@ -1,12 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <!-- Delu Ai by PhysiX - geometric star-knot: four elongated stroked petals
-       meeting at a negative-space core, on a pure black rounded tile. -->
-  <title>Delu Ai</title>
-  <rect width="512" height="512" rx="113" fill="#000000"/>
-  <g fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" transform="rotate(45 256 256)">
-    <path d="M256 56 A128.29 128.29 0 0 1 256 216 A128.29 128.29 0 0 1 256 56 Z"/>
-    <path d="M256 56 A128.29 128.29 0 0 1 256 216 A128.29 128.29 0 0 1 256 56 Z" transform="rotate(90 256 256)"/>
-    <path d="M256 56 A128.29 128.29 0 0 1 256 216 A128.29 128.29 0 0 1 256 56 Z" transform="rotate(180 256 256)"/>
-    <path d="M256 56 A128.29 128.29 0 0 1 256 216 A128.29 128.29 0 0 1 256 56 Z" transform="rotate(270 256 256)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#000000"/>
+  <g transform="translate(512 512)">
+    <!-- C-ring: white, opening facing right (42° -> 318° clockwise) -->
+    <path d="M 222.9 200.7 A 300 300 0 1 1 222.9 -200.7"
+          fill="none" stroke="#ededea" stroke-width="62" stroke-linecap="round"/>
+    <!-- pupil: amber dot in the opening -->
+    <circle cx="190" cy="0" r="96" fill="#e0763c"/>
+    <!-- amber echo arcs -->
+    <path d="M 382.1 67.4 A 388 388 0 0 1 80.7 379.5"
+          fill="none" stroke="#e0763c" stroke-opacity="0.59" stroke-width="20" stroke-linecap="round"/>
+    <path d="M 80.7 -379.5 A 388 388 0 0 1 382.1 -67.4"
+          fill="none" stroke="#e0763c" stroke-opacity="0.59" stroke-width="20" stroke-linecap="round"/>
   </g>
 </svg>

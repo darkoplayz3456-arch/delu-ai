@@ -97,7 +97,7 @@ export const useAuthStore = create<AuthStore>()((set) => ({
       body: JSON.stringify({ deviceId, name }),
     });
     const data = await parseAuthResponse(res);
-    if (!res.ok || !data.user) throw new Error(data.error || 'Could not start Delu — try again');
+    if (!res.ok || !data.user) throw new Error(data.error || 'Could not start Open Claude — try again');
     storeToken(data.token ?? null);
     set({ user: data.user, status: 'authed' });
   },

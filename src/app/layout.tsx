@@ -17,15 +17,15 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Delu Ai — a PhysiX company",
+  title: "Open Claude — a PhysiX company",
   description:
-    "Delu Ai is an autonomous AI agent by Chauhan Muzammil: it plans, researches the live web, writes and runs code in a sandbox, packages ZIPs and analyzes your files — no API key required. Instant access, transparent usage metering and flexible plans.",
+    "Open Claude is an autonomous AI agent by Chauhan Muzammil: it plans, researches the live web, writes and runs code in a sandbox, watches and edits video, packages ZIPs and analyzes your files — no API key required. Instant access, transparent usage metering and flexible plans.",
   manifest: "/manifest.webmanifest",
-  applicationName: "Delu Ai",
+  applicationName: "Open Claude",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Delu Ai",
+    title: "Open Claude",
   },
   icons: {
     icon: [
@@ -37,7 +37,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0a0a0a",
+  themeColor: "#000000",
   width: "device-width",
   initialScale: 1,
 };
@@ -54,8 +54,7 @@ export default function RootLayout({
       >
         <ThemeProvider
           attribute="class"
-          defaultTheme="dark"
-          enableSystem
+          forcedTheme="dark"
           disableTransitionOnChange
         >
           {children}
