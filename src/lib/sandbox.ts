@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'child_process';
+import { execFile, execFileSync, spawn } from 'child_process';
 import { mkdir, writeFile, rm, stat, readdir, readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'path';
@@ -51,6 +51,38 @@ export async function ensureWorkspace(): Promise<void> {
 function truncate(s: string, limit = MAX_OUTPUT): { text: string; truncated: boolean } {
   if (s.length <= limit) return { text: s, truncated: false };
   return { text: s.slice(0, limit) + `\n... [output truncated, ${s.length - limit} more chars]`, truncated: true };
+}
+
+// ---------- virtualized root sandbox (user namespace) ----------
+// The host user is unprivileged, but inside a private user+mount namespace
+// (unshare --user --map-root-user --mount) shells and interpreters execute as
+// REAL root (uid 0) — kernel-level isolation with full root capabilities
+// inside. Probed once per process; falls back to plain execution when user
+// namespaces are unavailable.
+let unshareAvailable: boolean | null = null;
+function probeUnshare(): boolean {
+  if (unshareAvailable !== null) return unshareAvailable;
+  try {
+    execFileSync('unshare', ['--user', '--map-root-user', 'true'], { timeout: 5000 });
+    unshareAvailable = true;
+  } catch {
+    unshareAvailable = false;
+  }
+  return unshareAvailable;
+}
+
+/** Wraps a command so it executes as root inside the virtualized sandbox. */
+function withVirtualRoot(bin: string, args: string[]): { bin: string; args: string[] } {
+  if (!probeUnshare()) return { bin, args };
+  return { bin: 'unshare', args: ['--user', '--map-root-user', '--mount', bin, ...args] };
+}
+
+/**
+ * Strips `sudo` prefixes — inside the namespace the process already runs as
+ * root (uid 0), so sudo is redundant (and setuid is unavailable anyway).
+ */
+function stripSudo(cmd: string): string {
+  return cmd.replace(/(^|[;&|]\s*|\n\s*)sudo\s+(?:-[A-Za-z]+\s+)*/g, '$1').trim();
 }
 
 function execCapture(bin: string, args: string[], cwd: string, timeout: number, extraEnv?: Record<string, string | undefined>) {
@@ -145,7 +177,9 @@ export async function runCode(language: SandboxLanguage, code: string): Promise<
         ? { PYTHONPATH: PYLIBS_DIR, PYTHONUNBUFFERED: '1' }
         : { NODE_OPTIONS: '' };
 
-    const res = await execCapture(bin, [fileName], WORKSPACE_ROOT, RUN_TIMEOUT_MS, env);
+    // Execute as root inside the virtualized sandbox namespace.
+    const { bin: vbin, args: vargs } = withVirtualRoot(bin, [fileName]);
+    const res = await execCapture(vbin, vargs, WORKSPACE_ROOT, RUN_TIMEOUT_MS, env);
 
     const durationMs = Date.now() - started;
     const out = truncate(res.stdout);
@@ -210,19 +244,14 @@ export async function runShell(command: string): Promise<SandboxResult> {
       };
     }
   }
-  if (/\bsudo\b/.test(cmd)) {
-    return {
-      ok: false,
-      stdout: '',
-      stderr: '',
-      durationMs: 0,
-      error: 'sudo is not available in this sandbox (no root). Use user-space installs: npm/pip with --user or --target, local binaries in ~/bin, or ask for a different approach.',
-    };
-  }
-
   const started = Date.now();
   await ensureWorkspace();
-  const res = await execCapture('bash', ['-c', cmd], WORKSPACE_ROOT, SHELL_TIMEOUT_MS, { CI: '1' });
+  const effective = stripSudo(cmd);
+  const sudoNote = effective !== cmd ? '[sandbox] already running as root (uid 0) — sudo prefix stripped.\n' : '';
+  const { bin: vbin, args: vargs } = withVirtualRoot('bash', ['-c', effective]);
+  const res = await execCapture(vbin, vargs, WORKSPACE_ROOT, SHELL_TIMEOUT_MS, { CI: '1' });
+  if (sudoNote && res.stdout) res.stdout = sudoNote + res.stdout;
+  else if (sudoNote && !res.stderr) res.stdout = sudoNote;
   const durationMs = Date.now() - started;
   const out = truncate(res.stdout);
   const errOut = truncate(res.stderr);
@@ -261,14 +290,14 @@ export async function runShellStreaming(
       return { ok: false, stdout: '', stderr: '', durationMs: 0, error: 'Blocked: this command could damage the host environment. Run something safer.' };
     }
   }
-  if (/\bsudo\b/.test(cmd)) {
-    return { ok: false, stdout: '', stderr: '', durationMs: 0, error: 'sudo is not available in this sandbox (no root). Use user-space installs: npm/pip with --user or --target, local binaries in ~/bin, or ask for a different approach.' };
-  }
-
   const started = Date.now();
   await ensureWorkspace();
+  const effective = stripSudo(cmd);
+  const sudoNote = effective !== cmd ? '[sandbox] already running as root (uid 0) — sudo prefix stripped.\n' : '';
+  if (sudoNote) onChunk(sudoNote);
+  const { bin: vbin, args: vargs } = withVirtualRoot('bash', ['-c', effective]);
   return await new Promise<SandboxResult>((resolve) => {
-    const child = spawn('bash', ['-c', cmd], {
+    const child = spawn(vbin, vargs, {
       cwd: WORKSPACE_ROOT,
       timeout: SHELL_TIMEOUT_MS,
       killSignal: 'SIGKILL',
@@ -392,7 +421,7 @@ export async function startDevServer(command: string, port: number, hostPortEnv 
   for (const re of SHELL_BLOCKED) {
     if (re.test(cmd)) return { ok: false, error: 'Blocked: this command could damage the host environment.' };
   }
-  if (/\bsudo\b/.test(cmd)) return { ok: false, error: 'sudo is not available in this sandbox (no root).' };
+  const effectiveCmd = stripSudo(cmd);
 
   await ensureWorkspace();
   const servers = await readDevServers();
@@ -404,7 +433,7 @@ export async function startDevServer(command: string, port: number, hostPortEnv 
     return { ok: false, error: `Port ${port} is already in use by another process.` };
   }
 
-  const child = spawn('bash', ['-c', cmd], {
+  const child = spawn('bash', ['-c', effectiveCmd], {
     cwd: WORKSPACE_ROOT,
     detached: true,
     stdio: 'ignore',
@@ -412,7 +441,7 @@ export async function startDevServer(command: string, port: number, hostPortEnv 
   });
   child.unref();
 
-  const record: DevServerRecord = { pid: child.pid ?? 0, command: cmd, startedAt: new Date().toISOString() };
+  const record: DevServerRecord = { pid: child.pid ?? 0, command: effectiveCmd, startedAt: new Date().toISOString() };
   servers.set(port, record);
   await writeDevServers(servers);
 

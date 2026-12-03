@@ -103,6 +103,7 @@ export async function POST(req: NextRequest) {
   const encoder = new TextEncoder();
   const state = {
     text: '',
+    thinking: '' as string | undefined,
     toolCalls: [] as ToolCallInfo[],
     usage: {} as { promptTokens?: number; completionTokens?: number },
   };
@@ -173,10 +174,11 @@ export async function POST(req: NextRequest) {
         });
         // persist assistant message (partial text on abort/error is kept)
         const toolCalls = state.toolCalls.length ? JSON.stringify(state.toolCalls) : null;
+        const thinking = state.thinking?.trim() ? state.thinking.slice(0, 60_000) : null;
         try {
           await db.message.update({
             where: { id: assistantMessage.id },
-            data: { content: state.text, toolCalls },
+            data: { content: state.text, thinking, toolCalls },
           });
           if (!state.text && !state.toolCalls.length) {
             // nothing was produced: remove the empty placeholder
@@ -218,6 +220,7 @@ function mapStoredMessage(row: {
   id: string;
   role: string;
   content: string;
+  thinking: string | null;
   attachments: string | null;
   toolCalls: string | null;
   createdAt: Date;
@@ -238,6 +241,7 @@ function mapStoredMessage(row: {
     id: row.id,
     role: row.role as StoredMessage['role'],
     content: row.content,
+    thinking: row.thinking ?? undefined,
     attachments,
     toolCalls,
     createdAt: row.createdAt.toISOString(),

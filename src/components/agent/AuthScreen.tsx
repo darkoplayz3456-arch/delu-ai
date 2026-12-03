@@ -2,9 +2,20 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
-import { ArrowRight, Loader2, Sparkles, TerminalSquare } from "lucide-react";
+import {
+  ArrowRight,
+  Loader2,
+  Lock,
+  LogIn,
+  Mail,
+  Sparkles,
+  TerminalSquare,
+  UserPlus,
+  Zap,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/lib/store";
 import { getSavedName, saveDisplayName } from "@/lib/device";
 import { TermsDialog } from "@/components/agent/TermsDialog";
@@ -18,6 +29,8 @@ const item = {
   hidden: { opacity: 0, y: 14 },
   show: { opacity: 1, y: 0, transition: { duration: 0.35, ease: [0.22, 1, 0.36, 1] as const } },
 };
+
+const AUTH_MODE_KEY = "oc-auth-mode";
 
 export function AuthSplash() {
   return (
@@ -50,32 +63,40 @@ function BackgroundOrbs() {
       <div className="orb orb-b" />
       {/* oc kit: extra ambient orbs + animated film-grain (decorative) */}
       <div className="oc-orb oc-anim-float h-[420px] w-[420px] -top-24 -left-24" />
-      <div
-        className="oc-orb-3 oc-anim-float-slow h-[380px] w-[380px] -bottom-32 -right-24"
-      />
+      <div className="oc-orb-3 oc-anim-float-slow h-[380px] w-[380px] -bottom-32 -right-24" />
       <div className="oc-noise" />
     </div>
   );
 }
 
+type Mode = "instant" | "email";
+
 /**
- * Welcome screen — instant access. No email, no OTP, no password: the device
- * identity is created silently and the user is in with one click (or
- * automatically when they have been here before).
+ * Welcome screen — two private channels:
+ *  1. Instant access: the device identity is created silently, one click in.
+ *  2. Email + password: a private account that survives across devices.
+ * Returning instant users slip straight back in automatically.
  */
 export function AuthScreen() {
   const deviceSignIn = useAuthStore((s) => s.deviceSignIn);
+  const emailSignIn = useAuthStore((s) => s.emailSignIn);
+  const register = useAuthStore((s) => s.register);
+
+  const [mode, setMode] = useState<Mode>("instant");
+  const [emailSubmode, setEmailSubmode] = useState<"login" | "register">("login");
   const [name, setName] = useState("");
-  const [pending, setPending] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [termsOpen, setTermsOpen] = useState(false);
   const startedRef = useRef(false);
 
-  const enter = useCallback(
+  const enterInstant = useCallback(
     async (displayName?: string) => {
       if (startedRef.current) return;
       startedRef.current = true;
-      setPending(true);
+      setPending("instant");
       setError(null);
       try {
         await deviceSignIn(displayName);
@@ -84,22 +105,50 @@ export function AuthScreen() {
         startedRef.current = false;
         setError(err instanceof Error ? err.message : "Could not start Open Claude — try again");
       } finally {
-        setPending(false);
+        setPending(null);
       }
     },
     [deviceSignIn],
   );
 
-  // Returning visitor (picked a name before): slip straight in.
+  // Returning instant visitor (picked a name before AND has not switched to
+  // the email channel): slip straight in.
   useEffect(() => {
     const saved = getSavedName();
-    if (saved) void enter(saved);
-  }, [enter]);
+    if (saved && localStorage.getItem(AUTH_MODE_KEY) !== "email") void enterInstant(saved);
+  }, [enterInstant]);
 
-  const onFormSubmit = (e: FormEvent) => {
+  const submitEmail = (e: FormEvent) => {
     e.preventDefault();
     if (pending) return;
-    void enter(name.trim() || undefined);
+    const trimmedEmail = email.trim().toLowerCase();
+    const trimmedPassword = password;
+    if (!trimmedEmail || !trimmedPassword) {
+      setError("Enter your email and password");
+      return;
+    }
+    startedRef.current = true;
+    setPending(emailSubmode);
+    setError(null);
+    const action =
+      emailSubmode === "login"
+        ? () => emailSignIn(trimmedEmail, trimmedPassword)
+        : () => register(trimmedEmail, trimmedPassword, name.trim() || undefined);
+    action()
+      .then(() => {
+        localStorage.setItem(AUTH_MODE_KEY, "email");
+      })
+      .catch((err: unknown) => {
+        startedRef.current = false;
+        setError(err instanceof Error ? err.message : "Sign-in failed — try again");
+      })
+      .finally(() => setPending(null));
+  };
+
+  const switchToEmail = () => {
+    localStorage.setItem(AUTH_MODE_KEY, "email");
+    setMode("email");
+    setError(null);
   };
 
   return (
@@ -135,11 +184,15 @@ export function AuthScreen() {
           {pending ? (
             <div className="flex flex-col items-center gap-3 py-6" aria-live="polite">
               <Loader2 className="size-6 animate-spin text-primary" aria-hidden />
-              <p className="text-sm font-medium">Entering Open Claude…</p>
-              <p className="text-xs text-muted-foreground">Waking up your workspace</p>
+              <p className="text-sm font-medium">
+                {pending === "register" ? "Creating your private account…" : "Entering Open Claude…"}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {pending === "register" ? "Setting up your secure workspace" : "Waking up your workspace"}
+              </p>
             </div>
-          ) : (
-            <form onSubmit={onFormSubmit} className="space-y-4">
+          ) : mode === "instant" ? (
+            <div className="space-y-4">
               <div className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary">
                 <Sparkles className="size-4 shrink-0" aria-hidden />
                 No sign-up. No email. You are in — just say your name.
@@ -156,6 +209,9 @@ export function AuthScreen() {
                   placeholder="Your name"
                   autoComplete="name"
                   maxLength={80}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void enterInstant(name.trim() || undefined);
+                  }}
                 />
               </div>
 
@@ -171,15 +227,153 @@ export function AuthScreen() {
                 </motion.p>
               )}
 
-              <Button type="submit" className="w-full" disabled={pending}>
-                Start building
+              <Button
+                type="button"
+                className="w-full"
+                onClick={() => void enterInstant(name.trim() || undefined)}
+              >
+                <Zap className="size-4" aria-hidden />
+                Start instantly
                 <ArrowRight className="size-4" aria-hidden />
+              </Button>
+
+              <div className="flex items-center gap-3">
+                <span className="h-px flex-1 bg-border" />
+                <span className="text-[11px] uppercase tracking-wide text-muted-foreground">or</span>
+                <span className="h-px flex-1 bg-border" />
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                onClick={switchToEmail}
+              >
+                <Mail className="size-4" aria-hidden />
+                Sign in with email &amp; password
               </Button>
 
               <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground">
                 <TerminalSquare className="size-3.5 shrink-0" aria-hidden />
                 Plan, code, research, ship — one agent, everything included.
               </p>
+            </div>
+          ) : (
+            <form onSubmit={submitEmail} className="space-y-4">
+              {/* login / register segmented switch */}
+              <div className="grid grid-cols-2 gap-1 rounded-xl border bg-muted/50 p-1" role="tablist" aria-label="Email sign-in mode">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={emailSubmode === "login"}
+                  onClick={() => setEmailSubmode("login")}
+                  className={cn(
+                    "flex h-8 items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium transition-colors",
+                    emailSubmode === "login"
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <LogIn className="size-3.5" aria-hidden />
+                  Sign in
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={emailSubmode === "register"}
+                  onClick={() => setEmailSubmode("register")}
+                  className={cn(
+                    "flex h-8 items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium transition-colors",
+                    emailSubmode === "register"
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <UserPlus className="size-3.5" aria-hidden />
+                  Create account
+                </button>
+              </div>
+
+              {emailSubmode === "register" && (
+                <div className="space-y-2">
+                  <label htmlFor="auth-name" className="text-sm font-medium">
+                    Name <span className="text-muted-foreground">(optional)</span>
+                  </label>
+                  <Input
+                    id="auth-name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Your name"
+                    autoComplete="name"
+                    maxLength={80}
+                  />
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <label htmlFor="auth-email" className="text-sm font-medium">
+                  Email
+                </label>
+                <Input
+                  id="auth-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                  required
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label htmlFor="auth-password" className="text-sm font-medium">
+                  Password
+                </label>
+                <Input
+                  id="auth-password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  autoComplete={emailSubmode === "login" ? "current-password" : "new-password"}
+                  minLength={6}
+                  required
+                />
+                {emailSubmode === "register" && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Private by design — your account and its history are tied to this email.
+                  </p>
+                )}
+              </div>
+
+              {error && (
+                <motion.p
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  role="alert"
+                  aria-live="polite"
+                  className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                >
+                  {error}
+                </motion.p>
+              )}
+
+              <Button type="submit" className="w-full" disabled={pending !== null}>
+                <Lock className="size-4" aria-hidden />
+                {emailSubmode === "login" ? "Sign in privately" : "Create private account"}
+              </Button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  localStorage.setItem(AUTH_MODE_KEY, "instant");
+                  setMode("instant");
+                  setError(null);
+                }}
+                className="w-full text-center text-[12px] text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline"
+              >
+                Use instant access instead
+              </button>
             </form>
           )}
         </motion.div>

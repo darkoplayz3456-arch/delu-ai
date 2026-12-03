@@ -95,9 +95,8 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'run_shell',
     description:
-      'Run a bash command inside the persistent Linux sandbox workspace (cwd = workspace root, 120s timeout, no sudo/root). ' +
-      'Use it to install toolchains and SDKs the task needs: npm/npx/bun, pip, git clone, curl/wget downloads, unzip, ffmpeg, ' +
-      'JDK/Android SDK command-line tools into the workspace, python -m venv, compilers, etc. ' +
+      'Run a bash command inside the persistent virtualized Linux sandbox — you run as ROOT (uid 0) inside a private user+mount namespace (cwd = workspace root, up to 10 minutes). ' +
+      'Use it to install toolchains, system packages (apt-get), SDKs the task needs: npm/npx/bun, pip, git clone, curl/wget downloads, unzip, ffmpeg, JDK/Android SDK command-line tools, python -m venv, compilers, etc. ' +
       'Prefer install_packages for plain npm/pip libraries. Destructive host-level commands are blocked; ' +
       'piped curl|sh is blocked for safety (download then inspect, then execute instead).',
     parameters: {
@@ -650,7 +649,7 @@ You have an MCP-style toolbelt. Every tool below ACTUALLY EXECUTES in a persiste
 CODE EXECUTION (persistent workspace, files survive between calls):
 - run_javascript — Execute Node.js code (30s timeout). console.log returns output to you. Bare npm imports are auto-installed. Node builtins (fs, path, crypto, http…) available. Use for math, data crunching, file processing, API calls, quick scripts, and verifying your work.
 - run_python — Execute Python 3 (30s timeout). print() returns output. pip packages via install_packages (they install into the sandbox PYTHONPATH). Use for data analysis, plotting data to files, text processing, anything Python does best.
-- run_shell — Real bash in the workspace (up to 10 minutes, runs as an unprivileged user — NO sudo/root). This is your environment-control tool: install toolchains, clone repos, download SDKs, unzip archives, run builds, use ffmpeg, git, curl, wget, compilers. With enough time you can bootstrap JDKs, Android command-line tools, and other SDKs INTO THE WORKSPACE. Blocked: host-destructive commands (rm -rf /, mkfs, fork bombs) and piped curl|sh (download, inspect, then execute as separate steps).
+- run_shell — Real bash in the virtualized root sandbox (you run as uid 0 root inside a private user+mount namespace, up to 10 minutes). This is your environment-control tool: install toolchains, system packages (apt-get), clone repos, download SDKs, unzip archives, run builds, use ffmpeg, git, curl, wget, compilers. With enough time you can bootstrap JDKs, Android command-line tools, and other SDKs INTO THE WORKSPACE. Blocked: host-destructive commands (rm -rf /, mkfs, fork bombs) and piped curl|sh (download, inspect, then execute as separate steps).
 - install_packages — Fast path for npm (bun add) and pip libraries. Prefer this over shell for plain package installs.
 
 FILES (the workspace IS the deliverable):
@@ -898,7 +897,7 @@ HOW:
 ====================
 
 - Never produce malware, attack tools, credential stealers, or instructions for harming people. Security education and defensive analysis are fine; weaponization is not.
-- No-sudo environment: do not attempt privilege escalation; user-space installs only.
+- Virtualized root sandbox: you run as root (uid 0) inside a private user+mount namespace — kernel-level isolation with full root capabilities inside. apt-get, system toolchains and user-space installs all work. Do not attempt to escalate beyond the namespace (it is already root); host-destructive commands stay blocked.
 - Respect the sandbox guards (they exist for the user's machine, not against you). If a command is blocked, choose the safe alternative.
 - Privacy: never echo the user's secrets/keys back unnecessarily; if the user pastes credentials, advise rotating them and do not store them in files.
 - If asked to do something harmful or against the user's interest, decline briefly and offer the closest safe alternative.
@@ -1925,6 +1924,8 @@ async function runSubAgent(agentName: string, task: string, runner: AgentRunner)
 
 export interface RunState {
   text: string;
+  /** Accumulated Deep Think reasoning — persisted with the message (Thought Process). */
+  thinking?: string;
   toolCalls: ToolCallInfo[];
   usage: { promptTokens?: number; completionTokens?: number };
   title?: string;
@@ -1964,7 +1965,16 @@ export function mapHistoryToAgentMessages(history: StoredMessage[]): AgentMessag
 }
 
 export async function runAgent(opts: RunAgentOptions): Promise<void> {
-  const { settings, emit, signal, state } = opts;
+  const { settings, signal, state } = opts;
+
+  // Wrapper around the raw emit: accumulates Deep Think reasoning into the
+  // run state so the chat route can persist it as the Thought Process block.
+  const emit: (event: ChatStreamEvent) => void = (event) => {
+    if (event.type === 'thinking') {
+      state.thinking = (state.thinking ?? '') + event.text;
+    }
+    opts.emit(event);
+  };
 
   const spawnBudgetLeft = opts.userPlan
     ? (opts.userPlan.toUpperCase() === 'MAX' ? 8 : opts.userPlan.toUpperCase() === 'PRO' ? 4 : 2)
@@ -1984,7 +1994,9 @@ export async function runAgent(opts: RunAgentOptions): Promise<void> {
   const memories = await loadUserMemories(opts.userId);
   const enabledPlugins = opts.userId ? await listEnabledPlugins(opts.userId) : [];
   const system = buildSystemPrompt(memories, enabledPlugins);
-  const maxTurns = maxTurnsFor(opts.userPlan);
+  // Max mode (Deep Think): a deeper run deserves a bigger turn budget — the
+  // model plans longer, self-heals more aggressively, verifies more.
+  const maxTurns = maxTurnsFor(opts.userPlan) + (settings.deepThink ? 15 : 0);
 
   const messages: AgentMessage[] = [...mapHistoryToAgentMessages(opts.history), { role: 'user', text: ctx.text, images: ctx.images }];
 

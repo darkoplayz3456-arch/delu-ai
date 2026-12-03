@@ -45,6 +45,7 @@ import { SettingsDialog } from "@/components/agent/SettingsDialog";
 import { UsageDialog } from "@/components/agent/UsageDialog";
 import { PlansDialog } from "@/components/agent/PlansDialog";
 import { PluginsView } from "@/components/agent/PluginsView";
+import { ScheduleTicker } from "@/components/agent/ScheduledView";
 import { useAgentRuntime, useIsDesktop } from "@/components/agent/use-agent-runtime";
 
 function UserMenu() {
@@ -353,6 +354,8 @@ function ChatAppInner() {
       <UsageDialog />
       <PlansDialog />
       <PluginsView />
+      {/* Drives scheduled agent runs while the app is open */}
+      <ScheduleTicker />
     </div>
   );
 }

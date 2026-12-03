@@ -54,6 +54,8 @@ import { cn } from "@/lib/utils";
 import { authHeaders } from "@/lib/auth-token";
 import type { ConversationSummary } from "@/lib/types";
 import { useAuthStore, useUsageStore, useUiStore } from "@/lib/store";
+import { ScheduledView } from "@/components/agent/ScheduledView";
+import { CloudView } from "@/components/agent/CloudView";
 import { Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 
@@ -154,6 +156,8 @@ export function Sidebar({
   const loadUsage = useUsageStore((s) => s.load);
   const [renaming, setRenaming] = useState<ConversationSummary | null>(null);
   const [skillsOpen, setSkillsOpen] = useState(false);
+  const [scheduledOpen, setScheduledOpen] = useState(false);
+  const [cloudOpen, setCloudOpen] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const [deleting, setDeleting] = useState<ConversationSummary | null>(null);
   const [installEvt, setInstallEvt] = useState<Event | null>(null);
@@ -246,7 +250,6 @@ export function Sidebar({
   };
 
   const comingSoon = () => toast("Coming soon — this space is reserved.");
-
   return (
     <div className="flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground">
       {/* Brand */}
@@ -263,8 +266,8 @@ export function Sidebar({
       {/* Primary nav */}
       <nav className="mt-2 px-2" aria-label="Main navigation">
         <NavItem icon={Home} label="Home" active={activeId === null} onClick={onNewChat} />
-        <NavItem icon={Clock} label="Scheduled" onClick={comingSoon} />
-        <NavItem icon={Cloud} label="Cloud" onClick={comingSoon} />
+        <NavItem icon={Clock} label="Scheduled" onClick={() => setScheduledOpen(true)} />
+        <NavItem icon={Cloud} label="Cloud" onClick={() => setCloudOpen(true)} />
         <NavItem icon={Plug} label="Plugins" onClick={() => useUiStore.getState().setPluginsOpen(true)} />
       </nav>
 
@@ -472,6 +475,10 @@ export function Sidebar({
 
       {/* Skill library browser */}
       <SkillsDialog open={skillsOpen} onOpenChange={setSkillsOpen} />
+
+      {/* Scheduled runs + Cloud sites */}
+      <ScheduledView open={scheduledOpen} onOpenChange={setScheduledOpen} />
+      <CloudView open={cloudOpen} onOpenChange={setCloudOpen} />
 
       {/* Delete confirm */}
       <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>

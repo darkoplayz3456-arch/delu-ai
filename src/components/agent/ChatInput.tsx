@@ -55,7 +55,7 @@ import {
   isAutoSpeakEnabled,
   stopSpeaking,
 } from "@/components/agent/voice-speak";
-import { useSettingsStore } from "@/lib/store";
+import { useSettingsStore, useUiStore } from "@/lib/store";
 import type { AttachmentRef } from "@/lib/types";
 
 interface PendingAttachment {
@@ -76,8 +76,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
   const settings = useSettingsStore((s) => s.settings);
   const setSettings = useSettingsStore((s) => s.setSettings);
   const deepThink = settings.deepThink ?? true;
-  const label = deepThink ? "OC-Max" : "Open Claude-Flash";
-
+  // z.ai-style trigger: "OC-Flash Max" — model name with the mode as a muted chip.
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -85,15 +84,13 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
           variant="ghost"
           size="sm"
           className={cn(
-            "h-9 gap-1.5 rounded-full px-2.5 text-muted-foreground hover:text-foreground hover:bg-accent",
+            "h-9 gap-1.5 rounded-xl px-2 text-muted-foreground hover:bg-accent hover:text-foreground",
             compact && "h-8 px-2",
           )}
-          aria-label="Switch model"
+          aria-label="Switch model mode"
         >
-          <span className={cn("truncate text-[13px] font-medium", deepThink ? "text-foreground" : "text-foreground")}>
-            {label}
-          </span>
-          {!deepThink && <span className="text-[13px] text-muted-foreground">Turbo</span>}
+          <span className="truncate text-[14px] font-medium text-foreground">OC-Flash</span>
+          {deepThink && <span className="text-[13px] text-muted-foreground">Max</span>}
           <ChevronsUpDown className="size-3.5 shrink-0 opacity-60" aria-hidden />
         </Button>
       </DropdownMenuTrigger>
@@ -105,10 +102,11 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="flex items-center gap-1.5 text-sm font-medium">
               <BrainCircuit className="size-4 shrink-0 text-primary" aria-hidden />
-              OC-Max
+              OC-Flash Max
             </span>
             <span className="text-[11px] leading-snug text-muted-foreground">
-              Deep Think — reasons before every step. Strongest planning, research &amp; building.
+              Deep Think — streams its full Thought Process, reasons before every step,
+              self-heals errors and verifies its work. Strongest planning &amp; building.
             </span>
           </span>
           {deepThink && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
@@ -120,7 +118,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="flex items-center gap-1.5 text-sm font-medium">
               <Zap className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              Open Claude-Flash <span className="text-xs font-normal text-muted-foreground">Turbo</span>
+              OC-Flash Turbo
             </span>
             <span className="text-[11px] leading-snug text-muted-foreground">
               Quick replies without deep reasoning — faster and lighter.
@@ -130,8 +128,8 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-[11px] font-normal leading-snug text-muted-foreground">
-          The built-in Open Claude engine plans, researches the live web, runs code and
-          installs real toolchains — no API key needed.
+          The built-in Open Claude engine plans, researches the live web, runs code as root
+          in a virtualized sandbox and installs real toolchains — no API key needed.
         </DropdownMenuLabel>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -599,6 +597,26 @@ export function ChatInput({
               <FolderOpen className="size-4" aria-hidden />
               Choose project
             </button>
+            <div className="min-w-0 flex-1" />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+              onClick={toggleAutoSpeak}
+              aria-label={
+                autoSpeak
+                  ? "Mute Open Claude voice replies"
+                  : "Speak Open Claude replies aloud"
+              }
+              aria-pressed={autoSpeak}
+            >
+              {autoSpeak ? (
+                <Volume2 className="size-4" aria-hidden />
+              ) : (
+                <VolumeX className="size-4" aria-hidden />
+              )}
+            </Button>
           </div>
 
           {/* attachment chips */}
@@ -679,8 +697,8 @@ export function ChatInput({
             onKeyDown={onKeyDown}
             onPaste={onPaste}
             rows={1}
-            placeholder={variant === "home" ? "Send a Message" : "Reply to Open Claude…"}
-            aria-label={variant === "home" ? "Send a message" : "Reply to Open Claude"}
+            placeholder="Send a Message"
+            aria-label="Send a message"
             className="max-h-48 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] leading-relaxed placeholder:text-muted-foreground/70 focus-visible:outline-none"
             onClick={adjustHeight}
           />
@@ -713,34 +731,27 @@ export function ChatInput({
 
             <div className="min-w-0 flex-1" />
 
-            <ModelPicker compact />
-
+            {/* z.ai-style `</>` button — jumps straight to the live console */}
             <Button
               type="button"
               variant="ghost"
               size="icon"
               className="size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
-              onClick={toggleAutoSpeak}
-              aria-label={
-                autoSpeak
-                  ? "Mute Open Claude voice replies"
-                  : "Speak Open Claude replies aloud"
-              }
-              aria-pressed={autoSpeak}
+              onClick={() => {
+                useUiStore.getState().setArtifactTab("console");
+                useUiStore.getState().setArtifactPanelOpen(true);
+              }}
+              aria-label="Open live console"
             >
-              {autoSpeak ? (
-                <Volume2 className="size-5" aria-hidden />
-              ) : (
-                <VolumeX className="size-5" aria-hidden />
-              )}
+              <Terminal className="size-5" aria-hidden />
             </Button>
 
             {recording ? (
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
-                className="h-9 shrink-0 gap-1.5 rounded-full px-2.5 text-sm font-medium text-red-500 hover:bg-red-500/10 hover:text-red-400"
+                size="icon"
+                className="size-9 shrink-0 rounded-full text-red-500 hover:bg-red-500/10 hover:text-red-400"
                 onClick={stopRecording}
                 aria-label="Stop voice capture"
               >
@@ -751,7 +762,6 @@ export function ChatInput({
                   />
                   <Square className="relative size-3 fill-current" aria-hidden />
                 </span>
-                Listening…
               </Button>
             ) : (
               <Button
@@ -771,11 +781,13 @@ export function ChatInput({
               </Button>
             )}
 
+            <ModelPicker compact />
+
             {isStreaming ? (
               <Button
                 type="button"
                 size="icon"
-                className="size-9 shrink-0 animate-pulse rounded-full bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                className="size-9 shrink-0 rounded-full bg-white text-black shadow-md hover:bg-white/90"
                 onClick={onStop}
                 aria-label="Stop generating"
               >
@@ -785,7 +797,7 @@ export function ChatInput({
               <Button
                 type="button"
                 size="icon"
-                className="size-9 shrink-0 rounded-full bg-foreground text-background hover:bg-foreground/85"
+                className="size-9 shrink-0 rounded-full bg-white text-black shadow-md hover:bg-white/90 disabled:bg-white/40 disabled:text-black/60"
                 onClick={doSend}
                 disabled={!canSend}
                 aria-label="Send message"

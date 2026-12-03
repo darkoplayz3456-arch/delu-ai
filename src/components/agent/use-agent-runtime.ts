@@ -313,8 +313,19 @@ export function useAgentRuntime() {
                   setConv(serverConvId);
                 }
               },
-              onThinking: () => {
+              onThinking: (t) => {
                 setIsThinking(true);
+                // Accumulate reasoning into the message — the live Thought
+                // Process block streams exactly like chat.z.ai.
+                if (t) {
+                  setMessages((prev) =>
+                    prev.map((m) =>
+                      m.id === activeAssistantId
+                        ? { ...m, thinking: (m.thinking ?? '') + t }
+                        : m,
+                    ),
+                  );
+                }
               },
               onThinkingEnd: () => {
                 setIsThinking(false);

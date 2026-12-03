@@ -89,6 +89,8 @@ export interface StoredMessage {
   id: string;
   role: ChatRole;
   content: string;
+  /** Persisted Deep Think reasoning — rendered as the z.ai-style Thought Process block. */
+  thinking?: string;
   attachments?: AttachmentRef[];
   toolCalls?: ToolCallInfo[];
   createdAt: string;
@@ -125,6 +127,25 @@ export type ChatStreamEvent =
   | { type: 'title'; title: string }
   | { type: 'usage'; messages: number; tokens: number }
   | { type: 'done'; usage?: ChatUsage };
+
+// ---- Scheduled agent runs ----
+
+export type ScheduleKind = 'one_time' | 'recurring';
+
+export interface ScheduledTaskView {
+  id: string;
+  title: string;
+  prompt: string;
+  scheduleKind: ScheduleKind;
+  runAt: string | null;
+  intervalMinutes: number | null;
+  status: 'active' | 'paused' | 'done';
+  lastRunAt: string | null;
+  nextRunAt: string | null;
+  lastResult: string | null;
+  lastStatus: 'ok' | 'error' | null;
+  createdAt: string;
+}
 
 // ---- Sandbox ----
 

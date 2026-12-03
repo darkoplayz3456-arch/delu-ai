@@ -30,6 +30,7 @@ model User {
   connectorTokens ConnectorToken[]
   hostedSites   HostedSite[]
   pluginKeys    PluginKey[]
+  scheduledTasks ScheduledTask[]
 
   @@schema("delu")
 }
@@ -127,6 +128,7 @@ model Message {
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   role           String // user | assistant | system | tool
   content        String       @default("")
+  thinking       String? // persisted Deep Think reasoning (Thought Process)
   attachments    String? // JSON: AttachmentRef[]
   toolCalls      String? // JSON: ToolCallInfo[]
   createdAt      DateTime     @default(now())
@@ -145,6 +147,31 @@ model StoredFile {
   storagePath String // relative path to the stored file
   entries     String? // JSON: ZipEntryInfo[] (for zip archives)
   createdAt   DateTime @default(now())
+
+  @@schema("delu")
+}
+
+// Scheduled agent runs (Manus-style): one-time reminders or recurring jobs
+// the agent executes autonomously (headless runAgent invocation).
+model ScheduledTask {
+  id              String    @id @default(cuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title           String
+  prompt          String
+  scheduleKind    String    @default("one_time") // one_time | recurring
+  runAt           DateTime? // next one-time run (UTC)
+  intervalMinutes Int? // recurring interval
+  status          String    @default("active") // active | paused | done
+  lastRunAt       DateTime?
+  nextRunAt       DateTime?
+  lastResult      String?
+  lastStatus      String? // ok | error
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([userId, status])
+  @@index([status, nextRunAt])
 
   @@schema("delu")
 }

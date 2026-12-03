@@ -2,13 +2,24 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowDown, Check, ChevronRight, Copy, FileText, Zap } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronRight,
+  Copy,
+  FileText,
+  Loader2,
+  Sparkles,
+  X,
+  Zap,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { derivePlanFromMessages } from "@/lib/types";
-import type { StoredMessage } from "@/lib/types";
+import type { StoredMessage, ToolCallInfo } from "@/lib/types";
 import Markdown from "@/components/agent/Markdown";
 import ToolCallCard from "@/components/agent/ToolCallCard";
 import PlanPanel from "@/components/agent/PlanPanel";
@@ -19,7 +30,11 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-// ---- Activity chip (z.ai-style "⚡ Explored 1 files, Ran 1 commands") ----
+// ---------------------------------------------------------------------------
+// z.ai-style activity feed: a quiet "⚡ Ran 2 commands ›" text row that expands
+// into a tree of individual actions — no boxes, no borders, just like the
+// reference UI.
+// ---------------------------------------------------------------------------
 
 const COMMAND_TOOLS = new Set(["run_javascript", "run_python", "run_shell", "install_packages"]);
 
@@ -31,26 +46,9 @@ interface Activity {
   filesRead: number;
   filesWritten: number;
   writtenNames: string[];
-  elapsedMs: number;
 }
 
-function extractWrittenFiles(result: string | undefined): string[] {
-  if (!result) return [];
-  const match = result.match(/--- workspace changes ---\n([\s\S]*?)--- end workspace changes ---/);
-  if (!match) return [];
-  const names: string[] = [];
-  for (const line of match[1].split("\n")) {
-    const m = line.trim().match(/^\+\s+(.+?)\s+\(/);
-    if (m) names.push(m[1]);
-    else {
-      const simple = line.trim().match(/^\+\s+(.+)$/);
-      if (simple) names.push(simple[1]);
-    }
-  }
-  return names;
-}
-
-function collectWrittenFiles(toolCalls: NonNullable<StoredMessage["toolCalls"]>): string[] {
+function collectWrittenFiles(toolCalls: ToolCallInfo[]): string[] {
   const names: string[] = [];
   for (const tc of toolCalls) {
     if (tc.name === "write_file") {
@@ -60,15 +58,21 @@ function collectWrittenFiles(toolCalls: NonNullable<StoredMessage["toolCalls"]>)
       } catch {
         /* ignore */
       }
-    } else if (tc.name === "run_javascript" || tc.name === "run_python" || tc.name === "run_shell") {
-      names.push(...extractWrittenFiles(tc.result));
     }
   }
   return [...new Set(names)];
 }
 
-function activityFromToolCalls(toolCalls: NonNullable<StoredMessage["toolCalls"]>): Activity {
-  const a: Activity = { commands: 0, searches: 0, pages: 0, zips: 0, filesRead: 0, filesWritten: 0, writtenNames: [], elapsedMs: 0 };
+function activityFromToolCalls(toolCalls: ToolCallInfo[]) {
+  const a = {
+    commands: 0,
+    searches: 0,
+    pages: 0,
+    zips: 0,
+    filesRead: 0,
+    filesWritten: 0,
+    writtenNames: [] as string[],
+  };
   for (const tc of toolCalls) {
     if (COMMAND_TOOLS.has(tc.name)) a.commands++;
     else if (tc.name === "web_search") a.searches++;
@@ -81,104 +85,113 @@ function activityFromToolCalls(toolCalls: NonNullable<StoredMessage["toolCalls"]
   return a;
 }
 
-function formatElapsed(ms: number): string {
-  const total = Math.floor(ms / 1000);
-  if (total < 60) return `${total}s`;
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  if (m < 60) return `${m}m ${String(s).padStart(2, "0")}s`;
-  const h = Math.floor(m / 60);
-  return `${h}h ${String(m % 60).padStart(2, "0")}m`;
+/** One-line human label for a tool call — shown in the expanded tree. */
+function toolCallLabel(tc: ToolCallInfo): string {
+  try {
+    const a = JSON.parse(tc.args) as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === "string" ? v : "");
+    const clip = (s: string, n = 64) => (s.length > n ? `${s.slice(0, n)}…` : s);
+    switch (tc.name) {
+      case "run_shell":
+        return clip(str(a.command ?? a.cmd).replace(/\s+/g, " ")) || "shell command";
+      case "run_javascript":
+      case "run_python": {
+        const code = str(a.code);
+        return clip(code.replace(/\s+/g, " ")) || `${tc.name}()`;
+      }
+      case "install_packages": {
+        const pkgs = Array.isArray(a.packages) ? a.packages.map(String).join(", ") : "";
+        return `install ${clip(pkgs)}`.trim();
+      }
+      case "write_file":
+        return clip(str(a.path)) || "write file";
+      case "read_file":
+      case "read_workspace_file":
+        return clip(str(a.path ?? a.file_id)) || "read file";
+      case "list_workspace_files":
+        return "list workspace files";
+      case "web_search":
+        return clip(str(a.query).replace(/\s+/g, " ")) || "web search";
+      case "read_web_page":
+        return clip(str(a.url).replace(/^https?:\/\/(www\.)?/, "")) || "read page";
+      case "generate_image":
+        return clip(str(a.prompt).replace(/\s+/g, " ")) || "generate image";
+      case "create_zip":
+        return `${str(a.name) || "archive"}.zip`;
+      case "publish_website":
+        return `publish ${str(a.slug) ? `/s/${str(a.slug)}` : "site"}`;
+      case "update_plan":
+        return "update plan";
+      case "plugin_call":
+        return `${str(a.plugin)}.${str(a.action)}`;
+      case "spawn_agent":
+        return `spawn ${str(a.agent) || "sub-agent"}`;
+      case "save_memory":
+        return "save memory";
+      default:
+        return clip(tc.name.replace(/_/g, " ")) || tc.name;
+    }
+  } catch {
+    return tc.name;
+  }
 }
 
-function useStreamingElapsed(startedAt: string, active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [active]);
-  const start = new Date(startedAt).getTime();
-  return Math.max(0, (active ? now : start) - start);
-}
-
-function shortNames(names: string[], max = 2): string {
-  if (names.length <= max) return names.join(", ");
-  return `${names.slice(0, max).join(", ")} +${names.length - max} more`;
-}
-
-function ActivityChip({
-  activity,
-  streaming,
-  startedAt,
+function ToolTreeRow({
   toolCalls,
+  streaming,
 }: {
-  activity: Activity;
+  toolCalls: ToolCallInfo[];
   streaming: boolean;
-  startedAt: string;
-  toolCalls: NonNullable<StoredMessage["toolCalls"]>;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const elapsed = useStreamingElapsed(startedAt, streaming);
+  const [openItem, setOpenItem] = useState<string | null>(null);
 
+  const activity = useMemo(() => activityFromToolCalls(toolCalls), [toolCalls]);
   const items: string[] = [];
-  if (activity.filesRead) items.push(`Explored ${activity.filesRead} file${activity.filesRead === 1 ? "" : "s"}`);
-  if (activity.filesWritten) items.push(`Wrote ${shortNames(activity.writtenNames)}`);
-  if (activity.commands) items.push(`Ran ${activity.commands} command${activity.commands === 1 ? "" : "s"}`);
-  if (activity.searches) items.push(`Searched the web ${activity.searches}×`);
-  if (activity.pages) items.push(`Read ${activity.pages} page${activity.pages === 1 ? "" : "s"}`);
-  if (activity.zips) items.push(`Built ${activity.zips} ZIP${activity.zips === 1 ? "" : "s"}`);
+  if (activity.commands)
+    items.push(`Ran ${activity.commands} command${activity.commands === 1 ? "" : "s"}`);
+  if (activity.searches)
+    items.push(`Searched the web ${activity.searches}×`);
+  if (activity.pages)
+    items.push(`Read ${activity.pages} page${activity.pages === 1 ? "" : "s"}`);
+  if (activity.filesWritten)
+    items.push(`Wrote ${activity.filesWritten} file${activity.filesWritten === 1 ? "" : "s"}`);
+  if (activity.filesRead)
+    items.push(`Explored ${activity.filesRead} file${activity.filesRead === 1 ? "" : "s"}`);
+  if (activity.zips)
+    items.push(`Built ${activity.zips} ZIP${activity.zips === 1 ? "" : "s"}`);
+  if (!items.length) items.push("Worked");
 
-  const timeLabel = streaming || activity.elapsedMs ? formatElapsed(elapsed) : null;
-  if (!items.length && !timeLabel) return null;
+  // While streaming with no summary yet, show a quiet "Working…" row.
+  const runningCount = toolCalls.filter((tc) => tc.result === undefined || tc.ok === undefined).length;
 
   return (
     <div className="min-w-0">
       <button
         type="button"
-        onClick={() => toolCalls.length && setExpanded((v) => !v)}
-        className={cn(
-          "group flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border px-3 py-2 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          streaming
-            ? "border-primary/25 bg-primary/5 text-foreground/85"
-            : "border-border bg-muted/40 text-muted-foreground hover:bg-muted/70",
-          toolCalls.length && "cursor-pointer",
-        )}
+        onClick={() => setExpanded((v) => !v)}
+        className="group flex max-w-full items-center gap-2 rounded-lg py-1.5 text-left text-[13.5px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-expanded={expanded}
-        aria-label="Agent activity — click to expand tool details"
+        aria-label="Agent activity — expand to see what Open Claude did"
       >
         <Zap
           className={cn(
             "size-3.5 shrink-0",
-            streaming ? "animate-pulse text-primary" : "text-muted-foreground",
+            streaming ? "animate-pulse text-foreground/80" : "text-muted-foreground",
           )}
           aria-hidden
         />
-        {items.length > 0 ? (
-          items.map((label, i) => (
-            <span key={label} className="flex min-w-0 items-center gap-2">
-              {i > 0 && <span className="text-muted-foreground/40">·</span>}
-              <span className="min-w-0 truncate">{label}</span>
-            </span>
-          ))
-        ) : (
-          <span>{streaming ? "Working…" : "Done"}</span>
+        <span className="min-w-0 truncate">{items.join(", ")}</span>
+        {streaming && runningCount > 0 && (
+          <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" aria-hidden />
         )}
-        {timeLabel && (
-          <span className="flex items-center gap-2">
-            <span className="text-muted-foreground/40">·</span>
-            <span className="tabular-nums">{streaming ? "working" : "worked"} {timeLabel}</span>
-          </span>
-        )}
-        {toolCalls.length > 0 && (
-          <ChevronRight
-            className={cn(
-              "size-3.5 shrink-0 text-muted-foreground/60 transition-transform",
-              expanded && "rotate-90",
-            )}
-            aria-hidden
-          />
-        )}
+        <ChevronRight
+          className={cn(
+            "size-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-200",
+            expanded && "rotate-90",
+          )}
+          aria-hidden
+        />
       </button>
 
       <AnimatePresence initial={false}>
@@ -190,14 +203,145 @@ function ActivityChip({
             transition={{ duration: 0.22, ease: "easeOut" }}
             className="overflow-hidden"
           >
-            <div className="space-y-2 pt-2.5">
-              {toolCalls.map((tc) => (
-                <ToolCallCard key={tc.id} call={tc} />
-              ))}
+            <div className="relative ml-[7px] mt-1 space-y-px border-l border-border pl-1">
+              {toolCalls.map((tc, i) => {
+                const isRunning = tc.result === undefined || tc.ok === undefined;
+                const last = i === toolCalls.length - 1;
+                const open = openItem === tc.id;
+                return (
+                  <div key={tc.id} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setOpenItem(open ? null : tc.id)}
+                      className="flex w-full items-center gap-2 rounded-md py-1.5 pr-2 text-left text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-expanded={open}
+                    >
+                      {/* horizontal connector tick */}
+                      <span
+                        className={cn(
+                          "absolute left-[-1px] top-1/2 h-px w-3 -translate-y-1/2 bg-border",
+                          last && "h-[1px]",
+                        )}
+                        aria-hidden
+                      />
+                      <span className="flex size-4 shrink-0 items-center justify-center">
+                        {isRunning ? (
+                          <Loader2 className="size-3 animate-spin text-foreground/80" aria-hidden />
+                        ) : tc.ok === false ? (
+                          <X className="size-3 text-destructive/80" aria-hidden />
+                        ) : (
+                          <span className="size-[5px] rounded-full bg-muted-foreground/50" aria-hidden />
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">{toolCallLabel(tc)}</span>
+                    </button>
+
+                    <AnimatePresence initial={false}>
+                      {open && (
+                        <motion.div
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: "auto", opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
+                          transition={{ duration: 0.2, ease: "easeOut" }}
+                          className="overflow-hidden"
+                        >
+                          <div className="ml-5 pb-2 pr-1">
+                            <ToolCallCard call={tc} />
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                );
+              })}
             </div>
           </motion.div>
         )}
       </AnimatePresence>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Thought Process — z.ai-style collapsible reasoning block. Streams live while
+// Deep Think runs, then folds into a quiet "Thought Process ›" chip.
+// ---------------------------------------------------------------------------
+
+function ThoughtProcessBlock({
+  thinking,
+  live,
+}: {
+  thinking: string;
+  /** True while the model is actively streaming its reasoning right now. */
+  live: boolean;
+}) {
+  const [expanded, setExpanded] = useState(live);
+  // Auto-open while live reasoning starts; auto-collapse once the answer
+  // begins (live flips false) — exactly like the reference UI. Uses the
+  // React "adjust state during render" pattern to avoid effect cascades.
+  const [prevLive, setPrevLive] = useState(live);
+  if (live !== prevLive) {
+    setPrevLive(live);
+    setExpanded(live);
+  }
+
+  if (!thinking.trim()) return null;
+
+  return (
+    <div className="min-w-0">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="flex max-w-full items-center gap-2 rounded-lg py-1.5 text-left text-[13.5px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-expanded={expanded}
+        aria-label="Thought process — expand to see the reasoning"
+      >
+        <Sparkles className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        <span>Thought Process</span>
+        <ChevronRight
+          className={cn(
+            "size-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-200",
+            expanded && "rotate-90",
+          )}
+          aria-hidden
+        />
+      </button>
+
+      <AnimatePresence initial={false}>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.22, ease: "easeOut" }}
+            className="overflow-hidden"
+          >
+            <div className="ml-[7px] border-l border-border pl-4">
+              <p className="whitespace-pre-wrap break-words py-1 text-[13.5px] leading-relaxed text-muted-foreground/85">
+                {thinking}
+              </p>
+              {live && (
+                <p
+                  className="animate-[shimmer_1.8s_linear_infinite] bg-gradient-to-r from-muted-foreground/50 via-foreground to-muted-foreground/50 bg-[length:200%_100%] bg-clip-text pb-1 text-[13.5px] font-medium text-transparent"
+                >
+                  Thinking&hellip;
+                </p>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function ThinkingIndicator() {
+  return (
+    <div className="flex items-center gap-2 py-1" aria-label="Open Claude is thinking">
+      <Sparkles className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="animate-[shimmer_1.8s_linear_infinite] bg-gradient-to-r from-muted-foreground/50 via-foreground to-muted-foreground/50 bg-[length:200%_100%] bg-clip-text text-[13.5px] font-medium text-transparent">
+        Thinking&hellip;
+      </span>
     </div>
   );
 }
@@ -252,28 +396,50 @@ function AttachmentChip({ attachment }: { attachment: import("@/lib/types").Atta
 }
 
 function UserMessage({ message }: { message: StoredMessage }) {
+  const [copied, setCopied] = useState(false);
   const hasAttachments = !!message.attachments?.length;
+
+  const copyMessage = async () => {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast.error("Could not copy message");
+    }
+  };
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.18 }}
-      className="flex justify-end"
+      className="group flex flex-col items-end"
     >
-      <div className="flex max-w-[85%] flex-col items-end gap-2 sm:max-w-[75%]">
-        {hasAttachments && (
-          <div className="flex flex-wrap justify-end gap-2">
-            {message.attachments!.map((a) => (
-              <AttachmentChip key={a.fileId} attachment={a} />
-            ))}
-          </div>
+      {hasAttachments && (
+        <div className="mb-2 flex flex-wrap justify-end gap-2">
+          {message.attachments!.map((a) => (
+            <AttachmentChip key={a.fileId} attachment={a} />
+          ))}
+        </div>
+      )}
+      {message.content && (
+        <div className="max-w-[85%] rounded-[22px] bg-secondary px-4 py-2.5 text-[15px] leading-relaxed text-secondary-foreground whitespace-pre-wrap break-words sm:max-w-[75%]">
+          {message.content}
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={copyMessage}
+        className="mt-0.5 flex size-7 items-center justify-center rounded-md text-muted-foreground/45 transition-all hover:bg-accent hover:text-foreground active:scale-95 sm:opacity-0 sm:group-hover:opacity-100"
+        aria-label="Copy message"
+      >
+        {copied ? (
+          <Check className="size-3.5 text-emerald-500" aria-hidden />
+        ) : (
+          <Copy className="size-3.5" aria-hidden />
         )}
-        {message.content && (
-          <div className="rounded-3xl bg-secondary px-4 py-2.5 text-[15px] leading-relaxed text-secondary-foreground whitespace-pre-wrap break-words">
-            {message.content}
-          </div>
-        )}
-      </div>
+      </button>
     </motion.div>
   );
 }
@@ -281,12 +447,16 @@ function UserMessage({ message }: { message: StoredMessage }) {
 function AssistantMessage({
   message,
   streaming,
+  thinkingLive,
 }: {
   message: StoredMessage;
   streaming: boolean;
+  /** True when this message is the one currently streaming its reasoning. */
+  thinkingLive: boolean;
 }) {
   const [copied, setCopied] = useState(false);
-  const empty = !message.content && !(message.toolCalls?.length ?? 0);
+  const hasThinking = !!message.thinking?.trim();
+  const empty = !message.content && !hasThinking && !(message.toolCalls?.length ?? 0);
 
   const copyMessage = async () => {
     try {
@@ -305,25 +475,20 @@ function AssistantMessage({
       transition={{ duration: 0.18 }}
       className="group flex w-full gap-1"
     >
-      <div className="min-w-0 flex-1 space-y-3">
-        {message.toolCalls && message.toolCalls.length > 0 && (
-          <ActivityChip
-            activity={activityFromToolCalls(message.toolCalls)}
-            streaming={streaming}
-            startedAt={message.createdAt}
-            toolCalls={message.toolCalls}
-          />
+      <div className="min-w-0 flex-1 space-y-1.5">
+        {hasThinking && (
+          <ThoughtProcessBlock thinking={message.thinking!} live={thinkingLive && streaming} />
         )}
 
-        {empty && streaming ? (
-          <div className="flex h-8 items-center gap-1.5" aria-label="Assistant is thinking">
-            <span className="typing-dot" />
-            <span className="typing-dot" />
-            <span className="typing-dot" />
-          </div>
+        {message.toolCalls && message.toolCalls.length > 0 && (
+          <ToolTreeRow toolCalls={message.toolCalls} streaming={streaming} />
+        )}
+
+        {empty && streaming && !hasThinking ? (
+          <ThinkingIndicator />
         ) : (
           message.content && (
-            <div className="relative">
+            <div className="relative pt-1">
               <Markdown content={message.content} />
               {streaming && <span className="stream-cursor" aria-hidden />}
             </div>
@@ -335,12 +500,12 @@ function AssistantMessage({
         <Button
           variant="ghost"
           size="icon"
-          className="size-7 shrink-0 self-start opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+          className="size-7 shrink-0 self-start rounded-md text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
           onClick={copyMessage}
           aria-label="Copy message"
         >
           {copied ? (
-            <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
+            <Check className="size-3.5 text-emerald-500" aria-hidden />
           ) : (
             <Copy className="size-3.5" aria-hidden />
           )}
@@ -367,25 +532,6 @@ function LoadingState() {
   );
 }
 
-// ---- Deep Think shimmer (Manus/GLM-style reasoning indicator) ----
-
-function ThinkingIndicator() {
-  return (
-    <div className="flex items-center gap-3 py-1">
-      <div className="flex items-center gap-1.5">
-        <span className="size-2 animate-bounce rounded-full bg-primary/70 [animation-delay:0ms]" />
-        <span className="size-2 animate-bounce rounded-full bg-primary/50 [animation-delay:150ms]" />
-        <span className="size-2 animate-bounce rounded-full bg-primary/30 [animation-delay:300ms]" />
-      </div>
-      <span
-        className="animate-[shimmer_1.8s_linear_infinite] bg-gradient-to-r from-muted-foreground/50 via-foreground to-muted-foreground/50 bg-[length:200%_100%] bg-clip-text text-sm font-medium text-transparent"
-      >
-        Deep thinking&hellip;
-      </span>
-    </div>
-  );
-}
-
 export function ChatMessages({
   messages,
   isStreaming,
@@ -399,7 +545,8 @@ export function ChatMessages({
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [stickToBottom, setStickToBottom] = useState(true);
-  const [showJump, setShowJump] = useState(false);
+  const [showJumpDown, setShowJumpDown] = useState(false);
+  const [showJumpUp, setShowJumpUp] = useState(false);
 
   const plan = useMemo(() => derivePlanFromMessages(messages), [messages]);
 
@@ -409,12 +556,19 @@ export function ChatMessages({
     el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
   }, []);
 
+  const scrollToTop = useCallback((smooth = false) => {
+    const el = containerRef.current;
+    if (!el) return;
+    el.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" });
+  }, []);
+
   const handleScroll = useCallback(() => {
     const el = containerRef.current;
     if (!el) return;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
     setStickToBottom(distance < 150);
-    setShowJump(distance > 150);
+    setShowJumpDown(distance > 150);
+    setShowJumpUp(el.scrollTop > 400);
   }, []);
 
   // Keep pinned to the bottom while streaming, unless the user scrolled up.
@@ -452,6 +606,8 @@ export function ChatMessages({
     );
   }
 
+  const lastId = messages.length ? messages[messages.length - 1].id : null;
+
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div
@@ -460,45 +616,75 @@ export function ChatMessages({
         className={cn("flex-1 overflow-y-auto overscroll-contain")}
       >
         <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6">
-          {plan && (
-            <PlanPanel tasks={plan.tasks} running={plan.running} />
-          )}
-          <div className="space-y-6">
+          {plan && <PlanPanel tasks={plan.tasks} running={plan.running} />}
+          <div className="space-y-7">
             {messages.map((m) =>
-            m.role === "user" ? (
-              <UserMessage key={m.id} message={m} />
-            ) : m.role === "assistant" ? (
-              <div key={m.id}>
+              m.role === "user" ? (
+                <UserMessage key={m.id} message={m} />
+              ) : m.role === "assistant" ? (
                 <AssistantMessage
+                  key={m.id}
                   message={m}
-                  streaming={isStreaming && m === messages[messages.length - 1]}
+                  streaming={isStreaming && m.id === lastId}
+                  thinkingLive={isThinking && m.id === lastId}
                 />
-                {isThinking &&
-                  m === messages[messages.length - 1] &&
-                  !m.content &&
-                  !(m.toolCalls ?? []).length && <ThinkingIndicator />}
-              </div>
-            ) : null,
-          )}
-          <div className="h-2" />
+              ) : null,
+            )}
+            {isStreaming && isThinking && lastId && !messages[messages.length - 1]?.thinking?.trim() && !messages[messages.length - 1]?.content && (
+              <ThinkingIndicator />
+            )}
+            <div className="h-2" />
           </div>
         </div>
       </div>
 
-      {showJump && (
-        <Button
-          size="icon"
-          className="absolute bottom-4 left-1/2 z-10 size-9 -translate-x-1/2 rounded-full shadow-lg"
-          onClick={() => {
-            setStickToBottom(true);
-            setShowJump(false);
-            scrollToBottom(true);
-          }}
-          aria-label="Jump to bottom"
-        >
-          <ArrowDown className="size-4" aria-hidden />
-        </Button>
-      )}
+      {/* z.ai-style stacked scroll buttons (right edge) */}
+      <div className="absolute bottom-4 right-3 z-10 flex flex-col gap-1.5">
+        <AnimatePresence>
+          {showJumpUp && (
+            <motion.div
+              key="up"
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.9 }}
+              transition={{ duration: 0.15 }}
+            >
+              <Button
+                size="icon"
+                className="size-9 rounded-full border bg-card shadow-lg"
+                onClick={() => scrollToTop(true)}
+                aria-label="Scroll to top"
+              >
+                <ArrowUp className="size-4" aria-hidden />
+              </Button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <AnimatePresence>
+          {showJumpDown && (
+            <motion.div
+              key="down"
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.9 }}
+              transition={{ duration: 0.15 }}
+            >
+              <Button
+                size="icon"
+                className="size-9 rounded-full border bg-card shadow-lg"
+                onClick={() => {
+                  setStickToBottom(true);
+                  setShowJumpDown(false);
+                  scrollToBottom(true);
+                }}
+                aria-label="Jump to bottom"
+              >
+                <ArrowDown className="size-4" aria-hidden />
+              </Button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
     </div>
   );
 }

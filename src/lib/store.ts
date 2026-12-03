@@ -60,6 +60,10 @@ interface AuthStore {
   load: () => Promise<void>;
   /** Instant device sign-in — no email/OTP/password anywhere. */
   deviceSignIn: (name?: string) => Promise<void>;
+  /** Private account sign-in with email + password. */
+  emailSignIn: (email: string, password: string) => Promise<void>;
+  /** Create a private email + password account. */
+  register: (email: string, password: string, name?: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -98,6 +102,28 @@ export const useAuthStore = create<AuthStore>()((set) => ({
     });
     const data = await parseAuthResponse(res);
     if (!res.ok || !data.user) throw new Error(data.error || 'Could not start Open Claude — try again');
+    storeToken(data.token ?? null);
+    set({ user: data.user, status: 'authed' });
+  },
+  emailSignIn: async (email, password) => {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await parseAuthResponse(res);
+    if (!res.ok || !data.user) throw new Error(data.error || 'Wrong email or password');
+    storeToken(data.token ?? null);
+    set({ user: data.user, status: 'authed' });
+  },
+  register: async (email, password, name) => {
+    const res = await fetch('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, name }),
+    });
+    const data = await parseAuthResponse(res);
+    if (!res.ok || !data.user) throw new Error(data.error || 'Could not create your account');
     storeToken(data.token ?? null);
     set({ user: data.user, status: 'authed' });
   },
