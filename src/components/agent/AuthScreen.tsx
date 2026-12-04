@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
+import { EASE, scaleIn, springPop, staggerContainer, staggerItem } from "@/lib/motion";
 import {
   ArrowRight,
   Loader2,
@@ -162,7 +163,7 @@ export function AuthScreen() {
         className="relative z-10 w-full max-w-sm"
       >
         {/* Brand */}
-        <motion.div variants={item} className="mb-7 flex flex-col items-center gap-3 text-center">
+        <motion.div variants={scaleIn} className="mb-7 flex flex-col items-center gap-3 text-center">
           <img
             src="/logo.png"
             alt="Open Claude logo"
@@ -178,7 +179,9 @@ export function AuthScreen() {
 
         {/* Card */}
         <motion.div
-          variants={item}
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, delay: 0.15, ease: EASE }}
           className="rounded-2xl border bg-card/90 p-6 shadow-xl shadow-black/20 backdrop-blur"
         >
           {pending ? (
@@ -192,13 +195,21 @@ export function AuthScreen() {
               </p>
             </div>
           ) : mode === "instant" ? (
-            <div className="space-y-4">
-              <div className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary">
+            <motion.div
+              className="space-y-4"
+              variants={staggerContainer(0.07)}
+              initial="hidden"
+              animate="show"
+            >
+              <motion.div
+                variants={staggerItem}
+                className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary"
+              >
                 <Sparkles className="size-4 shrink-0" aria-hidden />
                 No sign-up. No email. You are in — just say your name.
-              </div>
+              </motion.div>
 
-              <div className="space-y-2">
+              <motion.div variants={staggerItem} className="space-y-2">
                 <label htmlFor="welcome-name" className="text-sm font-medium">
                   What should Open Claude call you? <span className="text-muted-foreground">(optional)</span>
                 </label>
@@ -213,11 +224,11 @@ export function AuthScreen() {
                     if (e.key === "Enter") void enterInstant(name.trim() || undefined);
                   }}
                 />
-              </div>
+              </motion.div>
 
               {error && (
                 <motion.p
-                  initial={{ opacity: 0, y: -4 }}
+                  initial={{ opacity: 0, y: -6 }}
                   animate={{ opacity: 1, y: 0 }}
                   role="alert"
                   aria-live="polite"
@@ -227,41 +238,65 @@ export function AuthScreen() {
                 </motion.p>
               )}
 
-              <Button
-                type="button"
+              <motion.div
+                variants={staggerItem}
                 className="w-full"
-                onClick={() => void enterInstant(name.trim() || undefined)}
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.97 }}
+                transition={springPop}
               >
-                <Zap className="size-4" aria-hidden />
-                Start instantly
-                <ArrowRight className="size-4" aria-hidden />
-              </Button>
+                <Button
+                  type="button"
+                  className="w-full"
+                  onClick={() => void enterInstant(name.trim() || undefined)}
+                >
+                  <Zap className="size-4" aria-hidden />
+                  Start instantly
+                  <ArrowRight className="size-4" aria-hidden />
+                </Button>
+              </motion.div>
 
-              <div className="flex items-center gap-3">
+              <motion.div variants={staggerItem} className="flex items-center gap-3">
                 <span className="h-px flex-1 bg-border" />
                 <span className="text-[11px] uppercase tracking-wide text-muted-foreground">or</span>
                 <span className="h-px flex-1 bg-border" />
-              </div>
+              </motion.div>
 
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full"
-                onClick={switchToEmail}
+              <motion.div variants={staggerItem} className="w-full">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={switchToEmail}
+                >
+                  <Mail className="size-4" aria-hidden />
+                  Sign in with email &amp; password
+                </Button>
+              </motion.div>
+
+              <motion.p
+                variants={staggerItem}
+                className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground"
               >
-                <Mail className="size-4" aria-hidden />
-                Sign in with email &amp; password
-              </Button>
-
-              <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground">
                 <TerminalSquare className="size-3.5 shrink-0" aria-hidden />
                 Plan, code, research, ship — one agent, everything included.
-              </p>
-            </div>
+              </motion.p>
+            </motion.div>
           ) : (
-            <form onSubmit={submitEmail} className="space-y-4">
+            <motion.form
+              onSubmit={submitEmail}
+              className="space-y-4"
+              variants={staggerContainer(0.07)}
+              initial="hidden"
+              animate="show"
+            >
               {/* login / register segmented switch */}
-              <div className="grid grid-cols-2 gap-1 rounded-xl border bg-muted/50 p-1" role="tablist" aria-label="Email sign-in mode">
+              <motion.div
+                variants={staggerItem}
+                className="grid grid-cols-2 gap-1 rounded-xl border bg-muted/50 p-1"
+                role="tablist"
+                aria-label="Email sign-in mode"
+              >
                 <button
                   type="button"
                   role="tab"
@@ -292,10 +327,10 @@ export function AuthScreen() {
                   <UserPlus className="size-3.5" aria-hidden />
                   Create account
                 </button>
-              </div>
+              </motion.div>
 
               {emailSubmode === "register" && (
-                <div className="space-y-2">
+                <motion.div variants={staggerItem} className="space-y-2">
                   <label htmlFor="auth-name" className="text-sm font-medium">
                     Name <span className="text-muted-foreground">(optional)</span>
                   </label>
@@ -307,10 +342,10 @@ export function AuthScreen() {
                     autoComplete="name"
                     maxLength={80}
                   />
-                </div>
+                </motion.div>
               )}
 
-              <div className="space-y-2">
+              <motion.div variants={staggerItem} className="space-y-2">
                 <label htmlFor="auth-email" className="text-sm font-medium">
                   Email
                 </label>
@@ -323,9 +358,9 @@ export function AuthScreen() {
                   autoComplete="email"
                   required
                 />
-              </div>
+              </motion.div>
 
-              <div className="space-y-2">
+              <motion.div variants={staggerItem} className="space-y-2">
                 <label htmlFor="auth-password" className="text-sm font-medium">
                   Password
                 </label>
@@ -344,11 +379,11 @@ export function AuthScreen() {
                     Private by design — your account and its history are tied to this email.
                   </p>
                 )}
-              </div>
+              </motion.div>
 
               {error && (
                 <motion.p
-                  initial={{ opacity: 0, y: -4 }}
+                  initial={{ opacity: 0, y: -6 }}
                   animate={{ opacity: 1, y: 0 }}
                   role="alert"
                   aria-live="polite"
@@ -358,12 +393,20 @@ export function AuthScreen() {
                 </motion.p>
               )}
 
-              <Button type="submit" className="w-full" disabled={pending !== null}>
-                <Lock className="size-4" aria-hidden />
-                {emailSubmode === "login" ? "Sign in privately" : "Create private account"}
-              </Button>
+              <motion.div
+                variants={staggerItem}
+                className="w-full"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.97 }}
+                transition={springPop}
+              >
+                <Button type="submit" className="w-full" disabled={pending !== null}>
+                  <Lock className="size-4" aria-hidden />
+                  {emailSubmode === "login" ? "Sign in privately" : "Create private account"}
+                </Button>
+              </motion.div>
 
-              <button
+              <motion.button
                 type="button"
                 onClick={() => {
                   localStorage.setItem(AUTH_MODE_KEY, "instant");
@@ -371,10 +414,11 @@ export function AuthScreen() {
                   setError(null);
                 }}
                 className="w-full text-center text-[12px] text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline"
+                variants={staggerItem}
               >
                 Use instant access instead
-              </button>
-            </form>
+              </motion.button>
+            </motion.form>
           )}
         </motion.div>
 

@@ -1,16 +1,10 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Cloud,
-  Copy,
-  ExternalLink,
-  Globe,
-  Loader2,
-  ShieldCheck,
-  Trash2,
-} from "lucide-react";
+import { motion } from "framer-motion";
+import { Cloud, Copy, ExternalLink, Globe, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { HoverLift, LiveDot, StaggerList, staggerItem } from "@/lib/motion";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -106,69 +100,83 @@ export function CloudView({
             </div>
           )}
 
-          {sites.map((site) => (
-            <div
-              key={site.id}
-              className="flex items-center gap-3 rounded-xl border bg-card p-3.5"
-            >
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                <Globe className="size-4.5" aria-hidden />
-              </span>
-              <div className="min-w-0 flex-1">
-                <a
-                  href={site.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="block truncate text-sm font-medium hover:underline"
-                >
-                  /s/{site.slug}
-                </a>
-                <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <ShieldCheck className="size-3 text-emerald-500" aria-hidden />
-                  Live · since {new Date(site.createdAt).toLocaleDateString()}
-                </p>
-              </div>
-              <div className="flex shrink-0 items-center gap-0.5">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 text-muted-foreground hover:text-foreground"
-                  onClick={() => {
-                    void navigator.clipboard
-                      .writeText(`${window.location.origin}${site.url}`)
-                      .then(() => toast.success("Link copied"))
-                      .catch(() => toast.error("Could not copy the link"));
-                  }}
-                  aria-label={`Copy link for /s/${site.slug}`}
-                >
-                  <Copy className="size-4" aria-hidden />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 text-muted-foreground hover:text-foreground"
-                  onClick={() => window.open(site.url, "_blank", "noopener")}
-                  aria-label={`Open /s/${site.slug}`}
-                >
-                  <ExternalLink className="size-4" aria-hidden />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 text-muted-foreground hover:text-destructive"
-                  onClick={() => del.mutate(site.id)}
-                  disabled={del.isPending}
-                  aria-label={`Take down /s/${site.slug}`}
-                >
-                  {del.isPending ? (
-                    <Loader2 className="size-4 animate-spin" aria-hidden />
-                  ) : (
-                    <Trash2 className="size-4" aria-hidden />
-                  )}
-                </Button>
-              </div>
-            </div>
-          ))}
+          {sites.length > 0 && (
+            <StaggerList className="space-y-2.5" stagger={0.045}>
+              {sites.map((site) => {
+                const statusTone =
+                  site.status === "error"
+                    ? "red"
+                    : site.status === "building" || site.status === "pending"
+                      ? "amber"
+                      : "green";
+                return (
+                  <motion.div key={site.id} variants={staggerItem} initial="hidden">
+                    <HoverLift className="hover-glow flex items-center gap-3 rounded-xl border bg-card p-3.5">
+                      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                        <Globe className="size-4.5" aria-hidden />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <a
+                          href={site.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block truncate text-sm font-medium hover:underline"
+                        >
+                          /s/{site.slug}
+                        </a>
+                        <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                          <LiveDot tone={statusTone} />
+                          <span className="capitalize">
+                            {site.status && site.status !== "live" ? site.status : "Live"} · since{" "}
+                            {new Date(site.createdAt).toLocaleDateString()}
+                          </span>
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 text-muted-foreground hover:text-foreground"
+                          onClick={() => {
+                            void navigator.clipboard
+                              .writeText(`${window.location.origin}${site.url}`)
+                              .then(() => toast.success("Link copied"))
+                              .catch(() => toast.error("Could not copy the link"));
+                          }}
+                          aria-label={`Copy link for /s/${site.slug}`}
+                        >
+                          <Copy className="size-4" aria-hidden />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 text-muted-foreground hover:text-foreground"
+                          onClick={() => window.open(site.url, "_blank", "noopener")}
+                          aria-label={`Open /s/${site.slug}`}
+                        >
+                          <ExternalLink className="size-4" aria-hidden />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 text-muted-foreground hover:text-destructive"
+                          onClick={() => del.mutate(site.id)}
+                          disabled={del.isPending}
+                          aria-label={`Take down /s/${site.slug}`}
+                        >
+                          {del.isPending ? (
+                            <Loader2 className="size-4 animate-spin" aria-hidden />
+                          ) : (
+                            <Trash2 className="size-4" aria-hidden />
+                          )}
+                        </Button>
+                      </div>
+                    </HoverLift>
+                  </motion.div>
+                );
+              })}
+            </StaggerList>
+          )}
         </div>
       </DialogContent>
     </Dialog>

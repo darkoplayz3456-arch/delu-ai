@@ -663,3 +663,190 @@ body::after {
     animation: none !important;
   }
 }
+
+/* ========================= Motion Kit v2 (motion.tsx) ========================= */
+
+/* Animated conic gradient border for hero cards and feature panels. */
+.gradient-border-card {
+  position: relative;
+  border-radius: 1rem;
+  background-clip: padding-box;
+}
+.gradient-border-card::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(
+    from var(--gb-angle, 0deg),
+    transparent 0%,
+    color-mix(in srgb, var(--primary) 55%, transparent) 12%,
+    transparent 26%,
+    transparent 62%,
+    color-mix(in srgb, var(--primary) 30%, transparent) 78%,
+    transparent 92%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: gb-spin 6s linear infinite;
+  pointer-events: none;
+}
+@property --gb-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+@keyframes gb-spin {
+  to { --gb-angle: 360deg; }
+}
+
+/* Hover glow lift for any card / button surface. */
+.hover-glow {
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease, border-color 0.25s ease;
+}
+.hover-glow:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  box-shadow: 0 10px 32px -12px color-mix(in srgb, var(--primary) 38%, transparent), 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.hover-glow:active { transform: translateY(0) scale(0.99); }
+
+/* Vertical scroll container with soft fade masks top & bottom. */
+.scroll-fade-y {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+}
+
+/* Skeleton shimmer bar. */
+.shimmer-line {
+  position: relative;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--muted-foreground, #888) 14%, transparent);
+  border-radius: 999px;
+}
+.shimmer-line::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.14), transparent);
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+/* Aurora wash background — slow drifting multi-color glow. */
+.bg-aurora {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bg-aurora::before,
+.bg-aurora::after {
+  content: "";
+  position: absolute;
+  width: 60vw;
+  height: 60vw;
+  border-radius: 9999px;
+  filter: blur(90px);
+  opacity: 0.14;
+  will-change: transform;
+}
+.bg-aurora::before {
+  background: var(--primary);
+  top: -18%;
+  left: -12%;
+  animation: aurora-a 22s ease-in-out infinite;
+}
+.bg-aurora::after {
+  background: #8b5cf6;
+  bottom: -22%;
+  right: -14%;
+  animation: aurora-b 26s ease-in-out infinite reverse;
+}
+@keyframes aurora-a {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(9%, 7%, 0) scale(1.15); }
+}
+@keyframes aurora-b {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1.1); }
+  50% { transform: translate3d(-8%, -6%, 0) scale(0.92); }
+}
+
+/* Streaming message glow — active assistant bubbles breathe. */
+.stream-glow {
+  animation: stream-glow 2.4s ease-in-out infinite;
+}
+@keyframes stream-glow {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 0%, transparent); }
+  50% { box-shadow: 0 0 22px -4px color-mix(in srgb, var(--primary) 30%, transparent); }
+}
+
+/* Pop-in for new chat messages (CSS fallback for non-motion mounts). */
+.anim-pop {
+  animation: anim-pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes anim-pop {
+  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Slide-in used for sidebar rows and toast-like elements. */
+.anim-slide-left { animation: anim-slide-left 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes anim-slide-left {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* Marquee for plugin logo strips. */
+.marquee {
+  display: flex;
+  gap: 2.5rem;
+  width: max-content;
+  animation: marquee 32s linear infinite;
+}
+.marquee:hover { animation-play-state: paused; }
+@keyframes marquee {
+  to { transform: translateX(-50%); }
+}
+
+/* Full-width gradient sweep on section headers. */
+.section-sweep {
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--primary) 18%, transparent), transparent);
+  background-size: 200% 100%;
+  animation: oc-gradient-shift 6s ease infinite;
+}
+
+/* Custom slim scrollbar for dark surfaces. */
+.oc-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.oc-scroll::-webkit-scrollbar-track { background: transparent; }
+.oc-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted-foreground, #888) 26%, transparent);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.oc-scroll::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--primary) 55%, transparent);
+  background-clip: padding-box;
+}
+
+/* Spin slow for decorative rings. */
+.spin-slow { animation: spin-slow 14s linear infinite; }
+@keyframes spin-slow { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .gradient-border-card::before,
+  .marquee,
+  .shimmer-line::after,
+  .bg-aurora::before,
+  .bg-aurora::after,
+  .stream-glow,
+  .spin-slow,
+  .section-sweep,
+  .anim-pop,
+  .anim-slide-left {
+    animation: none !important;
+  }
+}

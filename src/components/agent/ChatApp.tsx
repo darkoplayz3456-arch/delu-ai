@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
+import { EASE, Reveal, springSoft, ViewTransition } from "@/lib/motion";
 import {
   Activity,
   LogOut,
@@ -263,41 +264,53 @@ function ChatAppInner() {
         )}
       </header>
 
-      {isHome ? (
-        <HomeView
-          draft={draft}
-          onDraftChange={setDraft}
-          isStreaming={runtime.isStreaming}
-          onSend={runtime.sendMessage}
-          onStop={runtime.stopStreaming}
-        />
-      ) : (
-        <>
-          <ChatMessages
-            messages={runtime.messages}
-            isStreaming={runtime.isStreaming}
-            isThinking={runtime.isThinking}
-            isLoading={runtime.isLoading}
-          />
-
-          <ChatInput
+      <ViewTransition
+        viewKey={isHome ? "home" : "chat"}
+        className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
+      >
+        {isHome ? (
+          <HomeView
             draft={draft}
             onDraftChange={setDraft}
             isStreaming={runtime.isStreaming}
             onSend={runtime.sendMessage}
             onStop={runtime.stopStreaming}
           />
+        ) : (
+          <>
+            <ChatMessages
+              messages={runtime.messages}
+              isStreaming={runtime.isStreaming}
+              isThinking={runtime.isThinking}
+              isLoading={runtime.isLoading}
+            />
 
-          <footer className="shrink-0 pb-2 text-center text-[11px] text-muted-foreground">
-            Open Claude &mdash; a PhysiX company by Chauhan Muzammil
-          </footer>
-        </>
-      )}
+            <ChatInput
+              draft={draft}
+              onDraftChange={setDraft}
+              isStreaming={runtime.isStreaming}
+              onSend={runtime.sendMessage}
+              onStop={runtime.stopStreaming}
+            />
+
+            <Reveal
+              delay={0.2}
+              className="shrink-0 pb-2 text-center text-[11px] text-muted-foreground"
+            >
+              Open Claude &mdash; a PhysiX company by Chauhan Muzammil
+            </Reveal>
+          </>
+        )}
+      </ViewTransition>
     </div>
   );
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-background">
+    <motion.div
+      layout
+      transition={springSoft}
+      className="flex h-dvh w-full overflow-hidden bg-background"
+    >
       {/* Desktop sidebar */}
       {!sidebarCollapsed && (
         <aside className="hidden w-[260px] shrink-0 border-r lg:block">
@@ -336,7 +349,9 @@ function ChatAppInner() {
           </ResizablePanel>
         </ResizablePanelGroup>
       ) : (
-        <div className="flex min-w-0 flex-1">{chatColumn}</div>
+        <motion.div layout transition={springSoft} className="flex min-w-0 flex-1">
+          {chatColumn}
+        </motion.div>
       )}
 
       {/* Mobile artifact panel (overlay sheet) */}
@@ -356,7 +371,7 @@ function ChatAppInner() {
       <PluginsView />
       {/* Drives scheduled agent runs while the app is open */}
       <ScheduleTicker />
-    </div>
+    </motion.div>
   );
 }
 
@@ -411,10 +426,10 @@ export function ChatApp() {
       ) : (
         <motion.div
           key={`app-${user.id}`}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
+          initial={{ opacity: 0, y: 14, filter: "blur(6px)" }}
+          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.25 }}
+          transition={{ duration: 0.35, ease: EASE }}
         >
           <ChatAppShell />
         </motion.div>

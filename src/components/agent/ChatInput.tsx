@@ -57,6 +57,12 @@ import {
 } from "@/components/agent/voice-speak";
 import { useSettingsStore, useUiStore } from "@/lib/store";
 import type { AttachmentRef } from "@/lib/types";
+import { GlowRing, springSnappy } from "@/lib/motion";
+
+// Motion-enhanced shadcn Button: renders the same <Button> (all props,
+// handlers, disabled logic and aria attributes unchanged) while adding
+// framer-motion gesture props (whileHover / whileTap / animate).
+const MotionButton = motion.create(Button);
 
 interface PendingAttachment {
   localId: string;
@@ -555,6 +561,7 @@ export function ChatInput({
   return (
     <div className={cn("w-full", variant === "chat" && "shrink-0 px-3 pb-3 sm:px-6 sm:pb-4")}>
       <div className="mx-auto w-full max-w-3xl">
+        <GlowRing active={isStreaming} className="rounded-3xl">
         <div
           className={cn(
             "glow-composer group relative rounded-3xl border bg-card transition-colors",
@@ -633,7 +640,7 @@ export function ChatInput({
                   return (
                     <span
                       key={a.localId}
-                      className="group relative flex h-14 items-center gap-2 rounded-lg border bg-muted pl-2 pr-7"
+                      className="anim-pop group relative flex h-14 items-center gap-2 rounded-lg border bg-muted pl-2 pr-7"
                     >
                       {att?.kind === "image" ? (
                         <img
@@ -784,33 +791,39 @@ export function ChatInput({
             <ModelPicker compact />
 
             {isStreaming ? (
-              <Button
+              <MotionButton
                 type="button"
                 size="icon"
                 className="size-9 shrink-0 rounded-full bg-white text-black shadow-md hover:bg-white/90"
                 onClick={onStop}
                 aria-label="Stop generating"
+                animate={{ scale: [1, 1.05, 1] }}
+                transition={{ duration: 1.4, repeat: Infinity }}
               >
                 <Square className="size-3.5 fill-current" aria-hidden />
-              </Button>
+              </MotionButton>
             ) : (
-              <Button
+              <MotionButton
                 type="button"
                 size="icon"
                 className="size-9 shrink-0 rounded-full bg-white text-black shadow-md hover:bg-white/90 disabled:bg-white/40 disabled:text-black/60"
                 onClick={doSend}
                 disabled={!canSend}
                 aria-label="Send message"
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.9 }}
+                transition={springSnappy}
               >
                 {anyUploading ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden />
                 ) : (
                   <ArrowUp className="size-4" aria-hidden />
                 )}
-              </Button>
+              </MotionButton>
             )}
           </div>
         </div>
+        </GlowRing>
 
         <p className="mt-2 text-center text-[11px] text-muted-foreground">
           Open Claude plans, researches the live web, writes real files and runs code in

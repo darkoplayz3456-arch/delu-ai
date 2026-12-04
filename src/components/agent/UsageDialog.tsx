@@ -11,39 +11,54 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { AnimatedNumber, ProgressBar, springSoft } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { useUsageStore, useUiStore, type UsageDay } from "@/lib/store";
 
 function fmtInt(n: number): string {
-  return n.toLocaleString("en-US");
+  return Math.round(n).toLocaleString("en-US");
 }
 
 function fmtTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-  return fmtInt(n);
+  const v = Math.round(n);
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
+  if (v >= 1_000) return `${(v / 1_000).toFixed(1)}k`;
+  return fmtInt(v);
 }
 
 function Stat({
   icon,
   label,
   value,
+  format,
   sub,
+  statIndex = 0,
 }: {
   icon: React.ReactNode;
   label: string;
-  value: string;
+  value: number;
+  format: (n: number) => string;
   sub?: string;
+  statIndex?: number;
 }) {
   return (
-    <div className="rounded-xl border bg-card p-3">
+    <motion.div
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ ...springSoft, delay: statIndex * 0.06 }}
+      whileHover={{ y: -2, scale: 1.008 }}
+      whileTap={{ scale: 0.985 }}
+      className="hover-glow rounded-xl border bg-card p-3"
+    >
       <p className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
         {icon}
         {label}
       </p>
-      <p className="mt-1 font-mono text-xl font-semibold tabular-nums">{value}</p>
+      <p className="mt-1 font-mono text-xl font-semibold tabular-nums">
+        <AnimatedNumber value={value} format={format} />
+      </p>
       {sub && <p className="text-[10px] text-muted-foreground">{sub}</p>}
-    </div>
+    </motion.div>
   );
 }
 
@@ -106,27 +121,37 @@ export function UsageDialog() {
         </DialogHeader>
 
         {/* Today */}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div
+          className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+        >
           <Stat
+            statIndex={0}
             icon={<MessageSquare className="size-3.5" aria-hidden />}
             label="Runs today"
-            value={fmtInt(today?.messages ?? 0)}
+            value={today?.messages ?? 0}
+            format={fmtInt}
           />
           <Stat
+            statIndex={1}
             icon={<Terminal className="size-3.5" aria-hidden />}
             label="Tools today"
-            value={fmtInt(today?.toolCalls ?? 0)}
+            value={today?.toolCalls ?? 0}
+            format={fmtInt}
           />
           <Stat
+            statIndex={2}
             icon={<Cpu className="size-3.5" aria-hidden />}
             label="Tokens today"
-            value={fmtTokens(today?.tokens ?? 0)}
+            value={today?.tokens ?? 0}
+            format={fmtTokens}
             sub={today?.tokensIn ? `${fmtTokens(today.tokensIn)} in · ${fmtTokens(today.tokensOut)} out` : undefined}
           />
           <Stat
+            statIndex={3}
             icon={<Zap className="size-3.5" aria-hidden />}
             label="All-time tokens"
-            value={fmtTokens(all?.tokens ?? 0)}
+            value={all?.tokens ?? 0}
+            format={fmtTokens}
             sub={`${fmtInt(all?.messages ?? 0)} runs total`}
           />
         </div>
@@ -157,11 +182,12 @@ export function UsageDialog() {
           <div>
             <p className="text-xs font-medium">This month</p>
             <p className="text-[10px] text-muted-foreground">
-              {fmtInt(month?.messages ?? 0)} runs · {fmtInt(month?.toolCalls ?? 0)} tool calls
+              <AnimatedNumber value={month?.messages ?? 0} format={fmtInt} /> runs ·{" "}
+              <AnimatedNumber value={month?.toolCalls ?? 0} format={fmtInt} /> tool calls
             </p>
           </div>
           <p className="font-mono text-sm font-semibold tabular-nums">
-            {fmtTokens(month?.tokens ?? 0)} tokens
+            <AnimatedNumber value={month?.tokens ?? 0} format={fmtTokens} /> tokens
           </p>
         </div>
 
@@ -176,14 +202,7 @@ export function UsageDialog() {
                   <span className="w-28 shrink-0 truncate font-mono text-[11px] text-muted-foreground">
                     {t.tool}
                   </span>
-                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                    <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: `${Math.max(8, (t.calls / max) * 100)}%` }}
-                      transition={{ duration: 0.4, ease: "easeOut" }}
-                      className="h-full rounded-full bg-primary/70"
-                    />
-                  </div>
+                  <ProgressBar percent={Math.max(8, (t.calls / max) * 100)} className="h-2 flex-1" />
                   <span className="w-8 shrink-0 text-right font-mono text-[11px] tabular-nums">
                     {t.calls}
                   </span>

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
+import { GlowRing, slideInLeft, springSnappy } from "@/lib/motion";
 import {
   ArrowLeft,
   Check,
@@ -91,6 +92,7 @@ export function PluginsView() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<BusyAction>(null);
+  const [searchFocused, setSearchFocused] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -404,32 +406,51 @@ export function PluginsView() {
         ) : (
           // ------------------------ Catalog / list view ------------------------
           <>
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden
-              />
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search 100+ plugins…"
-                className="pl-9"
-                aria-label="Search plugins"
-              />
-            </div>
+            <GlowRing active={searchFocused}>
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden
+                />
+                <Input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onFocus={() => setSearchFocused(true)}
+                  onBlur={() => setSearchFocused(false)}
+                  placeholder="Search 100+ plugins…"
+                  className="pl-9"
+                  aria-label="Search plugins"
+                />
+              </div>
+            </GlowRing>
 
-            <div className="flex gap-1.5 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <motion.div
+              variants={slideInLeft}
+              initial="hidden"
+              animate="show"
+              className="flex gap-1.5 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
               <button
                 type="button"
                 onClick={() => setCategory(null)}
                 className={cn(
-                  "shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                  "relative shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors",
                   category === null
-                    ? "border-primary/40 bg-primary/15 text-primary"
+                    ? "border-primary/40 text-primary"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                All <span className="opacity-60">{catalog?.length ?? ""}</span>
+                {category === null && (
+                  <motion.span
+                    layoutId="plugin-chip-glow"
+                    className="absolute inset-0 rounded-full bg-primary/15"
+                    transition={springSnappy}
+                    aria-hidden
+                  />
+                )}
+                <span className="relative">
+                  All <span className="opacity-60">{catalog?.length ?? ""}</span>
+                </span>
               </button>
               {categories.map((c) => (
                 <button
@@ -437,28 +458,38 @@ export function PluginsView() {
                   type="button"
                   onClick={() => setCategory(c.name === category ? null : c.name)}
                   className={cn(
-                    "shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                    "relative shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors",
                     category === c.name
-                      ? "border-primary/40 bg-primary/15 text-primary"
+                      ? "border-primary/40 text-primary"
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  {c.name} <span className="opacity-60">{c.count}</span>
+                  {category === c.name && (
+                    <motion.span
+                      layoutId="plugin-chip-glow"
+                      className="absolute inset-0 rounded-full bg-primary/15"
+                      transition={springSnappy}
+                      aria-hidden
+                    />
+                  )}
+                  <span className="relative">
+                    {c.name} <span className="opacity-60">{c.count}</span>
+                  </span>
                 </button>
               ))}
-            </div>
+            </motion.div>
 
-            <ScrollArea className="min-h-0 flex-1 pr-2">
+            <ScrollArea className="min-h-0 flex-1 pr-2 oc-scroll scroll-fade-y">
               {loading && !catalog && (
                 <div className="grid gap-2 py-1 sm:grid-cols-2">
                   {Array.from({ length: 8 }).map((_, i) => (
                     <div key={i} className="rounded-xl border bg-card p-3">
                       <div className="flex items-center gap-3">
-                        <Skeleton className="size-9 rounded-lg" />
-                        <Skeleton className="h-4 w-28" />
+                        <Skeleton className="size-9 rounded-lg shimmer-line" />
+                        <Skeleton className="h-4 w-28 shimmer-line" />
                       </div>
-                      <Skeleton className="mt-3 h-3 w-full" />
-                      <Skeleton className="mt-1.5 h-3 w-2/3" />
+                      <Skeleton className="mt-3 h-3 w-full shimmer-line" />
+                      <Skeleton className="mt-1.5 h-3 w-2/3 shimmer-line" />
                     </div>
                   ))}
                 </div>
@@ -495,16 +526,25 @@ export function PluginsView() {
                       No plugins match. Try different keywords or another category.
                     </div>
                   ) : (
-                    <div className="grid gap-2 py-1 sm:grid-cols-2">
+                    <motion.div
+                      className="grid gap-2 py-1 sm:grid-cols-2"
+                    >
                       {shown.map((p, i) => (
                         <motion.button
                           key={p.id}
                           type="button"
-                          initial={{ opacity: 0, y: 6 }}
+                          initial={{ opacity: 0, y: 14 }}
                           animate={{ opacity: 1, y: 0 }}
-                          transition={{ duration: 0.18, delay: Math.min(i * 0.012, 0.15) }}
+                          transition={{
+                            ...springSnappy,
+                            delay: Math.min(i * 0.015, 0.35),
+                            type: "spring",
+                            stiffness: 260,
+                            damping: 26,
+                          }}
+                          whileHover={{ y: -3 }}
                           onClick={() => openDetail(p)}
-                          className="flex items-start gap-3 rounded-xl border bg-card p-3 text-left transition-colors hover:border-primary/40 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="hover-glow flex items-start gap-3 rounded-xl border bg-card p-3 text-left transition-colors hover:border-primary/40 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
                             <PluginIcon name={p.icon} className="size-4.5 text-primary" />
@@ -540,7 +580,7 @@ export function PluginsView() {
                           </span>
                         </motion.button>
                       ))}
-                    </div>
+                    </motion.div>
                   )}
                 </>
               )}

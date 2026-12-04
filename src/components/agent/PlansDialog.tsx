@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { authHeaders } from "@/lib/auth-token";
+import { AnimatedNumber, springSnappy } from "@/lib/motion";
 import { useAuthStore, useUiStore } from "@/lib/store";
 import { PLANS, planDef, type PlanDef, type PlanId } from "@/lib/usage-constants";
 import { cn } from "@/lib/utils";
@@ -45,29 +46,30 @@ interface CheckoutResponse {
 
 function PlanCard({
   plan,
-  index,
   current,
   pending,
   onUpgrade,
+  index = 0,
 }: {
   plan: PlanDef;
-  index: number;
   current: boolean;
   pending: PlanId | null;
   onUpgrade: (plan: PlanId) => void;
+  index?: number;
 }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 10 }}
+      initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35, delay: index * 0.07, ease: "easeOut" }}
+      transition={{ type: "spring", stiffness: 260, damping: 26, delay: Math.min(index * 0.07, 0.35) }}
       className={cn(
-        "relative flex flex-col overflow-hidden rounded-2xl border bg-card p-5",
+        "relative flex flex-col rounded-2xl border bg-card p-5",
+        plan.id === "PRO" && "gradient-border-card",
         current && "ring-1 ring-primary/60",
       )}
     >
       {/* Texture layer: gradient accent + dot noise + radial sheen */}
-      <div aria-hidden className="pointer-events-none absolute inset-0">
+      <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
         <div className={cn("absolute inset-0 bg-gradient-to-br", plan.accent)} />
         <div className="plan-texture absolute inset-0" />
         <div
@@ -98,7 +100,11 @@ function PlanCard({
         <p className="mt-0.5 text-xs text-muted-foreground">{plan.tagline}</p>
 
         <p className="mt-3">
-          <span className="text-3xl font-bold tracking-tight">{plan.price}</span>{" "}
+          <AnimatedNumber
+            value={Number.parseFloat(plan.price.replace("$", "")) || 0}
+            format={(n) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`)}
+            className="text-3xl font-bold tracking-tight"
+          />{" "}
           <span className="text-xs text-muted-foreground">{plan.cadence}</span>
         </p>
 
@@ -134,21 +140,23 @@ function PlanCard({
             Current plan
           </Button>
         ) : (
-          <Button
-            size="sm"
-            className="mt-4 w-full"
-            disabled={pending !== null}
-            onClick={() => onUpgrade(plan.id)}
-          >
-            {pending === plan.id ? (
-              <>
-                <Loader2 className="size-3.5 animate-spin" aria-hidden />
-                Activating…
-              </>
-            ) : (
-              `Upgrade to ${plan.name}`
-            )}
-          </Button>
+          <motion.div whileTap={{ scale: 0.97 }} transition={springSnappy} className="mt-4 w-full">
+            <Button
+              size="sm"
+              className="w-full"
+              disabled={pending !== null}
+              onClick={() => onUpgrade(plan.id)}
+            >
+              {pending === plan.id ? (
+                <>
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                  Activating…
+                </>
+              ) : (
+                `Upgrade to ${plan.name}`
+              )}
+            </Button>
+          </motion.div>
         )}
       </div>
     </motion.div>
@@ -205,14 +213,14 @@ export function PlansDialog() {
         </DialogHeader>
 
         <div className="grid gap-3 sm:grid-cols-3">
-          {PLANS.map((plan, index) => (
+          {PLANS.map((plan, i) => (
             <PlanCard
               key={plan.id}
               plan={plan}
-              index={index}
               current={currentPlan === plan.id}
               pending={pending}
               onUpgrade={(p) => void onUpgrade(p)}
+              index={i}
             />
           ))}
         </div>

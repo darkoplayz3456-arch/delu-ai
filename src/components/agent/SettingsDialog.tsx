@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { motion } from "framer-motion";
 import { BrainCircuit, Check, Download, Eye, EyeOff, Info, KeyRound, Link2, Loader2, MonitorSmartphone, Plus, RefreshCw, Save, SlidersHorizontal, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,7 @@ import { Separator } from "@/components/ui/separator";
 import type { ProviderId } from "@/lib/types";
 import { PROVIDER_BASE_URLS, PROVIDER_LABELS, PROVIDER_MODELS, PROVIDER_NEEDS_KEY } from "@/lib/models";
 import { useSettingsStore, useUiStore } from "@/lib/store";
+import { EASE, HoverLift, springSnappy } from "@/lib/motion";
 
 const PROVIDER_ORDER: ProviderId[] = [
   "zai",
@@ -203,7 +205,11 @@ function LocalComputerCard() {
       {tokens && tokens.length > 0 && (
         <div className="space-y-1.5">
           {tokens.map((t) => (
-            <div key={t.id} className="space-y-1.5 rounded-md border bg-card px-2.5 py-2">
+            <HoverLift
+              key={t.id}
+              lift={1.5}
+              className="hover-glow space-y-1.5 rounded-md border bg-card px-2.5 py-2"
+            >
               <div className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">{t.name}</span>
                 {t.lastUsedAt && (
@@ -235,7 +241,7 @@ function LocalComputerCard() {
                   script
                 </a>
               </div>
-            </div>
+            </HoverLift>
           ))}
         </div>
       )}
@@ -355,7 +361,12 @@ function SettingsForm() {
         </DialogDescription>
       </DialogHeader>
 
-      <div className="space-y-5">
+      <motion.div
+        className="space-y-5"
+        initial={{ opacity: 0, y: 18 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, ease: EASE }}
+      >
         {/* Provider */}
         <div className="space-y-2">
           <Label htmlFor="settings-provider" className="flex items-center gap-1.5">
@@ -390,7 +401,10 @@ function SettingsForm() {
             </div>
 
             {/* Deep Think toggle (built-in engine) */}
-            <div className="flex items-center justify-between gap-4 rounded-lg border border-border/60 p-3">
+            <HoverLift
+              lift={1.5}
+              className="hover-glow flex items-center justify-between gap-4 rounded-lg border border-border/60 p-3"
+            >
               <div className="flex items-start gap-2.5">
                 <BrainCircuit className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
                 <div>
@@ -409,7 +423,7 @@ function SettingsForm() {
                 onCheckedChange={setDeepThink}
                 aria-label="Toggle Deep Think reasoning mode"
               />
-            </div>
+            </HoverLift>
           </>
         )}
 
@@ -523,21 +537,35 @@ function SettingsForm() {
             </div>
           </>
         )}
-      </div>
+      </motion.div>
 
-      <LocalComputerCard />
+      <motion.div
+        initial={{ opacity: 0, y: 18 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, ease: EASE, delay: 0.05 }}
+      >
+        <LocalComputerCard />
+      </motion.div>
 
       <Separator />
 
-      <DialogFooter>
-        <Button variant="outline" onClick={() => setOpen(false)}>
-          Cancel
-        </Button>
-        <Button onClick={save} className="gap-1.5">
-          <Save className="size-4" aria-hidden />
-          Save
-        </Button>
-      </DialogFooter>
+      <motion.div
+        initial={{ opacity: 0, y: 18 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, ease: EASE, delay: 0.1 }}
+      >
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+          <motion.div whileTap={{ scale: 0.97 }} transition={springSnappy} className="inline-flex">
+            <Button onClick={save} className="gap-1.5">
+              <Save className="size-4" aria-hidden />
+              Save
+            </Button>
+          </motion.div>
+        </DialogFooter>
+      </motion.div>
     </>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { motion } from "framer-motion";
 import {
   Activity,
   ChevronDown,
@@ -51,6 +52,7 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { slideInLeft, springSnappy, staggerContainer, staggerItem } from "@/lib/motion";
 import { authHeaders } from "@/lib/auth-token";
 import type { ConversationSummary } from "@/lib/types";
 import { useAuthStore, useUsageStore, useUiStore } from "@/lib/store";
@@ -90,9 +92,11 @@ function NavItem({
   trailing?: React.ReactNode;
 }) {
   return (
-    <button
+    <motion.button
       type="button"
       onClick={onClick}
+      variants={slideInLeft}
+      whileTap={{ scale: 0.97 }}
       className={cn(
         "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         active
@@ -104,7 +108,7 @@ function NavItem({
       <Icon className="size-[18px] shrink-0" aria-hidden />
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {trailing}
-    </button>
+    </motion.button>
   );
 }
 
@@ -118,7 +122,12 @@ function SectionHeader({
   addLabel?: string;
 }) {
   return (
-    <div className="flex items-center justify-between px-3 pb-1 pt-5">
+    <motion.div
+      className="flex items-center justify-between px-3 pb-1 pt-5"
+      variants={slideInLeft}
+      initial="hidden"
+      animate="show"
+    >
       <span className="flex items-center gap-1 text-[13px] font-medium text-muted-foreground">
         {label}
         <ChevronDown className="size-3.5 opacity-60" aria-hidden />
@@ -134,7 +143,7 @@ function SectionHeader({
           <FolderPlus className="size-4" aria-hidden />
         </Button>
       )}
-    </div>
+    </motion.div>
   );
 }
 
@@ -264,12 +273,18 @@ export function Sidebar({
       </div>
 
       {/* Primary nav */}
-      <nav className="mt-2 px-2" aria-label="Main navigation">
+      <motion.nav
+        className="mt-2 px-2"
+        aria-label="Main navigation"
+        variants={staggerContainer(0.05)}
+        initial="hidden"
+        animate="show"
+      >
         <NavItem icon={Home} label="Home" active={activeId === null} onClick={onNewChat} />
         <NavItem icon={Clock} label="Scheduled" onClick={() => setScheduledOpen(true)} />
         <NavItem icon={Cloud} label="Cloud" onClick={() => setCloudOpen(true)} />
         <NavItem icon={Plug} label="Plugins" onClick={() => useUiStore.getState().setPluginsOpen(true)} />
-      </nav>
+      </motion.nav>
 
       {/* Projects */}
       <SectionHeader label="Projects" onAdd={comingSoon} addLabel="New project" />
@@ -285,8 +300,13 @@ export function Sidebar({
       {/* Recents */}
       <SectionHeader label="Recents" />
       <nav className="min-h-0 flex-1" aria-label="Recent conversations">
-        <ScrollArea className="h-full">
-          <div className="flex flex-col gap-0.5 px-2 pb-3">
+        <ScrollArea className="h-full oc-scroll scroll-fade-y">
+          <motion.div
+            className="flex flex-col gap-0.5 px-2 pb-3"
+            variants={staggerContainer(0.04)}
+            initial="hidden"
+            animate="show"
+          >
             {conversationsQuery.isLoading && (
               <div className="space-y-2 px-1 pt-1">
                 {Array.from({ length: 6 }).map((_, i) => (
@@ -312,8 +332,10 @@ export function Sidebar({
             {recents.map((c) => {
               const active = c.id === activeId;
               return (
-                <div
+                <motion.div
                   key={c.id}
+                  variants={staggerItem}
+                  whileHover={{ x: 3, transition: springSnappy }}
                   className={cn(
                     "group relative flex items-center rounded-xl transition-colors",
                     active ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/60",
@@ -325,11 +347,21 @@ export function Sidebar({
                     className="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     aria-current={active ? "true" : undefined}
                   >
-                    <span
+                    <motion.span
                       className={cn(
                         "size-2 shrink-0 rounded-full",
                         active ? "bg-primary" : "bg-muted-foreground/35",
                       )}
+                      animate={
+                        active
+                          ? { scale: [1, 1.45, 1], opacity: [1, 0.5, 1] }
+                          : { scale: 1, opacity: 1 }
+                      }
+                      transition={
+                        active
+                          ? { duration: 1.8, repeat: Infinity, ease: "easeInOut" }
+                          : { duration: 0.2 }
+                      }
                       aria-hidden
                     />
                     <span className="min-w-0 flex-1 truncate text-sm leading-snug">
@@ -362,10 +394,10 @@ export function Sidebar({
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
-                </div>
+                </motion.div>
               );
             })}
-          </div>
+          </motion.div>
         </ScrollArea>
       </nav>
 

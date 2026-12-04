@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { motion } from "framer-motion";
 import {
   CalendarClock,
-  CheckCircle2,
   ChevronDown,
   Clock,
   Loader2,
@@ -13,9 +13,9 @@ import {
   Plus,
   Repeat,
   Trash2,
-  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
+import { LiveDot, Reveal, springSnappy } from "@/lib/motion";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -202,7 +202,7 @@ function CreateTaskForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-function TaskCard({ task }: { task: ScheduledTaskView }) {
+function TaskCard({ task, index = 0 }: { task: ScheduledTaskView; index?: number }) {
   const queryClient = useQueryClient();
   const [showResult, setShowResult] = useState(false);
 
@@ -244,7 +244,13 @@ function TaskCard({ task }: { task: ScheduledTaskView }) {
       : `at ${fmtDateTime(task.runAt)}`;
 
   return (
-    <div className="rounded-xl border bg-card p-3.5">
+    <motion.div
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ type: "spring", stiffness: 260, damping: 26, delay: Math.min(index * 0.05, 0.4) }}
+      whileHover={{ x: 2 }}
+      className="rounded-xl border bg-card p-3.5"
+    >
       <div className="flex items-start gap-2.5">
         <span
           className={cn(
@@ -277,6 +283,7 @@ function TaskCard({ task }: { task: ScheduledTaskView }) {
                     : "text-muted-foreground",
               )}
             >
+              <LiveDot tone={task.status === "done" ? "green" : "amber"} className="mr-1" />
               {task.status}
             </span>
             {task.lastRunAt && ` · last ran ${fmtDateTime(task.lastRunAt)}`}
@@ -330,9 +337,9 @@ function TaskCard({ task }: { task: ScheduledTaskView }) {
             aria-expanded={showResult}
           >
             {task.lastStatus === "ok" ? (
-              <CheckCircle2 className="size-3.5 text-emerald-500" aria-hidden />
+              <LiveDot tone="green" />
             ) : task.lastStatus === "error" ? (
-              <XCircle className="size-3.5 text-destructive" aria-hidden />
+              <LiveDot tone="red" />
             ) : null}
             Latest result
             <ChevronDown
@@ -341,13 +348,13 @@ function TaskCard({ task }: { task: ScheduledTaskView }) {
             />
           </button>
           {showResult && (
-            <p className="mt-1.5 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg bg-muted/50 p-2.5 text-xs leading-relaxed text-muted-foreground">
+            <p className="mt-1.5 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg bg-muted/50 p-2.5 text-xs leading-relaxed text-muted-foreground oc-scroll">
               {task.lastResult}
             </p>
           )}
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }
 
@@ -388,7 +395,7 @@ export function ScheduledView({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="max-h-[60dvh] space-y-3 overflow-y-auto pr-1">
+        <div className="max-h-[60dvh] space-y-3 overflow-y-auto pr-1 oc-scroll">
           {creating ? (
             <CreateTaskForm onDone={() => setCreating(false)} />
           ) : (
@@ -413,19 +420,23 @@ export function ScheduledView({
               )}
 
               {!tasksQuery.isLoading && tasks.length === 0 && (
-                <div className="py-10 text-center">
+                <Reveal className="py-10 text-center">
                   <CalendarClock className="mx-auto size-8 text-muted-foreground/40" aria-hidden />
                   <p className="mt-3 text-sm font-medium">Nothing scheduled yet</p>
                   <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
                     Example: &ldquo;Every morning at 9 — check the tech news and write a digest into
                     the workspace.&rdquo;
                   </p>
-                </div>
+                </Reveal>
               )}
 
-              {tasks.map((t) => (
-                <TaskCard key={t.id} task={t} />
-              ))}
+              {tasks.length > 0 && (
+                <div className="space-y-3">
+                  {tasks.map((t, i) => (
+                    <TaskCard key={t.id} task={t} index={i} />
+                  ))}
+                </div>
+              )}
             </>
           )}
         </div>

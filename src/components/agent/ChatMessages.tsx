@@ -18,6 +18,13 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import {
+  ShimmerText,
+  TypingDots,
+  springPop,
+  staggerContainer,
+  staggerItem,
+} from "@/lib/motion";
 import { derivePlanFromMessages } from "@/lib/types";
 import type { StoredMessage, ToolCallInfo } from "@/lib/types";
 import Markdown from "@/components/agent/Markdown";
@@ -203,13 +210,18 @@ function ToolTreeRow({
             transition={{ duration: 0.22, ease: "easeOut" }}
             className="overflow-hidden"
           >
-            <div className="relative ml-[7px] mt-1 space-y-px border-l border-border pl-1">
+            <motion.div
+              className="relative ml-[7px] mt-1 space-y-px border-l border-border pl-1"
+              variants={staggerContainer(0.08)}
+              initial="hidden"
+              animate="show"
+            >
               {toolCalls.map((tc, i) => {
                 const isRunning = tc.result === undefined || tc.ok === undefined;
                 const last = i === toolCalls.length - 1;
                 const open = openItem === tc.id;
                 return (
-                  <div key={tc.id} className="relative">
+                  <motion.div key={tc.id} variants={staggerItem} className="relative">
                     <button
                       type="button"
                       onClick={() => setOpenItem(open ? null : tc.id)}
@@ -251,10 +263,10 @@ function ToolTreeRow({
                         </motion.div>
                       )}
                     </AnimatePresence>
-                  </div>
+                  </motion.div>
                 );
               })}
-            </div>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -337,12 +349,17 @@ function ThoughtProcessBlock({
 
 function ThinkingIndicator() {
   return (
-    <div className="flex items-center gap-2 py-1" aria-label="Open Claude is thinking">
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={springPop}
+      className="flex items-center gap-2 py-1"
+      aria-label="Open Claude is thinking"
+    >
       <Sparkles className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-      <span className="animate-[shimmer_1.8s_linear_infinite] bg-gradient-to-r from-muted-foreground/50 via-foreground to-muted-foreground/50 bg-[length:200%_100%] bg-clip-text text-[13.5px] font-medium text-transparent">
-        Thinking&hellip;
-      </span>
-    </div>
+      <ShimmerText className="text-[13.5px] font-medium">Thinking&hellip;</ShimmerText>
+      <TypingDots className="text-muted-foreground" />
+    </motion.div>
   );
 }
 
@@ -411,9 +428,10 @@ function UserMessage({ message }: { message: StoredMessage }) {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.18 }}
+      layout="position"
+      initial={{ opacity: 0, y: 16, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={springPop}
       className="group flex flex-col items-end"
     >
       {hasAttachments && (
@@ -470,9 +488,10 @@ function AssistantMessage({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.18 }}
+      layout="position"
+      initial={{ opacity: 0, y: 16, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={springPop}
       className="group flex w-full gap-1"
     >
       <div className="min-w-0 flex-1 space-y-1.5">
@@ -488,7 +507,7 @@ function AssistantMessage({
           <ThinkingIndicator />
         ) : (
           message.content && (
-            <div className="relative pt-1">
+            <div className={cn("relative pt-1", streaming && "stream-glow")}>
               <Markdown content={message.content} />
               {streaming && <span className="stream-cursor" aria-hidden />}
             </div>
@@ -613,7 +632,7 @@ export function ChatMessages({
       <div
         ref={containerRef}
         onScroll={handleScroll}
-        className={cn("flex-1 overflow-y-auto overscroll-contain")}
+        className={cn("oc-scroll flex-1 overflow-y-auto overscroll-contain")}
       >
         <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6">
           {plan && <PlanPanel tasks={plan.tasks} running={plan.running} />}

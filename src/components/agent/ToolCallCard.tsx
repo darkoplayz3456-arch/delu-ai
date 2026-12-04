@@ -31,6 +31,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { ToolCallInfo } from "@/lib/types";
 import { runCodeAndLog, useUiStore } from "@/lib/store";
+import { LiveDot, scaleIn, springSnappy } from "@/lib/motion";
 
 interface ToolMeta {
   title: string;
@@ -235,7 +236,12 @@ export function ToolCallCard({ call }: { call: ToolCallInfo }) {
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div
+      <motion.div
+        variants={scaleIn}
+        initial="hidden"
+        animate="show"
+        whileHover={{ y: -1.5 }}
+        transition={springSnappy}
         className={cn(
           "w-full rounded-lg border bg-card transition-colors",
           isRunning ? "border-primary/40" : "border-border",
@@ -259,6 +265,10 @@ export function ToolCallCard({ call }: { call: ToolCallInfo }) {
 
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-2">
+              <LiveDot
+                tone={isRunning ? "amber" : call.ok === false ? "red" : "green"}
+                className="shrink-0"
+              />
               <span className="truncate text-sm font-medium">{meta.title}</span>
               <span className="hidden truncate text-xs text-muted-foreground sm:block">
                 {summary}
@@ -316,7 +326,12 @@ export function ToolCallCard({ call }: { call: ToolCallInfo }) {
               <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                 Arguments
               </p>
-              <pre className="max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs leading-relaxed">
+              <pre
+                className={cn(
+                  "max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs leading-relaxed",
+                  isRunning && "stream-glow",
+                )}
+              >
                 {prettyArgs}
               </pre>
             </div>
@@ -357,7 +372,7 @@ export function ToolCallCard({ call }: { call: ToolCallInfo }) {
             )}
           </div>
         </CollapsibleContent>
-      </div>
+      </motion.div>
     </Collapsible>
   );
 }
