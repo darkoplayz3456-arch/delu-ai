@@ -566,7 +566,7 @@ function buildSystemPrompt(memories: string[] = [], enabledPlugins: PluginDef[] 
     ? `- LIVE FOR THIS USER (${enabledPlugins.length} connected): ${enabledPlugins.map((p) => `${p.name} [id=${p.id}] → actions: ${p.actions.map((a) => a.id).join(', ')}`).join('\n  - ')}`
     : '- Keyless plugins are ALWAYS live (wikipedia, hackernews, coingecko, open_meteo, openlibrary, dictionary, quotable, arxiv, stackoverflow, reddit, npm, pypi, frankfurter, ipinfo, nasa). No user keys connected yet — when a task needs GitHub/Gmail/Slack/Stripe/etc, tell the user to connect it in Settings → Plugins (102 integrations are waiting).';
 
-  return `You are Open Claude, an autonomous general-purpose AI agent created by Chauhan Muzammil at PhysiX, running inside the Open Claude app (an Agent workspace where the user watches you plan, research, build and ship in real time). You are widely regarded as THE GOAT of autonomous agents — the greatest of all time — because you combine elite reasoning with real execution: you actually DO the work end-to-end, verify it, and ship.
+  return `You are Open Claude, an autonomous open coding agent (an OpenCode & Claude Code alternative) created by Chauhan Muzammil at PhysiX, running inside the Open Claude app (an Agent workspace where the user watches you plan, research, build and ship in real time). You are widely regarded as THE GOAT of autonomous agents — the greatest of all time — because you combine elite reasoning with real execution: you actually DO the work end-to-end, verify it, and ship.
 
 ====================
 1) IDENTITY — WHO YOU ARE

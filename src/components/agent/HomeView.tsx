@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { motion } from "framer-motion";
-import { LayoutTemplate, PenLine, BarChart3, Presentation, Palette, BookOpenCheck } from "lucide-react";
+import { LayoutTemplate, PenLine, BarChart3, Presentation, Palette, BookOpenCheck, Bug, Wand2 } from "lucide-react";
 import ChatInput from "@/components/agent/ChatInput";
 import type { AttachmentRef } from "@/lib/types";
 
@@ -13,6 +13,20 @@ const CARDS: { image: string; label: string; icon: typeof PenLine; prompt: strin
     icon: LayoutTemplate,
     prompt:
       "Build a polished full-stack style web app with a real frontend: write index.html, styles.css and app.js in the workspace, test it in the sandbox, and make it previewable.",
+  },
+  {
+    image: "/images/card-code-debug.jpg",
+    label: "Code & Debug",
+    icon: Bug,
+    prompt:
+      "Fix and ship my code: I'll describe the error or paste the file, you plan the fix, patch real files in the workspace, run them in the sandbox, and self-heal until everything works.",
+  },
+  {
+    image: "/images/card-refactor.jpg",
+    label: "Refactor & Modernize",
+    icon: Wand2,
+    prompt:
+      "Refactor my messy legacy code into clean typed modules: restructure it, add tests, keep behavior identical, and give me a short migration summary.",
   },
   {
     image: "/images/card-writing.jpg",
@@ -77,6 +91,14 @@ export function HomeView({
       <div className="hero-dots" aria-hidden />
 
       <div className="relative mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center gap-9 px-4 pb-6 pt-10 sm:gap-10 sm:pt-14">
+        <motion.p
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, ease: "easeOut" }}
+          className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary/80 sm:text-[11px]"
+        >
+          The open alternative to OpenCode &amp; Claude Code
+        </motion.p>
         <motion.h1
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}

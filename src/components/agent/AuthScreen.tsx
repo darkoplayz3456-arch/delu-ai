@@ -172,7 +172,10 @@ export function AuthScreen() {
           <div>
             <h1 className="oc-gradient-text text-3xl font-semibold tracking-tight">Open Claude</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Your chill agent that plans, builds and ships.
+              The open coding agent that plans, codes and ships.
+            </p>
+            <p className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-primary/70">
+              An OpenCode &amp; Claude Code alternative
             </p>
           </div>
         </motion.div>

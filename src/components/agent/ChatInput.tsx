@@ -30,7 +30,6 @@ import {
   Volume2,
   VolumeX,
   X,
-  Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -49,6 +48,7 @@ import {
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { authHeaders } from "@/lib/auth-token";
+import { BUILTIN_MODELS, MODEL_LABELS, PROVIDER_LABELS, PROVIDER_MODELS } from "@/lib/models";
 import {
   AUTO_SPEAK_KEY,
   initVoiceSpeak,
@@ -75,14 +75,24 @@ function makeLocalId(): string {
 }
 
 // ---------------------------------------------------------------------------
-// Model chip (z.ai-style "GLM-5.3-Flash Max ▾" inside the composer)
+// Model chip ("GLM-4.6 Max ▾" inside the composer) — real SDK models + Deep
+// Think mode toggle + bring-your-own-key models from Settings.
 // ---------------------------------------------------------------------------
 
 export function ModelPicker({ compact = false }: { compact?: boolean }) {
   const settings = useSettingsStore((s) => s.settings);
   const setSettings = useSettingsStore((s) => s.setSettings);
   const deepThink = settings.deepThink ?? true;
-  // z.ai-style trigger: "OC-Flash Max" — model name with the mode as a muted chip.
+
+  // Models from a BYOK provider configured in Settings (OpenAI, Claude, etc.).
+  const byokProvider = settings.provider !== "zai" ? settings.provider : null;
+  const byokModels = byokProvider ? (PROVIDER_MODELS[byokProvider] ?? []) : [];
+  const activeLabel =
+    MODEL_LABELS[settings.model] ??
+    (settings.model ? settings.model.replace(/^(z-ai|openai|anthropic|deepseek)\//, "") : "GLM-4.6");
+
+  const pick = (model: string) => setSettings({ model });
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -93,49 +103,93 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
             "h-9 gap-1.5 rounded-xl px-2 text-muted-foreground hover:bg-accent hover:text-foreground",
             compact && "h-8 px-2",
           )}
-          aria-label="Switch model mode"
+          aria-label="Switch model"
         >
-          <span className="truncate text-[14px] font-medium text-foreground">OC-Flash</span>
+          <span className="truncate text-[14px] font-medium text-foreground">{activeLabel}</span>
           {deepThink && <span className="text-[13px] text-muted-foreground">Max</span>}
           <ChevronsUpDown className="size-3.5 shrink-0 opacity-60" aria-hidden />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-72">
+      <DropdownMenuContent align="end" className="w-80">
+        <DropdownMenuLabel className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          Model — included, no key
+        </DropdownMenuLabel>
+        <div className="oc-scroll max-h-72 overflow-y-auto">
+          {BUILTIN_MODELS.map((m) => {
+            const active = (settings.model || "glm-4.6") === m.id;
+            return (
+              <DropdownMenuItem
+                key={m.id}
+                onClick={() => pick(m.id)}
+                className="justify-between gap-2"
+              >
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="flex items-center gap-1.5 text-sm font-medium">
+                    {m.label}
+                    {m.badges.map((b) => (
+                      <span
+                        key={b}
+                        className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide text-primary"
+                      >
+                        {b}
+                      </span>
+                    ))}
+                  </span>
+                  <span className="text-[11px] leading-snug text-muted-foreground">
+                    {m.blurb}
+                  </span>
+                </span>
+                {active && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
+              </DropdownMenuItem>
+            );
+          })}
+        </div>
+
+        {byokModels.length > 0 && byokProvider && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              {PROVIDER_LABELS[byokProvider]} — your key
+            </DropdownMenuLabel>
+            {byokModels.map((id) => {
+              const active = settings.model === id;
+              return (
+                <DropdownMenuItem
+                  key={id}
+                  onClick={() => pick(id)}
+                  className="justify-between gap-2"
+                >
+                  <span className="truncate text-sm font-medium">
+                    {MODEL_LABELS[id] ?? id}
+                  </span>
+                  {active && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
+                </DropdownMenuItem>
+              );
+            })}
+          </>
+        )}
+
+        <DropdownMenuSeparator />
         <DropdownMenuItem
-          onClick={() => setSettings({ deepThink: true })}
+          onClick={() => setSettings({ deepThink: !deepThink })}
           className="justify-between gap-2"
         >
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="flex items-center gap-1.5 text-sm font-medium">
               <BrainCircuit className="size-4 shrink-0 text-primary" aria-hidden />
-              OC-Flash Max
+              Deep Think {deepThink ? "(on)" : "(off)"}
             </span>
             <span className="text-[11px] leading-snug text-muted-foreground">
-              Deep Think — streams its full Thought Process, reasons before every step,
-              self-heals errors and verifies its work. Strongest planning &amp; building.
+              Streams its full Thought Process, reasons before every step, self-heals
+              errors and verifies its work.
             </span>
           </span>
           {deepThink && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
         </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={() => setSettings({ deepThink: false })}
-          className="justify-between gap-2"
-        >
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="flex items-center gap-1.5 text-sm font-medium">
-              <Zap className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              OC-Flash Turbo
-            </span>
-            <span className="text-[11px] leading-snug text-muted-foreground">
-              Quick replies without deep reasoning — faster and lighter.
-            </span>
-          </span>
-          {!deepThink && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
-        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-[11px] font-normal leading-snug text-muted-foreground">
-          The built-in Open Claude engine plans, researches the live web, runs code as root
-          in a virtualized sandbox and installs real toolchains — no API key needed.
+          Open model freedom: GLM included by default — add an OpenAI, Anthropic,
+          OpenRouter, Groq or DeepSeek key in Settings for their catalogs.
         </DropdownMenuLabel>
       </DropdownMenuContent>
     </DropdownMenu>

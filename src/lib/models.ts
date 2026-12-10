@@ -28,6 +28,69 @@ export const MODEL_LABELS: Record<string, string> = {
   'glm-4-long': 'GLM-4-Long (128k)',
 };
 
+/** Rich metadata for the composer model picker. */
+export interface ModelInfo {
+  id: string;
+  label: string;
+  blurb: string;
+  badges: string[];
+}
+
+/**
+ * Models selectable for the built-in engine (all available via the SDK —
+ * no API key required). Ordered flagship-first.
+ */
+export const BUILTIN_MODELS: ModelInfo[] = [
+  {
+    id: 'glm-4.6',
+    label: 'GLM-4.6',
+    blurb: 'Flagship. Elite coding, planning and agentic work — the default brain.',
+    badges: ['Flagship'],
+  },
+  {
+    id: 'glm-4.5',
+    label: 'GLM-4.5',
+    blurb: 'Previous flagship — strong reasoning with a large skill floor.',
+    badges: [],
+  },
+  {
+    id: 'glm-4.5-air',
+    label: 'GLM-4.5-Air',
+    blurb: 'Lighter and quicker for everyday tasks; keeps solid reasoning.',
+    badges: ['Fast'],
+  },
+  {
+    id: 'glm-4.5-flash',
+    label: 'GLM-4.5-Flash',
+    blurb: 'Fastest replies — great for quick questions and short edits.',
+    badges: ['Fast'],
+  },
+  {
+    id: 'glm-4.5v',
+    label: 'GLM-4.5V',
+    blurb: 'Multimodal vision — reads screenshots, UI mockups and images.',
+    badges: ['Vision'],
+  },
+  {
+    id: 'glm-4-long',
+    label: 'GLM-4-Long',
+    blurb: 'Huge 128k context for whole-repo drops and long documents.',
+    badges: ['128k'],
+  },
+  {
+    id: 'glm-4-plus',
+    label: 'GLM-4-Plus',
+    blurb: 'Classic plus-tier — steady generalist with broad knowledge.',
+    badges: [],
+  },
+  {
+    id: 'glm-4-flash',
+    label: 'GLM-4-Flash',
+    blurb: 'Legacy speed dial — cheap, snappy, simple requests.',
+    badges: ['Legacy'],
+  },
+];
+
 export const PROVIDER_BASE_URLS: Record<ProviderId, string> = {
   zai: '',
   zai_api: 'https://api.z.ai/api/paas/v4',
