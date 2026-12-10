@@ -28,6 +28,7 @@ import type { ProviderId } from "@/lib/types";
 import { PROVIDER_BASE_URLS, PROVIDER_LABELS, PROVIDER_MODELS, PROVIDER_NEEDS_KEY } from "@/lib/models";
 import { useSettingsStore, useUiStore } from "@/lib/store";
 import { EASE, HoverLift, springSnappy } from "@/lib/motion";
+import { EngineStatus } from "@/components/agent/EngineStatus";
 
 const PROVIDER_ORDER: ProviderId[] = [
   "zai",
@@ -393,11 +394,14 @@ function SettingsForm() {
           <>
             <div className="flex items-start gap-2.5 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm">
               <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-              <p className="text-muted-foreground">
-                Runs on the GLM flagship model automatically — no configuration,
-                no API key. For explicit model selection (GPT, Claude, Llama,
-                DeepSeek…) pick another provider below.
-              </p>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <p className="text-muted-foreground">
+                  Runs on the GLM flagship model automatically — no configuration,
+                  no API key. For explicit model selection (GPT, Claude, Llama,
+                  DeepSeek…) pick another provider below.
+                </p>
+                <EngineStatus />
+              </div>
             </div>
 
             {/* Deep Think toggle (built-in engine) */}

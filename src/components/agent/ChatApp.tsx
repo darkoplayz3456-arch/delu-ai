@@ -297,7 +297,7 @@ function ChatAppInner() {
               delay={0.2}
               className="shrink-0 pb-2 text-center text-[11px] text-muted-foreground"
             >
-              Open Claude &mdash; the open coding agent &middot; a PhysiX company by Chauhan Muzammil
+              Open Claude &mdash; the open coding agent &middot; a PhysiX product
             </Reveal>
           </>
         )}

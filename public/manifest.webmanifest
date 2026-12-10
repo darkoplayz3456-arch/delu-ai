@@ -1,7 +1,7 @@
 {
-  "name": "Open Claude — Autonomous AI Agent",
+  "name": "Open Claude — Open Coding Agent",
   "short_name": "Open Claude",
-  "description": "Open Claude by Chauhan Muzammil: an autonomous AI agent that plans, researches the web, writes and runs code, builds sites, hosts them live and packages ZIPs.",
+  "description": "Open Claude by PhysiX: an autonomous open coding agent (an OpenCode & Claude Code alternative) that plans, researches the web, writes and runs code, builds sites, hosts them live and packages ZIPs.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -2,8 +2,8 @@ import type { ProviderId } from './types';
 
 /**
  * Single source of truth for provider labels and selectable models.
- * The built-in engine (zai) runs GLM flagship (glm-4.6) with no key by
- * default; users can switch it to a faster variant in the model picker.
+ * The built-in engine (zai) runs GLM models by Z.ai with no key — every model
+ * under `zai` / `zai_api` below was verified live against the engine.
  */
 export const PROVIDER_LABELS: Record<ProviderId, string> = {
   zai: 'Open Claude engine',
@@ -20,12 +20,19 @@ export const PROVIDER_LABELS: Record<ProviderId, string> = {
 export const MODEL_LABELS: Record<string, string> = {
   'glm-4.6': 'GLM-4.6 (flagship)',
   'glm-4.5': 'GLM-4.5',
-  'glm-4.5-air': 'GLM-4.5-Air (fast)',
-  'glm-4.5-flash': 'GLM-4.5-Flash (fastest)',
-  'glm-4.5v': 'GLM-4.5V (vision)',
-  'glm-4-flash': 'GLM-4-Flash',
-  'glm-4-plus': 'GLM-4-Plus',
+  'glm-4.5-air': 'GLM-4.5-Air',
+  'glm-4.5-flash': 'GLM-4.5-Flash',
+  'glm-4.5-x': 'GLM-4.5-X',
+  'glm-4.6v': 'GLM-4.6V',
+  'glm-4.5v': 'GLM-4.5V',
+  'glm-4.1v-thinking-flash': 'GLM-4.1V-Thinking-Flash',
   'glm-4-long': 'GLM-4-Long (128k)',
+  'glm-4-plus': 'GLM-4-Plus',
+  'glm-4-32b-0414-128k': 'GLM-4-32B (128k)',
+  'glm-4-air': 'GLM-4-Air',
+  'glm-4-airx': 'GLM-4-AirX',
+  'glm-4-flash': 'GLM-4-Flash',
+  'glm-4-flashx': 'GLM-4-FlashX',
 };
 
 /** Rich metadata for the composer model picker. */
@@ -37,8 +44,8 @@ export interface ModelInfo {
 }
 
 /**
- * Models selectable for the built-in engine (all available via the SDK —
- * no API key required). Ordered flagship-first.
+ * Models selectable for the built-in engine (all verified available via the
+ * SDK — no API key required). Ordered flagship-first.
  */
 export const BUILTIN_MODELS: ModelInfo[] = [
   {
@@ -48,10 +55,22 @@ export const BUILTIN_MODELS: ModelInfo[] = [
     badges: ['Flagship'],
   },
   {
+    id: 'glm-4.6v',
+    label: 'GLM-4.6V',
+    blurb: 'Newest multimodal — reads screenshots, mockups and images at flagship level.',
+    badges: ['Vision', 'New'],
+  },
+  {
     id: 'glm-4.5',
     label: 'GLM-4.5',
     blurb: 'Previous flagship — strong reasoning with a large skill floor.',
     badges: [],
+  },
+  {
+    id: 'glm-4.5-x',
+    label: 'GLM-4.5-X',
+    blurb: 'High-compute variant tuned for longer, harder reasoning chains.',
+    badges: ['Reasoning'],
   },
   {
     id: 'glm-4.5-air',
@@ -68,8 +87,14 @@ export const BUILTIN_MODELS: ModelInfo[] = [
   {
     id: 'glm-4.5v',
     label: 'GLM-4.5V',
-    blurb: 'Multimodal vision — reads screenshots, UI mockups and images.',
+    blurb: 'Proven multimodal — screenshots, UI mockups, charts and photos.',
     badges: ['Vision'],
+  },
+  {
+    id: 'glm-4.1v-thinking-flash',
+    label: 'GLM-4.1V-Thinking-Flash',
+    blurb: 'Compact vision model that reasons step-by-step about images.',
+    badges: ['Vision', 'Fast'],
   },
   {
     id: 'glm-4-long',
@@ -84,9 +109,33 @@ export const BUILTIN_MODELS: ModelInfo[] = [
     badges: [],
   },
   {
+    id: 'glm-4-32b-0414-128k',
+    label: 'GLM-4-32B',
+    blurb: 'Open 32B workhorse with 128k context — dependable and light.',
+    badges: ['128k'],
+  },
+  {
+    id: 'glm-4-air',
+    label: 'GLM-4-Air',
+    blurb: 'Legacy speed tier for simple requests.',
+    badges: ['Legacy'],
+  },
+  {
+    id: 'glm-4-airx',
+    label: 'GLM-4-AirX',
+    blurb: 'Legacy — the accelerated Air variant.',
+    badges: ['Legacy'],
+  },
+  {
     id: 'glm-4-flash',
     label: 'GLM-4-Flash',
     blurb: 'Legacy speed dial — cheap, snappy, simple requests.',
+    badges: ['Legacy'],
+  },
+  {
+    id: 'glm-4-flashx',
+    label: 'GLM-4-FlashX',
+    blurb: 'Legacy — the accelerated Flash variant.',
     badges: ['Legacy'],
   },
 ];
@@ -103,36 +152,47 @@ export const PROVIDER_BASE_URLS: Record<ProviderId, string> = {
 };
 
 export const PROVIDER_MODELS: Record<ProviderId, string[]> = {
-  zai: ['glm-4.6', 'glm-4.5-air', 'glm-4.5-flash', 'glm-4.5v'],
+  zai: BUILTIN_MODELS.map((m) => m.id),
   zai_api: [
     'glm-4.6',
     'glm-4.5',
     'glm-4.5-air',
     'glm-4.5-flash',
+    'glm-4.5-x',
+    'glm-4.6v',
     'glm-4.5v',
-    'glm-4-plus',
+    'glm-4.1v-thinking-flash',
     'glm-4-long',
+    'glm-4-plus',
+    'glm-4-32b-0414-128k',
     'glm-4-flash',
   ],
-  openai: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini', 'o4-mini'],
+  openai: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4.1-nano', 'o3', 'o4-mini'],
   anthropic: [
     'claude-sonnet-4-5-20250929',
     'claude-opus-4-1-20250805',
+    'claude-haiku-4-5',
     'claude-3-7-sonnet-latest',
     'claude-3-5-haiku-latest',
   ],
   openrouter: [
     'z-ai/glm-4.6',
     'z-ai/glm-4.5-air',
+    'deepseek/deepseek-chat',
+    'deepseek/deepseek-r1',
     'openai/gpt-4o',
     'anthropic/claude-sonnet-4',
     'google/gemini-2.5-flash',
-    'deepseek/deepseek-chat',
+    'google/gemini-2.5-pro',
+    'meta-llama/llama-4-maverick',
   ],
   groq: [
     'llama-3.3-70b-versatile',
+    'openai/gpt-oss-120b',
+    'openai/gpt-oss-20b',
     'meta-llama/llama-4-scout-17b-16e-instruct',
     'meta-llama/llama-4-maverick-17b-128e-instruct',
+    'qwen/qwen3-32b',
   ],
   deepseek: ['deepseek-chat', 'deepseek-reasoner'],
   custom: [],

@@ -461,7 +461,7 @@ export function Sidebar({
           </Button>
         </div>
         <p className="pb-0.5 pt-1.5 text-center text-[10px] text-muted-foreground">
-          Open Claude — a <span className="font-medium">PhysiX</span> company by <span className="font-medium">Chauhan Muzammil</span>
+          Open Claude — a <span className="font-medium">PhysiX</span> product · the open coding agent
         </p>
       </div>
 

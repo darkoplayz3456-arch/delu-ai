@@ -17,9 +17,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Open Claude — a PhysiX company",
+  title: "Open Claude — the open coding agent",
   description:
-    "Open Claude is an autonomous AI agent by Chauhan Muzammil: it plans, researches the live web, writes and runs code in a sandbox, watches and edits video, packages ZIPs and analyzes your files — no API key required. Instant access, transparent usage metering and flexible plans.",
+    "Open Claude is an autonomous open coding agent — an OpenCode & Claude Code alternative by PhysiX. It plans, researches the live web, writes and runs code in a sandbox, watches and edits video, packages ZIPs and analyzes your files — no API key required. Instant access, transparent usage metering and flexible plans.",
   manifest: "/manifest.webmanifest",
   applicationName: "Open Claude",
   appleWebApp: {

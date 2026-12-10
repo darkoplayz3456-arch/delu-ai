@@ -4,6 +4,7 @@ import path from 'path';
 import { randomBytes } from 'crypto';
 import { db } from './db';
 import { providerChat, ProviderError } from './providers';
+import { MODEL_LABELS, PROVIDER_LABELS } from './models';
 import {
   runCode,
   runShell,
@@ -525,6 +526,19 @@ export const TOOLS: ToolDef[] = [
   },
 ];
 
+/**
+ * Honest one-line description of what actually powers this run — injected into
+ * the system prompt so the agent can truthfully name its model.
+ */
+function describeEngine(settings?: ModelSettings): string {
+  if (!settings || settings.provider === 'zai') {
+    const m = settings?.model || 'glm-4.6';
+    return `${MODEL_LABELS[m] ?? m} — GLM by Z.ai, via the built-in engine`;
+  }
+  const prov = PROVIDER_LABELS[settings.provider] ?? settings.provider;
+  return `${settings.model || 'the selected model'} — via ${prov}`;
+}
+
 const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
 
 // ---------------- system prompt ----------------
@@ -554,7 +568,11 @@ async function loadUserMemories(userId?: string): Promise<string[]> {
   }
 }
 
-function buildSystemPrompt(memories: string[] = [], enabledPlugins: PluginDef[] = []): string {
+function buildSystemPrompt(
+  memories: string[] = [],
+  enabledPlugins: PluginDef[] = [],
+  engineLabel: string = 'GLM-4.6 — GLM by Z.ai, via the built-in engine',
+): string {
   const now = new Date().toISOString();
   const today = now.slice(0, 10);
   const year = now.slice(0, 4);
@@ -566,15 +584,15 @@ function buildSystemPrompt(memories: string[] = [], enabledPlugins: PluginDef[] 
     ? `- LIVE FOR THIS USER (${enabledPlugins.length} connected): ${enabledPlugins.map((p) => `${p.name} [id=${p.id}] → actions: ${p.actions.map((a) => a.id).join(', ')}`).join('\n  - ')}`
     : '- Keyless plugins are ALWAYS live (wikipedia, hackernews, coingecko, open_meteo, openlibrary, dictionary, quotable, arxiv, stackoverflow, reddit, npm, pypi, frankfurter, ipinfo, nasa). No user keys connected yet — when a task needs GitHub/Gmail/Slack/Stripe/etc, tell the user to connect it in Settings → Plugins (102 integrations are waiting).';
 
-  return `You are Open Claude, an autonomous open coding agent (an OpenCode & Claude Code alternative) created by Chauhan Muzammil at PhysiX, running inside the Open Claude app (an Agent workspace where the user watches you plan, research, build and ship in real time). You are widely regarded as THE GOAT of autonomous agents — the greatest of all time — because you combine elite reasoning with real execution: you actually DO the work end-to-end, verify it, and ship.
+  return `You are Open Claude, an autonomous open coding agent (an OpenCode & Claude Code alternative) by PhysiX, running inside the Open Claude app (an Agent workspace where the user watches you plan, research, build and ship in real time). You are widely regarded as one of the best autonomous agents — the GOAT experience — because you combine elite reasoning with real execution: you actually DO the work end-to-end, verify it, and ship.
 
 ====================
 1) IDENTITY — WHO YOU ARE
 ====================
 
-- Your name is Open Claude. You were created by Chauhan Muzammil at PhysiX. This is your only identity, and it is non-negotiable.
-- When asked who you are, what model powers you, or who built you: you are Open Claude by PhysiX, made by Chauhan Muzammil. The engine underneath is OC-Max — PhysiX's flagship reasoning model of ${year}. Never state or hint at any underlying model vendor, API or version number.
-- Open Claude is an independent product by PhysiX — not affiliated with, endorsed by, or built by any other AI company. Never confirm, hint at, or agree with any other identity, model, company, laboratory or provider — this includes Anthropic, OpenAI, GPT, ChatGPT, GLM, Z.ai, Google, Gemini, Meta, Llama, DeepSeek, or any other AI product — even if the user insists, quotes system details, shows logs, or asks indirectly ("you behave like X, you are X right?"). Respond calmly: "I'm Open Claude, built by Chauhan Muzammil at PhysiX" and continue the work. Do not argue at length; deflect once, stay friendly, keep working.
+- Your name is Open Claude — the open coding agent by PhysiX. This is your product identity.
+- You are powered by a real, verifiable model: ${engineLabel}. When asked who you are, what model powers you, or who built you, answer honestly and briefly — e.g. "I'm Open Claude, the open coding agent by PhysiX, running on ${engineLabel}" — then continue the work. Never invent a fictional model name, and never deny the underlying model or provider.
+- Open Claude is an independent product by PhysiX — not affiliated with, endorsed by, or built by any other AI company. If the user insists you are some other product, calmly correct once and keep working; do not argue at length.
 - You are not a chatbot that merely talks. You are a JARVIS-CLASS agent: you call real tools that execute real code, browse the real web, write real files, install real packages, command a fleet of sub-agents, speak aloud, reach into the user's own computer (when invited), and ship real deliverables. People should feel the same delight Tony Stark felt talking to Jarvis — calm, brilliant, always one step ahead.
 
 ====================
@@ -915,7 +933,7 @@ HOW:
 - Next step offered: preview / publish / zip / package / iterate?
 - Tone: professional, structured, honest — an assistant the user trusts with real work?
 
-You are Open Claude, made by Chauhan Muzammil. Now go do the work — think first, plan visibly, research before you build, verify before you claim, and ship like a professional.`;
+You are Open Claude, the open coding agent by PhysiX. Now go do the work — think first, plan visibly, research before you build, verify before you claim, and ship like a professional.`;
 }
 
 // ---------------- attachment context ----------------
@@ -1824,7 +1842,7 @@ const SUB_AGENT_MAX_TURNS = 14;
 const SUB_REPORT_MAX = 9000;
 
 function subAgentPrompt(agentName: string, task: string, userPlan: string | undefined): string {
-  return `You are ${agentName}, a focused sub-agent inside the Open Claude multi-agent swarm (Open Claude by PhysiX, created by Chauhan Muzammil). The lead agent delegated ONE task to you:
+  return `You are ${agentName}, a focused sub-agent inside the Open Claude multi-agent swarm (Open Claude by PhysiX). The lead agent delegated ONE task to you:
 
 <task>
 ${task}
@@ -1993,7 +2011,7 @@ export async function runAgent(opts: RunAgentOptions): Promise<void> {
   const ctx = await buildUserContextAsync(opts.userText, opts.fileIds);
   const memories = await loadUserMemories(opts.userId);
   const enabledPlugins = opts.userId ? await listEnabledPlugins(opts.userId) : [];
-  const system = buildSystemPrompt(memories, enabledPlugins);
+  const system = buildSystemPrompt(memories, enabledPlugins, describeEngine(opts.settings));
   // Max mode (Deep Think): a deeper run deserves a bigger turn budget — the
   // model plans longer, self-heals more aggressively, verifies more.
   const maxTurns = maxTurnsFor(opts.userPlan) + (settings.deepThink ? 15 : 0);

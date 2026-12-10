@@ -427,8 +427,9 @@ export function AuthScreen() {
 
         {/* Footer credit */}
         <motion.p variants={item} className="mt-6 text-center text-xs text-muted-foreground">
-          Open Claude &mdash; a <span className="font-medium text-foreground">PhysiX</span> company by{" "}
-          <span className="font-medium text-foreground">Chauhan Muzammil</span>
+          Open Claude &mdash; an <span className="font-medium text-foreground">OpenCode</span> &amp;{" "}
+          <span className="font-medium text-foreground">Claude Code</span> alternative, a{" "}
+          <span className="font-medium text-foreground">PhysiX</span> product
         </motion.p>
         <motion.button
           type="button"

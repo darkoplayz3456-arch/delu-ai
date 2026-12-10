@@ -58,6 +58,7 @@ import {
 import { useSettingsStore, useUiStore } from "@/lib/store";
 import type { AttachmentRef } from "@/lib/types";
 import { GlowRing, springSnappy } from "@/lib/motion";
+import { EngineStatus } from "@/components/agent/EngineStatus";
 
 // Motion-enhanced shadcn Button: renders the same <Button> (all props,
 // handlers, disabled logic and aria attributes unchanged) while adding
@@ -114,6 +115,9 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
         <DropdownMenuLabel className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           Model — included, no key
         </DropdownMenuLabel>
+        <div className="px-2 pb-1.5">
+          <EngineStatus compact />
+        </div>
         <div className="oc-scroll max-h-72 overflow-y-auto">
           {BUILTIN_MODELS.map((m) => {
             const active = (settings.model || "glm-4.6") === m.id;
@@ -881,7 +885,7 @@ export function ChatInput({
 
         <p className="mt-2 text-center text-[11px] text-muted-foreground">
           Open Claude plans, researches the live web, writes real files and runs code in
-          its sandbox. Made by Chauhan Muzammil.
+          its sandbox. An OpenCode &amp; Claude Code alternative.
         </p>
       </div>
     </div>

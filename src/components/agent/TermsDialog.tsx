@@ -29,8 +29,8 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             <section className="space-y-1">
               <h3 className="font-semibold text-foreground">1. The service</h3>
               <p>
-                Open Claude (&ldquo;the Service&rdquo;) is an autonomous AI agent web
-                application made by Chauhan Muzammil. It plans tasks, researches
+                Open Claude (&ldquo;the Service&rdquo;) is an autonomous open coding agent web
+                application by PhysiX. It plans tasks, researches
                 the live internet, writes and executes code in a sandbox,
                 packages files, and hosts user-published websites.
               </p>
@@ -116,7 +116,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               </p>
             </section>
             <p className="pt-2 text-xs">
-              Open Claude — a PhysiX company by Chauhan Muzammil. Questions? Reach out in-app.
+              Open Claude — a PhysiX product. Questions? Reach out in-app.
             </p>
           </div>
         </ScrollArea>

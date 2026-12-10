@@ -512,7 +512,9 @@ async function anthropicChat(
 // ---------------- Z.ai (built-in, no key) ----------------
 
 const ZAI_DEFAULT_MODEL = 'glm-4.6'; // flagship — always pin a real model, never the SDK's fast default
-const ZAI_DEFAULT_VISION_MODEL = 'glm-4.5v';
+const ZAI_DEFAULT_VISION_MODEL = 'glm-4.6v';
+/** Models that accept image input — anything else silently gets swapped when the user attaches images. */
+const ZAI_VISION_MODELS = new Set(['glm-4.6v', 'glm-4.5v', 'glm-4.1v-thinking-flash']);
 
 async function zaiChat(
   settings: ModelSettings,
@@ -528,13 +530,14 @@ async function zaiChat(
 
   let body: Record<string, unknown>;
   if (hasImages) {
-    // The built-in engine exposes vision through a dedicated endpoint.
+    // Text-only models reject image input — route attachments to a vision model.
+    const visionModel = ZAI_VISION_MODELS.has(settings.model) ? settings.model : ZAI_DEFAULT_VISION_MODEL;
     const visionMessages = buildOpenAIMessages(system, messages).map((m) => ({
       role: m.role as 'system' | 'user' | 'assistant',
       content: Array.isArray(m.content) ? m.content : (m.content ?? ''),
     }));
     body = {
-      model: settings.model || ZAI_DEFAULT_VISION_MODEL,
+      model: visionModel,
       messages: visionMessages,
       stream: true,
       thinking: { type: thinkingType },
