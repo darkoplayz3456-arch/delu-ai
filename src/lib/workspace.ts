@@ -29,8 +29,15 @@ export function userDiskRoot(userId: string): string {
 
 let nativeProbe: { at: number; ok: boolean } | null = null;
 
-/** Can this host really execute processes and write the workspace? (cached 60s) */
+/** Can this host really execute processes and write the workspace? (cached 60s)
+ *
+ * On serverless (Vercel) the lambda CAN spawn processes on its (read-only,
+ * Amazon-Linux) host — but that host is NOT the professional sandbox: no root,
+ * no apt, no writable system dirs. Real installs must go through the Daytona
+ * cloud VM, so native exec reports false there on purpose.
+ */
 export async function nativeExecAvailable(): Promise<boolean> {
+  if (process.env.DELU_DATA_DIR || process.env.VERCEL) return false;
   if (nativeProbe && Date.now() - nativeProbe.at < 60_000) return nativeProbe.ok;
   let ok = false;
   try {
