@@ -117,17 +117,15 @@ async function execVfsBinary(ctx: ShellCtx, vfsPath: string, argv: string[]): Pr
       }
     }
     const started = Date.now();
-    await new Promise<void>((resolve) => {
+    const { out, err } = await new Promise<{ out: string; err: string }>((resolve) => {
       const child = spawn(binPath, argv.slice(1), { cwd: dir, timeout: 60_000, killSignal: 'SIGKILL' });
       let out = '';
       let err = '';
       child.stdout?.on('data', (d: Buffer) => { out += d.toString(); });
       child.stderr?.on('data', (d: Buffer) => { err += d.toString(); });
-      child.on('error', (err) => { out += `\n[exec] ${err.message} (if /tmp is noexec, this binary needs the desktop engine)`; resolve(); });
-      child.on('close', () => { resolve(); });
-      globalThis.__aaBinCapture = { out, err };
+      child.on('error', (e) => { err += `\n[exec] ${e.message} (if /tmp is noexec, this binary needs the desktop engine)`; });
+      child.on('close', () => resolve({ out, err }));
     });
-    const captured = (globalThis.__aaBinCapture ?? { out: '', err: '' }) as { out: string; err: string };
     // Sync back files the binary created (top-level, small).
     const written: string[] = [];
     for (const name of nodeFs.readdirSync(dir)) {
@@ -143,8 +141,8 @@ async function execVfsBinary(ctx: ShellCtx, vfsPath: string, argv: string[]): Pr
       } catch { /* skip */ }
     }
     const dur = ((Date.now() - started) / 1000).toFixed(2);
-    const parts = [captured.out.trimEnd()];
-    if (captured.err.trim()) parts.push(`[stderr] ${captured.err.trimEnd()}`);
+    const parts = [out.trimEnd()];
+    if (err.trim()) parts.push(`[stderr] ${err.trimEnd()}`);
     if (written.length) parts.push(`(workspace updated: ${written.join(', ')})`);
     parts.push(`[exited in ${dur}s]`);
     return parts.filter(Boolean).join('\n');
@@ -575,9 +573,6 @@ interface ShellCtx {
   history: string[];
 }
 
-declare global {
-  var __aaBinCapture: { out: string; err: string } | undefined;
-}
 
 function fmtLsLong(entries: Awaited<ReturnType<typeof vmList>>): string {
   const lines = [`total ${entries.length}`];
