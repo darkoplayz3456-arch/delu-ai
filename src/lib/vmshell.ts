@@ -158,12 +158,15 @@ function parsePipeline(line: string): ParsedCommand[] {
         redirects.push({ op: '>>', target: t.slice(0, -2) });
       } else if (t.endsWith('>') && t.length > 1 && !t.startsWith('-')) {
         redirects.push({ op: '>', target: t.slice(0, -1) });
+      } else if (t === '&&' || t === ';') {
+        // statement separators are handled by execPipeline — drop here
+        continue;
       } else {
         words.push(t);
       }
     }
     return { raw: seg, words, redirects };
-  });
+  }).filter((pc) => pc.words.length > 0 || pc.redirects.length > 0);
 }
 
 function expandVars(word: string, env: Record<string, string>): string {
@@ -329,13 +332,16 @@ async function resolveReadTargets(ctx: ShellCtx, args: string[]): Promise<string
 }
 
 async function cmdCat(ctx: ShellCtx, args: string[]): Promise<string> {
-  const targets = await resolveReadTargets(ctx, args.filter((a) => !a.startsWith('-')));
+  const targets = await resolveReadTargets(ctx, args.filter((a) => !a.startsWith('-') && a !== '&&' && a !== ';'));
   if (!targets.length) return 'cat: missing operand';
   const chunks: string[] = [];
   for (const t of targets) {
     const r = await vmReadText(ctx.userId, t);
-    if (!r.ok) chunks.push(`cat: ${r.error}`);
-    else chunks.push(r.text ?? '');
+    if (!r.ok) chunks.push(`cat: ${r.error}\n`);
+    else {
+      const text = r.text ?? '';
+      chunks.push(text.endsWith('\n') || chunks.length === 0 ? text : `${text}\n`);
+    }
   }
   return chunks.join('');
 }
@@ -1001,6 +1007,19 @@ async function execSimple(ctx: ShellCtx, pc: ParsedCommand): Promise<string> {
 const FILTER_CMDS = new Set(['grep', 'head', 'tail', 'wc', 'sort', 'uniq', 'cat', 'nl']);
 
 async function execPipeline(ctx: ShellCtx, line: string): Promise<string> {
+  // Support statement chaining (&& and ;) by running each statement in order.
+  const statements = line.split(/&&|;/).map((s) => s.trim()).filter(Boolean);
+  if (!statements.length) return '';
+  const outs: string[] = [];
+  for (const stmt of statements) {
+    const res = await execPipelineSingle(ctx, stmt);
+    if (res === '\x00CLEAR\x00') return '\x00CLEAR\x00';
+    if (res) outs.push(res);
+  }
+  return outs.join('\n');
+}
+
+async function execPipelineSingle(ctx: ShellCtx, line: string): Promise<string> {
   const stages = parsePipeline(line);
   if (!stages.length) return '';
   let data: string | null = null; // piped stdin
