@@ -19,7 +19,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <ScrollText className="size-5 text-primary" aria-hidden />
+            <ScrollText className="size-5 text-brand" aria-hidden />
             Terms &amp; Conditions
           </DialogTitle>
           <DialogDescription>Last updated {UPDATED}</DialogDescription>
@@ -29,37 +29,50 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             <section className="space-y-1">
               <h3 className="font-semibold text-foreground">1. The service</h3>
               <p>
-                Android Agent (&ldquo;the Service&rdquo;) is a personal autonomous agent web
-                application. It plans tasks, researches
-                the live internet, writes and executes code in a virtual machine,
-                packages files, and hosts user-published websites.
+                PhysiX (&ldquo;the Service&rdquo;) is a personal autonomous agent web
+                application. It plans tasks, researches the live internet,
+                writes and executes code in a virtual machine, packages
+                files, and hosts user-published websites. The built-in
+                PhysiX Cloud engine provides free cloud models; no third
+                party API keys are required to use it.
               </p>
             </section>
             <section className="space-y-1">
-              <h3 className="font-semibold text-foreground">2. Accounts</h3>
+              <h3 className="font-semibold text-foreground">2. Ownership</h3>
               <p>
-                Android Agent uses instant device accounts — no email or password is
-                collected. Your workspace is tied to this browser; clearing
-                site data creates a fresh workspace. One person may maintain
-                one account; automating sign-ups or bypassing rate limits is
-                prohibited and may result in removal without refund.
+                PhysiX is owned by Chauhan Muzammil. The Service is provided
+                as a personal product; the owner may update, suspend or
+                discontinue any part of it, and may remove accounts or
+                content that violate these terms.
               </p>
             </section>
             <section className="space-y-1">
-              <h3 className="font-semibold text-foreground">3. Usage &amp; plans</h3>
+              <h3 className="font-semibold text-foreground">3. Accounts</h3>
               <p>
-                Android Agent tracks usage (runs, tool calls, tokens) transparently in
-                your Usage dashboard — usage never gates your access. Optional
-                paid plans (Pro, Max) unlock longer autonomous runs, larger
-                sub-agent swarms and more hosting slots. Plan purchases are
-                simulated in this preview and have no cash value,
-                are non-transferable, and expire with the account. Purchases
-                activated through the demo checkout are non-refundable in this
-                preview environment.
+                PhysiX offers instant device accounts — no email or password
+                is collected for them. Optional email accounts tie your
+                workspace to that address. Your workspace is tied to your
+                browser or account; clearing site data creates a fresh
+                workspace. One person may maintain one account; automating
+                sign-ups or bypassing rate limits is prohibited and may
+                result in removal without refund.
               </p>
             </section>
             <section className="space-y-1">
-              <h3 className="font-semibold text-foreground">4. Acceptable use</h3>
+              <h3 className="font-semibold text-foreground">4. Usage &amp; plans</h3>
+              <p>
+                PhysiX tracks usage (runs, tool calls, tokens) transparently
+                in your Usage dashboard — usage never gates your access.
+                Optional paid plans (Pro, Max) unlock longer autonomous runs,
+                larger sub-agent swarms and more hosting slots. Plan
+                purchases are simulated in this preview and have no cash
+                value, are non-transferable, and expire with the account.
+                Purchases activated through the demo checkout are
+                non-refundable in this preview environment.
+              </p>
+            </section>
+            <section className="space-y-1">
+              <h3 className="font-semibold text-foreground">5. Acceptable use</h3>
               <p>You agree not to use the Service to:</p>
               <ul className="list-disc pl-5">
                 <li>build malware, phishing pages, or attack tools;</li>
@@ -70,16 +83,16 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               </ul>
             </section>
             <section className="space-y-1">
-              <h3 className="font-semibold text-foreground">5. User content &amp; hosting</h3>
+              <h3 className="font-semibold text-foreground">6. User content &amp; hosting</h3>
               <p>
-                You own what you build. You are responsible for everything you
-                publish to Android Agent hosting (/s/ URLs) and must have the rights to
-                distribute it. We may suspend any hosted site that violates
-                these terms or applicable law.
+                You own what you build. You are responsible for everything
+                you publish to PhysiX hosting (/s/ URLs) and must have the
+                rights to distribute it. We may suspend any hosted site that
+                violates these terms or applicable law.
               </p>
             </section>
             <section className="space-y-1">
-              <h3 className="font-semibold text-foreground">6. Sandbox &amp; agent actions</h3>
+              <h3 className="font-semibold text-foreground">7. Sandbox &amp; agent actions</h3>
               <p>
                 The agent executes real code in an isolated sandbox on your
                 behalf. You are responsible for the instructions you give it.
@@ -88,27 +101,27 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               </p>
             </section>
             <section className="space-y-1">
-              <h3 className="font-semibold text-foreground">7. Privacy &amp; data</h3>
+              <h3 className="font-semibold text-foreground">8. Privacy &amp; data</h3>
               <p>
-                We store your email, hashed password, conversations, uploads
-                and workspace files to operate the Service. Network
-                fingerprints are used solely for abuse prevention. You can
-                delete conversations at any time; account deletion requests can
-                be sent to the maker.
+                We store your email (if you choose email sign-in), hashed
+                password, conversations, uploads and workspace files to
+                operate the Service. Network fingerprints are used solely
+                for abuse prevention. You can delete conversations at any
+                time; account deletion requests can be sent to the owner.
               </p>
             </section>
             <section className="space-y-1">
-              <h3 className="font-semibold text-foreground">8. Availability &amp; liability</h3>
+              <h3 className="font-semibold text-foreground">9. Availability &amp; liability</h3>
               <p>
                 The Service is provided &ldquo;as is&rdquo; without warranties.
                 Agent output may contain errors — verify anything important. To
-                the maximum extent permitted by law, the maker is not liable
+                the maximum extent permitted by law, the owner is not liable
                 for indirect or consequential damages arising from use of the
                 Service.
               </p>
             </section>
             <section className="space-y-1">
-              <h3 className="font-semibold text-foreground">9. Changes</h3>
+              <h3 className="font-semibold text-foreground">10. Changes</h3>
               <p>
                 These terms may change; material updates will be announced in
                 the app. Continuing to use the Service after changes means you
@@ -116,7 +129,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               </p>
             </section>
             <p className="pt-2 text-xs">
-              Android Agent. Questions? Reach out in-app.
+              PhysiX — owned by Chauhan Muzammil. Questions? Reach out in-app.
             </p>
           </div>
         </ScrollArea>

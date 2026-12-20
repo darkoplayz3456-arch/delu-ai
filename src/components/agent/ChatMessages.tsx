@@ -5,14 +5,21 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowDown,
   ArrowUp,
+  Brain,
   Check,
   ChevronRight,
   Copy,
+  Cpu,
+  FilePlus,
   FileText,
-  Loader2,
+  Globe,
+  ImageIcon,
+  ListTodo,
+  Plug,
   Sparkles,
+  TerminalSquare,
+  Users,
   X,
-  Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -22,13 +29,10 @@ import {
   ShimmerText,
   TypingDots,
   springPop,
-  staggerContainer,
-  staggerItem,
 } from "@/lib/motion";
 import { derivePlanFromMessages } from "@/lib/types";
 import type { StoredMessage, ToolCallInfo } from "@/lib/types";
 import Markdown from "@/components/agent/Markdown";
-import ToolCallCard from "@/components/agent/ToolCallCard";
 import PlanPanel from "@/components/agent/PlanPanel";
 
 function formatBytes(bytes: number): string {
@@ -38,61 +42,107 @@ function formatBytes(bytes: number): string {
 }
 
 // ---------------------------------------------------------------------------
-// z.ai-style activity feed: a quiet "⚡ Ran 2 commands ›" text row that expands
-// into a tree of individual actions — no boxes, no borders, just like the
-// reference UI.
+// Tool activity — grouped collapsible rows in the premium-chat style.
+// Consecutive tool calls of the same kind merge into one quiet row ("Ran 2 commands", "Wrote 3 files")
+// that expands into per-call cards with the args summary and raw output.
 // ---------------------------------------------------------------------------
 
-const COMMAND_TOOLS = new Set(["run_javascript", "run_python", "run_shell", "install_packages"]);
+const COMMAND_TOOLS = new Set(["run_shell", "run_javascript", "run_python", "install_packages"]);
 
-interface Activity {
-  commands: number;
-  searches: number;
-  pages: number;
-  zips: number;
-  filesRead: number;
-  filesWritten: number;
-  writtenNames: string[];
+type ToolCategory =
+  | "command"
+  | "write"
+  | "read"
+  | "web-search"
+  | "web-read"
+  | "think"
+  | "image"
+  | "agents"
+  | "vm"
+  | "plugin"
+  | "plan"
+  | "other";
+
+const CATEGORY_META: Record<
+  ToolCategory,
+  { icon: typeof Globe; label: (n: number) => string }
+> = {
+  command: { icon: TerminalSquare, label: (n) => `Ran ${n} command${n === 1 ? "" : "s"}` },
+  write: { icon: FilePlus, label: (n) => `Wrote ${n} file${n === 1 ? "" : "s"}` },
+  read: { icon: FileText, label: (n) => `Read ${n} file${n === 1 ? "" : "s"}` },
+  "web-search": {
+    icon: Globe,
+    label: (n) => (n === 1 ? "Searched the web" : `Searched the web ${n}×`),
+  },
+  "web-read": { icon: Globe, label: (n) => `Read ${n} page${n === 1 ? "" : "s"}` },
+  think: { icon: Brain, label: () => "Thought process" },
+  image: { icon: ImageIcon, label: (n) => `Generated ${n} image${n === 1 ? "" : "s"}` },
+  agents: { icon: Users, label: (n) => `Spawned ${n} agent${n === 1 ? "" : "s"}` },
+  vm: { icon: Cpu, label: (n) => (n === 1 ? "VM activity" : `VM activity · ${n} ops`) },
+  plugin: { icon: Plug, label: (n) => `Used ${n} plugin call${n === 1 ? "" : "s"}` },
+  plan: { icon: ListTodo, label: () => "Updated the plan" },
+  other: { icon: Sparkles, label: (n) => (n === 1 ? "Worked" : `Worked · ${n} steps`) },
+};
+
+function categoryOf(name: string): ToolCategory {
+  if (COMMAND_TOOLS.has(name)) return "command";
+  switch (name) {
+    case "write_file":
+      return "write";
+    case "read_file":
+    case "read_workspace_file":
+    case "list_workspace_files":
+      return "read";
+    case "web_search":
+    case "search_images":
+      return "web-search";
+    case "read_web_page":
+    case "visit":
+      return "web-read";
+    case "think":
+    case "thought":
+      return "think";
+    case "generate_image":
+      return "image";
+    case "spawn_agent":
+      return "agents";
+    case "vm_status":
+    case "dev_server":
+      return "vm";
+    case "plugin_call":
+    case "local_pc":
+      return "plugin";
+    case "update_plan":
+      return "plan";
+    default:
+      return "other";
+  }
 }
 
-function collectWrittenFiles(toolCalls: ToolCallInfo[]): string[] {
-  const names: string[] = [];
+interface ActivityGroup {
+  category: ToolCategory;
+  calls: ToolCallInfo[];
+}
+
+function groupToolCalls(toolCalls: ToolCallInfo[]): ActivityGroup[] {
+  const groups: ActivityGroup[] = [];
   for (const tc of toolCalls) {
-    if (tc.name === "write_file") {
-      try {
-        const p = (JSON.parse(tc.args) as { path?: string }).path;
-        if (p) names.push(p);
-      } catch {
-        /* ignore */
-      }
+    const category = categoryOf(tc.name);
+    const last = groups[groups.length - 1];
+    if (last && last.category === category) {
+      last.calls.push(tc);
+    } else {
+      groups.push({ category, calls: [tc] });
     }
   }
-  return [...new Set(names)];
+  return groups;
 }
 
-function activityFromToolCalls(toolCalls: ToolCallInfo[]) {
-  const a = {
-    commands: 0,
-    searches: 0,
-    pages: 0,
-    zips: 0,
-    filesRead: 0,
-    filesWritten: 0,
-    writtenNames: [] as string[],
-  };
-  for (const tc of toolCalls) {
-    if (COMMAND_TOOLS.has(tc.name)) a.commands++;
-    else if (tc.name === "web_search") a.searches++;
-    else if (tc.name === "read_web_page") a.pages++;
-    else if (tc.name === "create_zip") a.zips++;
-    else if (tc.name === "read_file" || tc.name === "read_workspace_file") a.filesRead++;
-  }
-  a.writtenNames = collectWrittenFiles(toolCalls);
-  a.filesWritten = a.writtenNames.length;
-  return a;
+function isCallRunning(tc: ToolCallInfo): boolean {
+  return tc.result === undefined || tc.ok === undefined;
 }
 
-/** One-line human label for a tool call — shown in the expanded tree. */
+/** One-line human summary of a tool call's args — the command, path or query. */
 function toolCallLabel(tc: ToolCallInfo): string {
   try {
     const a = JSON.parse(tc.args) as Record<string, unknown>;
@@ -119,7 +169,10 @@ function toolCallLabel(tc: ToolCallInfo): string {
         return "list workspace files";
       case "web_search":
         return clip(str(a.query).replace(/\s+/g, " ")) || "web search";
+      case "search_images":
+        return clip(str(a.query).replace(/\s+/g, " ")) || "image search";
       case "read_web_page":
+      case "visit":
         return clip(str(a.url).replace(/^https?:\/\/(www\.)?/, "")) || "read page";
       case "generate_image":
         return clip(str(a.prompt).replace(/\s+/g, " ")) || "generate image";
@@ -130,9 +183,14 @@ function toolCallLabel(tc: ToolCallInfo): string {
       case "update_plan":
         return "update plan";
       case "plugin_call":
-        return `${str(a.plugin)}.${str(a.action)}`;
+      case "local_pc":
+        return `${str(a.plugin) || "plugin"}.${str(a.action) || str(a.command) || "call"}`;
       case "spawn_agent":
         return `spawn ${str(a.agent) || "sub-agent"}`;
+      case "vm_status":
+        return "vm status";
+      case "dev_server":
+        return clip(str(a.command ?? a.cmd).replace(/\s+/g, " ")) || "dev server";
       case "save_memory":
         return "save memory";
       default:
@@ -143,55 +201,96 @@ function toolCallLabel(tc: ToolCallInfo): string {
   }
 }
 
-function ToolTreeRow({
-  toolCalls,
+/** Neutral pulsing dot for in-flight work. */
+function PulsingDot({ className }: { className?: string }) {
+  return (
+    <span className={cn("relative flex size-2 shrink-0", className)} aria-hidden>
+      <span className="absolute inline-flex size-full animate-ping rounded-full bg-foreground/40" />
+      <span className="relative inline-flex size-2 rounded-full bg-foreground/70" />
+    </span>
+  );
+}
+
+/** One expanded per-call card: status, one-line args summary, raw output. */
+function ToolCallItem({ call }: { call: ToolCallInfo }) {
+  const running = isCallRunning(call);
+  const error = call.ok === false;
+
+  return (
+    <div
+      className={cn(
+        "overflow-hidden rounded-lg border bg-card",
+        error ? "border-[#e5484d]/30 bg-[#e5484d]/[0.04]" : "border-border",
+      )}
+    >
+      <div className="flex items-center gap-2 px-3 py-2">
+        <span className="flex size-4 shrink-0 items-center justify-center">
+          {running ? (
+            <PulsingDot />
+          ) : error ? (
+            <X className="size-3 text-[#e5484d]" aria-hidden />
+          ) : (
+            <Check className="size-3 text-muted-foreground/70" aria-hidden />
+          )}
+        </span>
+        <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground/85">
+          {toolCallLabel(call)}
+        </span>
+      </div>
+
+      {running && call.result === undefined && (
+        <div className="border-t border-border px-3 py-1.5 font-mono text-[11px] text-muted-foreground">
+          Working&hellip;
+        </div>
+      )}
+
+      {call.result !== undefined && (
+        <pre
+          className={cn(
+            "oc-scroll max-h-64 overflow-auto whitespace-pre-wrap break-words border-t px-3 py-2 font-mono text-[11.5px] leading-relaxed",
+            error
+              ? "border-[#e5484d]/20 bg-[#e5484d]/[0.03] text-[#e5484d]/90"
+              : "border-border text-muted-foreground",
+          )}
+        >
+          {call.result || "(no output)"}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+/** One grouped activity row: icon + count label, expands into per-call cards. */
+function ActivityRow({
+  group,
   streaming,
 }: {
-  toolCalls: ToolCallInfo[];
+  group: ActivityGroup;
   streaming: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [openItem, setOpenItem] = useState<string | null>(null);
-
-  const activity = useMemo(() => activityFromToolCalls(toolCalls), [toolCalls]);
-  const items: string[] = [];
-  if (activity.commands)
-    items.push(`Ran ${activity.commands} command${activity.commands === 1 ? "" : "s"}`);
-  if (activity.searches)
-    items.push(`Searched the web ${activity.searches}×`);
-  if (activity.pages)
-    items.push(`Read ${activity.pages} page${activity.pages === 1 ? "" : "s"}`);
-  if (activity.filesWritten)
-    items.push(`Wrote ${activity.filesWritten} file${activity.filesWritten === 1 ? "" : "s"}`);
-  if (activity.filesRead)
-    items.push(`Explored ${activity.filesRead} file${activity.filesRead === 1 ? "" : "s"}`);
-  if (activity.zips)
-    items.push(`Built ${activity.zips} ZIP${activity.zips === 1 ? "" : "s"}`);
-  if (!items.length) items.push("Worked");
-
-  // While streaming with no summary yet, show a quiet "Working…" row.
-  const runningCount = toolCalls.filter((tc) => tc.result === undefined || tc.ok === undefined).length;
+  const meta = CATEGORY_META[group.category];
+  const Icon = meta.icon;
+  const running = group.calls.some(isCallRunning);
 
   return (
     <div className="min-w-0">
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
-        className="group flex max-w-full items-center gap-2 rounded-lg py-1.5 text-left text-[13.5px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="group/row flex max-w-full items-center gap-2 rounded-lg py-1.5 text-left text-[13.5px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-expanded={expanded}
-        aria-label="Agent activity — expand to see what Android Agent did"
+        aria-label={`${meta.label(group.calls.length)} — expand to see details`}
       >
-        <Zap
+        <Icon
           className={cn(
             "size-3.5 shrink-0",
-            streaming ? "animate-pulse text-foreground/80" : "text-muted-foreground",
+            running && streaming ? "animate-pulse text-foreground/80" : "text-muted-foreground",
           )}
           aria-hidden
         />
-        <span className="min-w-0 truncate">{items.join(", ")}</span>
-        {streaming && runningCount > 0 && (
-          <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" aria-hidden />
-        )}
+        <span className="min-w-0 truncate">{meta.label(group.calls.length)}</span>
+        {running && streaming && <PulsingDot />}
         <ChevronRight
           className={cn(
             "size-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-200",
@@ -210,63 +309,11 @@ function ToolTreeRow({
             transition={{ duration: 0.22, ease: "easeOut" }}
             className="overflow-hidden"
           >
-            <motion.div
-              className="relative ml-[7px] mt-1 space-y-px border-l border-border pl-1"
-              variants={staggerContainer(0.08)}
-              initial="hidden"
-              animate="show"
-            >
-              {toolCalls.map((tc, i) => {
-                const isRunning = tc.result === undefined || tc.ok === undefined;
-                const last = i === toolCalls.length - 1;
-                const open = openItem === tc.id;
-                return (
-                  <motion.div key={tc.id} variants={staggerItem} className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setOpenItem(open ? null : tc.id)}
-                      className="flex w-full items-center gap-2 rounded-md py-1.5 pr-2 text-left text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      aria-expanded={open}
-                    >
-                      {/* horizontal connector tick */}
-                      <span
-                        className={cn(
-                          "absolute left-[-1px] top-1/2 h-px w-3 -translate-y-1/2 bg-border",
-                          last && "h-[1px]",
-                        )}
-                        aria-hidden
-                      />
-                      <span className="flex size-4 shrink-0 items-center justify-center">
-                        {isRunning ? (
-                          <Loader2 className="size-3 animate-spin text-foreground/80" aria-hidden />
-                        ) : tc.ok === false ? (
-                          <X className="size-3 text-destructive/80" aria-hidden />
-                        ) : (
-                          <span className="size-[5px] rounded-full bg-muted-foreground/50" aria-hidden />
-                        )}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate">{toolCallLabel(tc)}</span>
-                    </button>
-
-                    <AnimatePresence initial={false}>
-                      {open && (
-                        <motion.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: "auto", opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{ duration: 0.2, ease: "easeOut" }}
-                          className="overflow-hidden"
-                        >
-                          <div className="ml-5 pb-2 pr-1">
-                            <ToolCallCard call={tc} />
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </motion.div>
-                );
-              })}
-            </motion.div>
+            <div className="ml-[7px] mt-1 space-y-1.5 border-l border-border pl-3">
+              {group.calls.map((tc) => (
+                <ToolCallItem key={tc.id} call={tc} />
+              ))}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -275,8 +322,7 @@ function ToolTreeRow({
 }
 
 // ---------------------------------------------------------------------------
-// Thought Process — z.ai-style collapsible reasoning block. Streams live while
-// Deep Think runs, then folds into a quiet "Thought Process ›" chip.
+// Thought Process — collapsible reasoning with a shimmering header while live.
 // ---------------------------------------------------------------------------
 
 function ThoughtProcessBlock({
@@ -289,8 +335,8 @@ function ThoughtProcessBlock({
 }) {
   const [expanded, setExpanded] = useState(live);
   // Auto-open while live reasoning starts; auto-collapse once the answer
-  // begins (live flips false) — exactly like the reference UI. Uses the
-  // React "adjust state during render" pattern to avoid effect cascades.
+  // begins (live flips false). Uses the React "adjust state during render"
+  // pattern to avoid effect cascades.
   const [prevLive, setPrevLive] = useState(live);
   if (live !== prevLive) {
     setPrevLive(live);
@@ -308,8 +354,8 @@ function ThoughtProcessBlock({
         aria-expanded={expanded}
         aria-label="Thought process — expand to see the reasoning"
       >
-        <Sparkles className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        <span>Thought Process</span>
+        <Brain className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        <span className={cn(live && "oc-shimmer-text")}>Thought process</span>
         <ChevronRight
           className={cn(
             "size-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-200",
@@ -432,24 +478,24 @@ function UserMessage({ message }: { message: StoredMessage }) {
       initial={{ opacity: 0, y: 16, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={springPop}
-      className="group flex flex-col items-end"
+      className="group flex flex-col"
     >
       {hasAttachments && (
-        <div className="mb-2 flex flex-wrap justify-end gap-2">
+        <div className="mb-2 flex flex-wrap gap-2">
           {message.attachments!.map((a) => (
             <AttachmentChip key={a.fileId} attachment={a} />
           ))}
         </div>
       )}
       {message.content && (
-        <div className="max-w-[85%] rounded-[22px] bg-secondary px-4 py-2.5 text-[15px] leading-relaxed text-secondary-foreground whitespace-pre-wrap break-words sm:max-w-[75%]">
+        <div className="max-w-[85%] rounded-2xl border border-border bg-card px-4 py-3 text-[15px] leading-relaxed text-card-foreground whitespace-pre-wrap break-words sm:max-w-[75%]">
           {message.content}
         </div>
       )}
       <button
         type="button"
         onClick={copyMessage}
-        className="mt-0.5 flex size-7 items-center justify-center rounded-md text-muted-foreground/45 transition-all hover:bg-accent hover:text-foreground active:scale-95 sm:opacity-0 sm:group-hover:opacity-100"
+        className="mt-1 flex size-7 items-center justify-center rounded-md text-muted-foreground/45 transition-all hover:bg-accent hover:text-foreground active:scale-95 sm:opacity-0 sm:group-hover:opacity-100"
         aria-label="Copy message"
       >
         {copied ? (
@@ -474,7 +520,9 @@ function AssistantMessage({
 }) {
   const [copied, setCopied] = useState(false);
   const hasThinking = !!message.thinking?.trim();
-  const empty = !message.content && !hasThinking && !(message.toolCalls?.length ?? 0);
+  const toolCalls = message.toolCalls ?? [];
+  const empty = !message.content && !hasThinking && toolCalls.length === 0;
+  const groups = useMemo(() => groupToolCalls(toolCalls), [toolCalls]);
 
   const copyMessage = async () => {
     try {
@@ -499,15 +547,19 @@ function AssistantMessage({
           <ThoughtProcessBlock thinking={message.thinking!} live={thinkingLive && streaming} />
         )}
 
-        {message.toolCalls && message.toolCalls.length > 0 && (
-          <ToolTreeRow toolCalls={message.toolCalls} streaming={streaming} />
-        )}
+        {groups.map((g) => (
+          <ActivityRow
+            key={`${g.category}-${g.calls[0]?.id ?? g.calls.length}`}
+            group={g}
+            streaming={streaming}
+          />
+        ))}
 
         {empty && streaming && !hasThinking ? (
           <ThinkingIndicator />
         ) : (
           message.content && (
-            <div className={cn("relative pt-1", streaming && "stream-glow")}>
+            <div className="relative pt-1">
               <Markdown content={message.content} />
               {streaming && <span className="stream-cursor" aria-hidden />}
             </div>
@@ -537,8 +589,8 @@ function AssistantMessage({
 function LoadingState() {
   return (
     <div className="space-y-6 px-4 py-8 sm:px-6" aria-label="Loading conversation">
-      <div className="flex justify-end">
-        <Skeleton className="h-11 w-2/3 max-w-md rounded-3xl" />
+      <div className="flex justify-start">
+        <Skeleton className="h-12 w-2/3 max-w-md rounded-2xl" />
       </div>
       <div className="flex gap-3">
         <div className="flex-1 space-y-2.5">
@@ -595,7 +647,7 @@ export function ChatMessages({
     if (stickToBottom) scrollToBottom();
   }, [messages, isStreaming, isThinking, stickToBottom, scrollToBottom]);
 
-  // Jarvis voice: when a run finishes, speak the final assistant reply (if auto-speak is on).
+  // Voice: when a run finishes, speak the final assistant reply (if auto-speak is on).
   const wasStreaming = useRef(false);
   useEffect(() => {
     if (wasStreaming.current && !isStreaming) {
@@ -657,7 +709,7 @@ export function ChatMessages({
         </div>
       </div>
 
-      {/* z.ai-style stacked scroll buttons (right edge) */}
+      {/* Stacked scroll buttons (right edge) */}
       <div className="absolute bottom-4 right-3 z-10 flex flex-col gap-1.5">
         <AnimatePresence>
           {showJumpUp && (

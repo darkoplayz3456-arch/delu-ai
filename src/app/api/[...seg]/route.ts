@@ -17,6 +17,9 @@ import {
   verifyPassword,
 } from '@/lib/auth';
 import { getStoredFile, resolveUploadPath, saveUploadedFile } from '@/lib/files';
+import { vmList, vmReadText, vmReadFile } from '@/lib/vmfs';
+import { wsWrite } from '@/lib/workspace';
+import { nativeExecAvailable } from '@/lib/workspace';
 import {
   DEV_PORT_MAX,
   DEV_PORT_MIN,
@@ -264,13 +267,18 @@ async function conversationsPOST(req: NextRequest) {
   if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
 
   let title = 'New chat';
+  let projectId: string | undefined;
   try {
-    const body = (await req.json()) as { title?: string };
+    const body = (await req.json()) as { title?: string; projectId?: string };
     if (body.title && body.title.trim()) title = body.title.trim().slice(0, 80);
+    if (body.projectId && /^[a-zA-Z0-9_-]+$/.test(body.projectId)) {
+      const project = await db.project.findFirst({ where: { id: body.projectId, userId: user.id }, select: { id: true } });
+      if (project) projectId = project.id;
+    }
   } catch {
     /* empty body is fine */
   }
-  const conversation = await db.conversation.create({ data: { title, userId: user.id } });
+  const conversation = await db.conversation.create({ data: { title, userId: user.id, projectId } });
   return NextResponse.json({ conversation: { ...conversation, messages: [] } }, { status: 201 });
 }
 
@@ -946,18 +954,23 @@ async function pluginsDELETE(req: NextRequest) {
 // GET   /api/sandbox/files                  -> list workspace files
 // POST  /api/sandbox/files { path }         -> read a workspace file as text
 // PUT   /api/sandbox/files { path, content }-> write a workspace file (IDE editor save)
-async function sandboxFilesGET() {
-  const files = await listWorkspaceFiles();
-  return new Response(JSON.stringify({ files }), {
+async function sandboxFilesGET(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return new Response(JSON.stringify({ error: 'Not signed in' }), { status: 401, headers: { 'content-type': 'application/json' } });
+  const dir = req.nextUrl.searchParams.get('dir') ?? '';
+  const entries = await vmList(user.id, dir);
+  return new Response(JSON.stringify({ files: entries.map((e) => ({ path: e.path, size: e.size, isDir: e.isDir, updatedAt: e.updatedAt })) }), {
     headers: { 'content-type': 'application/json' },
   });
 }
 
 async function sandboxFilesPOST(req: NextRequest) {
   try {
+    const user = await getSessionUser(req);
+    if (!user) return new Response(JSON.stringify({ ok: false, error: 'Not signed in' }), { status: 401, headers: { 'content-type': 'application/json' } });
     const body = (await req.json()) as { path?: string };
-    const r = await readWorkspaceFile(body.path ?? '');
-    return new Response(JSON.stringify(r), {
+    const r = await vmReadText(user.id, body.path ?? '');
+    return new Response(JSON.stringify({ ok: r.ok, text: r.text?.slice(0, 200_000), truncated: (r.text?.length ?? 0) > 200_000, error: r.error }), {
       status: r.ok ? 200 : 404,
       headers: { 'content-type': 'application/json' },
     });
@@ -971,6 +984,8 @@ async function sandboxFilesPOST(req: NextRequest) {
 
 async function sandboxFilesPUT(req: NextRequest) {
   try {
+    const user = await getSessionUser(req);
+    if (!user) return new Response(JSON.stringify({ ok: false, error: 'Not signed in' }), { status: 401, headers: { 'content-type': 'application/json' } });
     const body = (await req.json()) as { path?: string; content?: string };
     if (typeof body.content !== 'string') {
       return new Response(JSON.stringify({ ok: false, error: 'content is required' }), {
@@ -978,7 +993,7 @@ async function sandboxFilesPUT(req: NextRequest) {
         headers: { 'content-type': 'application/json' },
       });
     }
-    const r = await writeWorkspaceFile(body.path ?? '', body.content);
+    const r = await wsWrite(user.id, body.path ?? '', body.content);
     return new Response(JSON.stringify(r), {
       status: r.ok ? 200 : 400,
       headers: { 'content-type': 'application/json' },
@@ -1023,6 +1038,8 @@ function sandboxRawNodeStreamToWeb(file: string, start?: number, end?: number): 
  * and Range support so <video> seeking works.
  */
 async function sandboxFilesRawGET(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return new Response(JSON.stringify({ error: 'Not signed in' }), { status: 401, headers: { 'content-type': 'application/json' } });
   const rel = (req.nextUrl.searchParams.get('path') ?? '')
     .replace(/\\/g, '/')
     .replace(/^\/+/, '')
@@ -1035,18 +1052,13 @@ async function sandboxFilesRawGET(req: NextRequest) {
   if (!mime) {
     return new Response(JSON.stringify({ error: 'Not a previewable media type' }), { status: 415, headers: { 'content-type': 'application/json' } });
   }
-  const abs = path.join(WORKSPACE_ROOT, rel);
-  const rootAbs = WORKSPACE_ROOT + path.sep;
-  if (!abs.startsWith(rootAbs)) {
-    return new Response(JSON.stringify({ error: 'Invalid path' }), { status: 400, headers: { 'content-type': 'application/json' } });
-  }
 
-  let size: number;
-  try {
-    size = (await stat(abs)).size;
-  } catch {
+  const row = await vmReadFile(user.id, rel);
+  if (!row.ok || !row.binary) {
     return new Response(JSON.stringify({ error: 'File not found' }), { status: 404, headers: { 'content-type': 'application/json' } });
   }
+  const full = Buffer.from(row.content ?? '', 'base64');
+  const size = full.byteLength;
 
   const range = req.headers.get('range');
   if (range) {
@@ -1061,7 +1073,8 @@ async function sandboxFilesRawGET(req: NextRequest) {
       if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= size) {
         return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } });
       }
-      return new Response(sandboxRawNodeStreamToWeb(abs, start, end), {
+      const slice = full.subarray(start, end + 1);
+      return new Response(new Uint8Array(slice), {
         status: 206,
         headers: {
           'content-type': mime,
@@ -1074,7 +1087,7 @@ async function sandboxFilesRawGET(req: NextRequest) {
     }
   }
 
-  return new Response(sandboxRawNodeStreamToWeb(abs), {
+  return new Response(new Uint8Array(full), {
     status: 200,
     headers: {
       'content-type': mime,
@@ -1422,7 +1435,7 @@ async function scheduleRunPOST(req: NextRequest) {
       const state: RunState = { text: '', toolCalls: [], usage: {} };
       try {
         await runAgent({
-          settings: { provider: 'zai', apiKey: '', baseUrl: '', model: '', deepThink: true },
+          settings: { provider: 'nvidia', apiKey: '', baseUrl: '', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', deepThink: true },
           history: [] as StoredMessage[],
           userText: task.prompt,
           fileIds: [],
@@ -1761,7 +1774,7 @@ const GET_HANDLERS: Partial<Record<RouteKey, Handler>> = {
   'pc/pair': () => pcPairGET(),
   'pc/token': pcTokenGET,
   'plugins': pluginsGET,
-  'sandbox/files': () => sandboxFilesGET(),
+  'sandbox/files': (r) => sandboxFilesGET(r),
   'sandbox/files/raw': sandboxFilesRawGET,
   'sandbox/ports': sandboxPortsGET,
   'sandbox/preview': sandboxPreviewGET,

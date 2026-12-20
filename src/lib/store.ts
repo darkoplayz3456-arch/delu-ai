@@ -5,6 +5,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import type { CustomProvider, ModelSettings, SandboxResult } from "@/lib/types";
 import { authHeaders, storeToken } from "@/lib/auth-token";
 import { getDeviceId } from "@/lib/device";
+import { DEFAULT_MODEL_ID } from "@/lib/models";
 
 // ---------------------------------------------------------------------------
 // Persisted settings store
@@ -20,12 +21,23 @@ interface SettingsStore {
 }
 
 export const DEFAULT_SETTINGS: ModelSettings = {
-  provider: "zai",
+  provider: "nvidia",
   apiKey: "",
   baseUrl: "",
-  model: "",
+  model: DEFAULT_MODEL_ID,
   deepThink: true,
 };
+
+/** Legacy provider ids from old installs map onto the built-in cloud engine. */
+const VALID_PROVIDERS = new Set(["nvidia", "openrouter", "groq", "deepseek", "custom"]);
+function migrateLegacySettings(raw: unknown): ModelSettings | null {
+  if (!raw || typeof raw !== "object") return null;
+  const s = raw as Partial<ModelSettings> & { provider?: string };
+  if (!s.provider || !VALID_PROVIDERS.has(s.provider)) {
+    return { ...DEFAULT_SETTINGS };
+  }
+  return { ...DEFAULT_SETTINGS, ...s } as ModelSettings;
+}
 
 export const useSettingsStore = create<SettingsStore>()(
   persist(
@@ -55,6 +67,14 @@ export const useSettingsStore = create<SettingsStore>()(
     {
       name: "agent-studio-settings",
       storage: createJSONStorage(() => localStorage),
+      migrate: (persisted) => {
+        const p = persisted as { settings?: unknown; customProviders?: CustomProvider[] };
+        return {
+          settings: migrateLegacySettings(p?.settings) ?? { ...DEFAULT_SETTINGS },
+          customProviders: Array.isArray(p?.customProviders) ? p.customProviders : [],
+        } as SettingsStore;
+      },
+      version: 2,
     },
   ),
 );
@@ -247,7 +267,7 @@ export const useUsageStore = create<UsageStore>()((set, get) => ({
 // Ephemeral UI store (not persisted)
 // ---------------------------------------------------------------------------
 
-export type ArtifactTab = "computer" | "files" | "console" | "workspace" | "preview" | "ports";
+export type ArtifactTab = "computer" | "files" | "terminal" | "console" | "workspace" | "preview" | "ports";
 
 /** Live activity feed for the Agent Computer screen. */
 export interface ComputerEvent {

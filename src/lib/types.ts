@@ -1,24 +1,13 @@
 // Shared types between client and server for the Agent app.
 
-export type ProviderId =
-  | 'zai'
-  | 'zai_api'
-  | 'nvidia'
-  | 'openai'
-  | 'anthropic'
-  | 'openrouter'
-  | 'groq'
-  | 'deepseek'
-  | 'custom';
-
-export type ProviderFamily = 'zai' | 'openai' | 'anthropic';
+export type ProviderId = 'nvidia' | 'openrouter' | 'groq' | 'deepseek' | 'custom';
 
 export interface ModelSettings {
   provider: ProviderId;
   apiKey: string;
   baseUrl: string;
   model: string;
-  /** Deep Think — reasoning mode for the built-in engine (stronger planning/research). */
+  /** Deep reasoning — off = ask the model to skip its long chain-of-thought (faster). */
   deepThink?: boolean;
 }
 

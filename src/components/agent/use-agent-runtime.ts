@@ -270,10 +270,19 @@ export function useAgentRuntime() {
 
       const ensureConversation = async (): Promise<string> => {
         if (convId) return convId;
+        // The composer stores the chosen project in sessionStorage
+        // ('activeProjectId') and broadcasts 'project-changed' — attach the new
+        // conversation to it when one is selected.
+        let projectId: string | null = null;
+        try {
+          projectId = window.sessionStorage.getItem("activeProjectId");
+        } catch {
+          /* storage unavailable — create without a project */
+        }
         const res = await fetch("/api/conversations", {
           method: "POST",
           headers: { "Content-Type": "application/json", ...authHeaders() },
-          body: JSON.stringify({}),
+          body: JSON.stringify(projectId ? { projectId } : {}),
         });
         if (!res.ok) throw new Error("Could not start a new conversation");
         const data = (await res.json()) as { conversation: ConversationDetail };

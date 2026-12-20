@@ -2,20 +2,40 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { BrainCircuit, Check, Download, Eye, EyeOff, Info, KeyRound, Link2, Loader2, MonitorSmartphone, Plus, RefreshCw, Save, SlidersHorizontal, Trash2, Globe } from "lucide-react";
+import {
+  BrainCircuit,
+  Check,
+  Download,
+  Eye,
+  EyeOff,
+  FolderOpen,
+  Globe,
+  KeyRound,
+  Link2,
+  Loader2,
+  MonitorSmartphone,
+  PenLine,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Save,
+  ScrollText,
+  SlidersHorizontal,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -23,32 +43,965 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
+import {
+  BUILTIN_MODELS,
+  DEFAULT_MODEL_ID,
+  MODEL_LABELS,
+  PROVIDER_BASE_URLS,
+  PROVIDER_LABELS,
+  PROVIDER_MODELS,
+  PROVIDER_NEEDS_KEY,
+} from "@/lib/models";
 import type { CustomProvider, ProviderId } from "@/lib/types";
-import { PROVIDER_BASE_URLS, PROVIDER_LABELS, PROVIDER_MODELS, PROVIDER_NEEDS_KEY } from "@/lib/models";
+import { authHeaders } from "@/lib/auth-token";
 import { useSettingsStore, useUiStore } from "@/lib/store";
-import { EASE, HoverLift, springSnappy } from "@/lib/motion";
+import { EASE, HoverLift } from "@/lib/motion";
+import { cn } from "@/lib/utils";
 import { EngineStatus } from "@/components/agent/EngineStatus";
 
-const PROVIDER_ORDER: ProviderId[] = [
-  "zai",
-  "zai_api",
-  "nvidia",
-  "openai",
-  "anthropic",
-  "openrouter",
-  "groq",
-  "deepseek",
-  "custom",
-];
+// ---------------------------------------------------------------------------
+// Shared palette (app design language)
+// ---------------------------------------------------------------------------
 
-interface PcRow {
-  code: string;
-  name: string;
-  connected: boolean;
-  createdAt: string;
-  lastSeen: string | null;
+const TEXT = "text-[#ececee]";
+const TEXT_SECONDARY = "text-[#9d9da4]";
+const TEXT_MUTED = "text-[#6e6e76]";
+const CARD = "border border-[#26262a] bg-[#1a1a1d]";
+const FIELD =
+  "rounded-xl border border-[#26262a] bg-[#1a1a1d] text-[#ececee] placeholder:text-[#6e6e76] focus-visible:border-[#333338] focus-visible:ring-[#333338]/40";
+const BTN_PRIMARY = "rounded-full bg-[#ececee] text-black shadow-none hover:bg-white";
+const BTN_OUTLINE =
+  "rounded-full border border-[#26262a] bg-transparent text-[#ececee] shadow-none hover:bg-[#1a1a1d] hover:text-[#ececee]";
+
+const PROVIDER_ORDER: ProviderId[] = ["nvidia", "openrouter", "groq", "deepseek", "custom"];
+
+/** Self-animated section wrapper — safe inside the portaled dialog (no parent variants). */
+function Section({
+  icon: Icon,
+  title,
+  description,
+  delay,
+  children,
+}: {
+  icon: typeof Globe;
+  title: string;
+  description?: string;
+  delay: number;
+  children: React.ReactNode;
+}) {
+  return (
+    <motion.section
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.45, delay: Math.min(delay, 0.3), ease: EASE }}
+      className="space-y-3"
+    >
+      <div className="flex items-start gap-2.5">
+        <span
+          className={cn(
+            "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg border border-[#26262a] bg-[#1a1a1d]",
+            TEXT_SECONDARY,
+          )}
+        >
+          <Icon className="size-3.5" aria-hidden />
+        </span>
+        <div className="min-w-0">
+          <h3 className={cn("text-sm font-semibold", TEXT)}>{title}</h3>
+          {description && <p className={cn("text-xs leading-relaxed", TEXT_MUTED)}>{description}</p>}
+        </div>
+      </div>
+      {children}
+    </motion.section>
+  );
 }
+
+function ChipBadge({ children }: { children: string }) {
+  return (
+    <span
+      className={cn(
+        "shrink-0 rounded-full bg-[#26262a] px-1.5 py-px text-[10px] font-medium leading-4",
+        TEXT_SECONDARY,
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Model — provider pills + per-provider configuration
+// ---------------------------------------------------------------------------
+
+function ModelSection({
+  provider,
+  onProviderChange,
+  apiKey,
+  onApiKeyChange,
+  baseUrl,
+  onBaseUrlChange,
+  model,
+  onModelChange,
+  modelIsCustom,
+  onModelIsCustomChange,
+  customModel,
+  onCustomModelChange,
+  deepThink,
+  onDeepThinkChange,
+}: {
+  provider: ProviderId;
+  onProviderChange: (p: ProviderId) => void;
+  apiKey: string;
+  onApiKeyChange: (v: string) => void;
+  baseUrl: string;
+  onBaseUrlChange: (v: string) => void;
+  model: string;
+  onModelChange: (v: string) => void;
+  modelIsCustom: boolean;
+  onModelIsCustomChange: (v: boolean) => void;
+  customModel: string;
+  onCustomModelChange: (v: string) => void;
+  deepThink: boolean;
+  onDeepThinkChange: (v: boolean) => void;
+}) {
+  const [showKey, setShowKey] = useState(false);
+  const presetModels = PROVIDER_MODELS[provider] ?? [];
+  const isBuiltIn = provider === "nvidia";
+
+  return (
+    <Section
+      icon={SlidersHorizontal}
+      title="Model"
+      description="Which engine powers Android Agent — the free built-in cloud, your own keys, or a custom endpoint."
+      delay={0}
+    >
+      {/* Provider pills */}
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Provider">
+        {PROVIDER_ORDER.map((p) => {
+          const active = provider === p;
+          return (
+            <button
+              key={p}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => onProviderChange(p)}
+              className={cn(
+                "flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors outline-none",
+                active
+                  ? "border-[#333338] bg-[#26262a] text-[#ececee]"
+                  : "border-[#26262a] bg-transparent text-[#9d9da4] hover:bg-[#1a1a1d] hover:text-[#ececee]",
+              )}
+            >
+              {p === "nvidia" && (
+                <span
+                  aria-hidden
+                  className={cn("size-2 rounded-full", active ? "bg-[#e0763c]" : "bg-[#333338]")}
+                />
+              )}
+              {PROVIDER_LABELS[p]}
+            </button>
+          );
+        })}
+      </div>
+
+      {isBuiltIn ? (
+        <div className="space-y-3">
+          {/* Free — no key needed */}
+          <div className={cn("flex flex-wrap items-center gap-2.5 rounded-2xl p-3", CARD)}>
+            <p className={cn("min-w-0 flex-1 text-[13px]", TEXT_SECONDARY)}>
+              No key needed — free built-in cloud models.
+            </p>
+            <EngineStatus />
+          </div>
+
+          {/* Built-in model select (rich rows: label + blurb + badges) */}
+          <div className="space-y-2">
+            <Label htmlFor="settings-model" className={cn("text-[13px]", TEXT)}>
+              Model
+            </Label>
+            <Select value={model || DEFAULT_MODEL_ID} onValueChange={onModelChange}>
+              <SelectTrigger
+                id="settings-model"
+                className={cn("h-10 w-full rounded-xl", FIELD)}
+                aria-label="Built-in model"
+              >
+                <SelectValue placeholder="Select a model" />
+              </SelectTrigger>
+              <SelectContent className="rounded-xl border border-[#26262a] bg-[#1a1a1d] shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)]">
+                {BUILTIN_MODELS.map((m) => (
+                  <SelectItem
+                    key={m.id}
+                    value={m.id}
+                    className="rounded-lg py-2 focus:bg-[#232327] focus:text-[#ececee]"
+                  >
+                    <span className="flex min-w-0 flex-col gap-0.5 py-0.5">
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        <span className={cn("text-[13px] font-medium", TEXT)}>{m.label}</span>
+                        {m.badges.map((b) => (
+                          <ChipBadge key={b}>{b}</ChipBadge>
+                        ))}
+                      </span>
+                      <span className={cn("block truncate text-[11px]", TEXT_MUTED)}>{m.blurb}</span>
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* Deep reasoning */}
+          <div className={cn("flex items-center justify-between gap-4 rounded-2xl p-3", CARD)}>
+            <div className="flex items-start gap-2.5">
+              <BrainCircuit className={cn("mt-0.5 size-4 shrink-0", TEXT_SECONDARY)} aria-hidden />
+              <div>
+                <Label htmlFor="settings-deep-reasoning" className={cn("text-[13px] font-medium", TEXT)}>
+                  Deep reasoning
+                </Label>
+                <p className={cn("text-xs leading-relaxed", TEXT_MUTED)}>
+                  Reasons before every step and verifies its work — stronger on hard tasks, a bit slower.
+                </p>
+              </div>
+            </div>
+            <Switch
+              id="settings-deep-reasoning"
+              checked={deepThink}
+              onCheckedChange={onDeepThinkChange}
+              aria-label="Toggle deep reasoning mode"
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {/* API key (BYOK providers) */}
+          {PROVIDER_NEEDS_KEY[provider] && (
+            <div className="space-y-2">
+              <Label htmlFor="settings-api-key" className={cn("text-[13px]", TEXT)}>
+                API key <span className="text-red-400">*</span>
+              </Label>
+              <div className="relative">
+                <Input
+                  id="settings-api-key"
+                  type={showKey ? "text" : "password"}
+                  value={apiKey}
+                  onChange={(e) => onApiKeyChange(e.target.value)}
+                  placeholder="sk-..."
+                  autoComplete="off"
+                  className={cn("pr-10", FIELD)}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className={cn(
+                    "absolute right-1 top-1/2 size-7 -translate-y-1/2 rounded-full",
+                    TEXT_SECONDARY,
+                    "hover:bg-[#26262a] hover:text-[#ececee]",
+                  )}
+                  onClick={() => setShowKey((v) => !v)}
+                  aria-label={showKey ? "Hide API key" : "Show API key"}
+                >
+                  {showKey ? (
+                    <EyeOff className="size-4" aria-hidden />
+                  ) : (
+                    <Eye className="size-4" aria-hidden />
+                  )}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Base URL (preset for known providers, required for custom) */}
+          <div className="space-y-2">
+            <Label htmlFor="settings-base-url" className={cn("flex items-center gap-1.5 text-[13px]", TEXT)}>
+              <Link2 className="size-3.5" aria-hidden />
+              Base URL {provider === "custom" && <span className="text-red-400">*</span>}
+            </Label>
+            <Input
+              id="settings-base-url"
+              value={baseUrl}
+              onChange={(e) => onBaseUrlChange(e.target.value)}
+              placeholder={PROVIDER_BASE_URLS[provider] || "https://your-endpoint.example.com/v1"}
+              autoComplete="off"
+              className={FIELD}
+            />
+          </div>
+
+          {/* Model — preset select with custom escape hatch, or free input */}
+          <div className="space-y-2">
+            <Label htmlFor="settings-model" className={cn("text-[13px]", TEXT)}>
+              Model
+            </Label>
+            {presetModels.length > 0 && !modelIsCustom ? (
+              <Select
+                value={model || presetModels[0]}
+                onValueChange={(v) => {
+                  if (v === "__custom__") {
+                    onModelIsCustomChange(true);
+                    onModelChange("");
+                  } else {
+                    onModelChange(v);
+                  }
+                }}
+              >
+                <SelectTrigger
+                  id="settings-model"
+                  className={cn("h-10 w-full rounded-xl", FIELD)}
+                  aria-label="Model"
+                >
+                  <SelectValue placeholder="Select a model" />
+                </SelectTrigger>
+                <SelectContent className="rounded-xl border border-[#26262a] bg-[#1a1a1d] shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)]">
+                  {presetModels.map((m) => (
+                    <SelectItem
+                      key={m}
+                      value={m}
+                      className="rounded-lg focus:bg-[#232327] focus:text-[#ececee]"
+                    >
+                      {MODEL_LABELS[m] ?? m}
+                    </SelectItem>
+                  ))}
+                  <SelectItem
+                    value="__custom__"
+                    className="rounded-lg focus:bg-[#232327] focus:text-[#ececee]"
+                  >
+                    Custom model id…
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            ) : (
+              <Input
+                value={modelIsCustom ? customModel : model}
+                onChange={(e) => {
+                  onModelIsCustomChange(true);
+                  onCustomModelChange(e.target.value);
+                }}
+                placeholder="e.g. my-org/my-model-id"
+                aria-label="Custom model id"
+                className={FIELD}
+              />
+            )}
+          </div>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Your providers — connect any chat-completions-compatible API (stored on this device)
+// ---------------------------------------------------------------------------
+
+function CustomProvidersCard() {
+  const customProviders = useSettingsStore((s) => s.customProviders);
+  const addCustomProvider = useSettingsStore((s) => s.addCustomProvider);
+  const removeCustomProvider = useSettingsStore((s) => s.removeCustomProvider);
+  const setSettings = useSettingsStore((s) => s.setSettings);
+
+  const [adding, setAdding] = useState(false);
+  const [label, setLabel] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [models, setModels] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const valid =
+    baseUrl.trim().startsWith("http") && apiKey.trim() && models.trim() && label.trim();
+
+  const save = () => {
+    if (!valid) {
+      toast.error("Fill in label, base URL, key and at least one model");
+      return;
+    }
+    const provider: CustomProvider = {
+      id: `cp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      label: label.trim(),
+      baseUrl: baseUrl.trim().replace(/\/+$/, ""),
+      apiKey: apiKey.trim(),
+      models: models.split(",").map((m) => m.trim()).filter(Boolean),
+    };
+    addCustomProvider(provider);
+    toast.success(`Provider "${provider.label}" added — pick it in the model picker`);
+    setAdding(false);
+    setLabel("");
+    setBaseUrl("");
+    setApiKey("");
+    setModels("");
+    setTestResult(null);
+  };
+
+  const test = async () => {
+    const firstModel = models.split(",")[0]?.trim();
+    if (!baseUrl.trim().startsWith("http") || !apiKey.trim() || !firstModel) {
+      toast.error("Enter base URL, key and a model first");
+      return;
+    }
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await fetch("/api/providers/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ baseUrl: baseUrl.trim(), apiKey: apiKey.trim(), model: firstModel }),
+      });
+      const data = (await res.json().catch(() => null)) as
+        | { ok?: boolean; reply?: string; error?: string }
+        | null;
+      if (data?.ok) {
+        const message = `Works — ${firstModel} replied: ${data.reply?.slice(0, 60) ?? "ok"}`;
+        setTestResult({ ok: true, message });
+        toast.success(message);
+      } else {
+        const message = data?.error ?? "Test failed";
+        setTestResult({ ok: false, message });
+        toast.error(message);
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Test failed";
+      setTestResult({ ok: false, message });
+      toast.error(message);
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const applyNow = (p: CustomProvider) => {
+    setSettings({ provider: "custom", baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.models[0] ?? "" });
+    toast.success(`Switched to ${p.label} (${p.models[0] ?? "first model"})`);
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className={cn("rounded-2xl p-3", CARD)}>
+        <div className="flex items-center gap-2">
+          <Globe className={cn("size-4 shrink-0", TEXT_SECONDARY)} aria-hidden />
+          <div className="min-w-0 flex-1">
+            <p className={cn("text-[13px] font-medium", TEXT)}>Add your own provider</p>
+            <p className={cn("text-xs leading-relaxed", TEXT_MUTED)}>
+              Connect any chat-completions API — LM Studio, Ollama, vLLM, Together, your own
+              gateway. Stored on this device.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant={adding ? "outline" : "default"}
+            className={cn("h-8 shrink-0 gap-1.5 rounded-full", adding ? BTN_OUTLINE : BTN_PRIMARY)}
+            onClick={() => setAdding((v) => !v)}
+            aria-label={adding ? "Cancel adding provider" : "Add a provider"}
+          >
+            {adding ? null : <Plus className="size-3.5" aria-hidden />}
+            {adding ? "Cancel" : "Add"}
+          </Button>
+        </div>
+
+        {adding && (
+          <div className={cn("mt-3 space-y-2 rounded-xl border border-[#26262a] bg-[#141416] p-2.5")}>
+            <Input
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="Name — e.g. My gateway / LM Studio"
+              className={cn("h-9 text-xs", FIELD)}
+              aria-label="Provider name"
+            />
+            <Input
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              placeholder="Base URL — https://host:port/v1"
+              className={cn("h-9 text-xs", FIELD)}
+              autoComplete="off"
+              aria-label="Provider base URL"
+            />
+            <Input
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              type="password"
+              placeholder="API key (any value if the endpoint needs none)"
+              className={cn("h-9 text-xs", FIELD)}
+              autoComplete="off"
+              aria-label="Provider API key"
+            />
+            <Input
+              value={models}
+              onChange={(e) => setModels(e.target.value)}
+              placeholder="Models — comma separated, e.g. llama-3.3-70b, qwen3-32b"
+              className={cn("h-9 text-xs", FIELD)}
+              aria-label="Provider models"
+            />
+            <div className="flex items-center gap-2 pt-0.5">
+              <Button
+                size="sm"
+                variant="outline"
+                className={cn("h-8 gap-1.5 rounded-full", BTN_OUTLINE)}
+                onClick={() => void test()}
+                disabled={testing}
+              >
+                {testing ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <RefreshCw className="size-3.5" aria-hidden />
+                )}
+                Test connection
+              </Button>
+              <Button
+                size="sm"
+                className={cn("ml-auto h-8 gap-1.5", BTN_PRIMARY)}
+                onClick={save}
+                disabled={!valid}
+              >
+                <Plus className="size-3.5" aria-hidden />
+                Save provider
+              </Button>
+            </div>
+            {testResult && (
+              <p
+                className={cn(
+                  "text-xs leading-relaxed",
+                  testResult.ok ? "text-emerald-400" : "text-red-400",
+                )}
+                role="status"
+              >
+                {testResult.message}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+
+      {customProviders.length > 0 && (
+        <div className="space-y-1.5">
+          {customProviders.map((p) => (
+            <HoverLift
+              key={p.id}
+              lift={1.5}
+              className={cn("flex items-center gap-2 rounded-2xl px-2.5 py-2", CARD)}
+            >
+              <span className="min-w-0 flex-1">
+                <span className={cn("block truncate text-[13px] font-medium", TEXT)}>{p.label}</span>
+                <span className={cn("block truncate font-mono text-[11px]", TEXT_MUTED)}>
+                  {p.baseUrl} · {p.models.length} model{p.models.length === 1 ? "" : "s"}
+                </span>
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                className={cn("h-7 shrink-0 rounded-full", BTN_OUTLINE)}
+                onClick={() => applyNow(p)}
+              >
+                Use
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                className={cn(
+                  "size-7 shrink-0 rounded-full",
+                  TEXT_SECONDARY,
+                  "hover:bg-[#26262a] hover:text-red-400",
+                )}
+                onClick={() => {
+                  removeCustomProvider(p.id);
+                  toast.success(`Removed ${p.label}`);
+                }}
+                aria-label={`Remove provider ${p.label}`}
+              >
+                <Trash2 className="size-3.5 text-red-400" aria-hidden />
+              </Button>
+            </HoverLift>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Instructions — standing instructions applied to every chat
+// ---------------------------------------------------------------------------
+
+function InstructionsSection() {
+  const [value, setValue] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/me/instructions", { cache: "no-store", headers: authHeaders() })
+      .then((r) => r.json())
+      .then((d: { systemInstructions?: string }) => {
+        if (alive) setValue(d.systemInstructions ?? "");
+      })
+      .catch(() => {
+        if (alive) setValue("");
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch("/api/me/instructions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ systemInstructions: value ?? "" }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(data?.error || `Save failed (HTTP ${res.status})`);
+      }
+      setJustSaved(true);
+      setTimeout(() => setJustSaved(false), 2000);
+      toast.success("Instructions saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save instructions");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Section
+      icon={ScrollText}
+      title="Instructions"
+      description="Standing instructions the agent follows in every chat — persona, tone, rules. Optional."
+      delay={0.08}
+    >
+      <div className={cn("rounded-2xl p-3", CARD)}>
+        {value === null ? (
+          <div className="flex items-center justify-center gap-2 py-6">
+            <Loader2 className={cn("size-4 animate-spin", TEXT_MUTED)} aria-hidden />
+            <span className={cn("text-xs", TEXT_MUTED)}>Loading instructions…</span>
+          </div>
+        ) : (
+          <>
+            <Textarea
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              placeholder="e.g. Reply in a concise, friendly tone. Always write tests first. Prefer TypeScript."
+              aria-label="Standing instructions for every chat"
+              className={cn("min-h-24 resize-y text-[13px]", FIELD, "border-0 bg-transparent px-0 shadow-none focus-visible:ring-0")}
+            />
+            <div className="flex items-center justify-between gap-2 pt-2">
+              <span className={cn("text-[11px]", TEXT_MUTED)}>
+                {value.trim().length.toLocaleString()} / 8000
+              </span>
+              <Button
+                size="sm"
+                className={cn("h-8 gap-1.5", BTN_PRIMARY)}
+                onClick={() => void save()}
+                disabled={saving}
+              >
+                {justSaved ? (
+                  <Check className="size-3.5" aria-hidden />
+                ) : saving ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <Save className="size-3.5" aria-hidden />
+                )}
+                {justSaved ? "Saved" : "Save"}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Projects — group chats with shared instructions
+// ---------------------------------------------------------------------------
+
+interface ProjectItem {
+  id: string;
+  name: string;
+  description: string;
+  instructions: string;
+  color: string | null;
+  conversations: number;
+  updatedAt: string;
+}
+
+const PROJECT_COLORS = ["#e0763c", "#3b82f6", "#22c55e", "#a855f7", "#eab308", "#6e6e76"];
+
+function ProjectsSection() {
+  const [projects, setProjects] = useState<ProjectItem[] | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newInstructions, setNewInstructions] = useState("");
+  const [newColor, setNewColor] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editInstructions, setEditInstructions] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/projects", { cache: "no-store", headers: authHeaders() });
+      if (!res.ok) throw new Error(`Could not load projects (HTTP ${res.status})`);
+      const data = (await res.json()) as { projects?: ProjectItem[] };
+      setProjects(Array.isArray(data.projects) ? data.projects : []);
+    } catch (err) {
+      setProjects([]);
+      toast.error(err instanceof Error ? err.message : "Could not load projects");
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  /** If the deleted project was the active one, clear the composer's project selection. */
+  const clearActiveIfDeleted = (id: string) => {
+    try {
+      if (window.sessionStorage.getItem("activeProjectId") === id) {
+        window.sessionStorage.removeItem("activeProjectId");
+        window.sessionStorage.removeItem("activeProjectName");
+        window.dispatchEvent(
+          new CustomEvent("project-changed", { detail: { projectId: null, name: null } }),
+        );
+      }
+    } catch {
+      /* storage unavailable */
+    }
+  };
+
+  const create = async () => {
+    const name = newName.trim();
+    if (!name) {
+      toast.error("Project name is required");
+      return;
+    }
+    setCreating(true);
+    try {
+      const res = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({
+          name,
+          instructions: newInstructions.trim(),
+          color: newColor ?? undefined,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) throw new Error(data?.error || `Create failed (HTTP ${res.status})`);
+      setNewName("");
+      setNewInstructions("");
+      setNewColor(null);
+      toast.success(`Project "${name}" created`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not create project");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const startEdit = (p: ProjectItem) => {
+    setEditingId(p.id);
+    setEditName(p.name);
+    setEditInstructions(p.instructions ?? "");
+  };
+
+  const saveEdit = async (id: string) => {
+    setBusyId(id);
+    try {
+      const res = await fetch("/api/projects", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ id, name: editName.trim(), instructions: editInstructions.trim() }),
+      });
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) throw new Error(data?.error || `Update failed (HTTP ${res.status})`);
+      setEditingId(null);
+      toast.success("Project updated");
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update project");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const remove = async (p: ProjectItem) => {
+    setBusyId(p.id);
+    try {
+      const res = await fetch(`/api/projects?id=${encodeURIComponent(p.id)}`, {
+        method: "DELETE",
+        headers: authHeaders(),
+      });
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) throw new Error(data?.error || `Delete failed (HTTP ${res.status})`);
+      clearActiveIfDeleted(p.id);
+      toast.success(`Deleted "${p.name}" — its chats were kept`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete project");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <Section
+      icon={FolderOpen}
+      title="Projects"
+      description="Group chats together. A project's instructions apply to every chat in it."
+      delay={0.12}
+    >
+      <div className="space-y-1.5">
+        {projects === null ? (
+          <div className={cn("flex items-center justify-center gap-2 rounded-2xl py-6", CARD)}>
+            <Loader2 className={cn("size-4 animate-spin", TEXT_MUTED)} aria-hidden />
+            <span className={cn("text-xs", TEXT_MUTED)}>Loading projects…</span>
+          </div>
+        ) : (
+          projects.map((p) => (
+            <div key={p.id} className={cn("rounded-2xl p-3", CARD)}>
+              {editingId === p.id ? (
+                <div className="space-y-2">
+                  <Input
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    placeholder="Project name"
+                    aria-label={`Edit name for ${p.name}`}
+                    className={cn("h-9 text-xs", FIELD)}
+                  />
+                  <Textarea
+                    value={editInstructions}
+                    onChange={(e) => setEditInstructions(e.target.value)}
+                    placeholder="Standing instructions applied to every chat in this project. Optional."
+                    aria-label={`Edit instructions for ${p.name}`}
+                    className={cn("min-h-16 resize-y text-xs", FIELD)}
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className={cn("h-8 rounded-full", BTN_OUTLINE)}
+                      onClick={() => setEditingId(null)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      className={cn("h-8 gap-1.5", BTN_PRIMARY)}
+                      onClick={() => void saveEdit(p.id)}
+                      disabled={busyId === p.id || !editName.trim()}
+                    >
+                      {busyId === p.id ? (
+                        <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                      ) : (
+                        <Check className="size-3.5" aria-hidden />
+                      )}
+                      Save
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2.5">
+                  <span
+                    aria-hidden
+                    className="size-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: p.color ?? "#333338" }}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className={cn("block truncate text-[13px] font-medium", TEXT)}>
+                      {p.name}
+                    </span>
+                    <span className={cn("block text-[11px]", TEXT_MUTED)}>
+                      {p.conversations} {p.conversations === 1 ? "chat" : "chats"}
+                    </span>
+                  </span>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className={cn("size-7 shrink-0 rounded-full", TEXT_SECONDARY, "hover:bg-[#26262a] hover:text-[#ececee]")}
+                    onClick={() => startEdit(p)}
+                    aria-label={`Edit project ${p.name}`}
+                  >
+                    <Pencil className="size-3.5" aria-hidden />
+                  </Button>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className={cn("size-7 shrink-0 rounded-full", TEXT_SECONDARY, "hover:bg-[#26262a] hover:text-red-400")}
+                    onClick={() => void remove(p)}
+                    disabled={busyId === p.id}
+                    aria-label={`Delete project ${p.name}`}
+                  >
+                    {busyId === p.id ? (
+                      <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                    ) : (
+                      <Trash2 className="size-3.5 text-red-400" aria-hidden />
+                    )}
+                  </Button>
+                </div>
+              )}
+            </div>
+          ))
+        )}
+        {projects !== null && projects.length === 0 && (
+          <p className={cn("px-1 pb-1 text-xs", TEXT_MUTED)}>No projects yet — create one below.</p>
+        )}
+      </div>
+
+      {/* Create form */}
+      <div className={cn("space-y-2 rounded-2xl p-3", CARD)}>
+        <Input
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+          placeholder="New project name"
+          aria-label="New project name"
+          className={cn("h-9 text-xs", FIELD)}
+        />
+        <Textarea
+          value={newInstructions}
+          onChange={(e) => setNewInstructions(e.target.value)}
+          placeholder="Standing instructions applied to every chat in this project. Optional."
+          aria-label="New project instructions"
+          className={cn("min-h-16 resize-y text-xs", FIELD)}
+        />
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5" role="radiogroup" aria-label="Project color">
+            {PROJECT_COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                role="radio"
+                aria-checked={newColor === c}
+                aria-label={`Color ${c}`}
+                onClick={() => setNewColor(newColor === c ? null : c)}
+                className={cn(
+                  "size-4 rounded-full transition-transform outline-none",
+                  newColor === c ? "scale-110 ring-2 ring-[#ececee]/70" : "hover:scale-110",
+                )}
+                style={{ backgroundColor: c }}
+              />
+            ))}
+          </div>
+          <Button
+            size="sm"
+            className={cn("ml-auto h-8 gap-1.5", BTN_PRIMARY)}
+            onClick={() => void create()}
+            disabled={creating || !newName.trim()}
+          >
+            {creating ? (
+              <Loader2 className="size-3.5 animate-spin" aria-hidden />
+            ) : (
+              <Plus className="size-3.5" aria-hidden />
+            )}
+            Create project
+          </Button>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Local Computer — connect the user's own PC via the connector (token + script)
+// ---------------------------------------------------------------------------
 
 interface PcRow {
   code: string;
@@ -66,7 +1019,6 @@ interface TokenRow {
   createdAt: string;
 }
 
-/** Local Computer — connect the user's own PC via the Android Agent Connector (token + script). */
 function LocalComputerCard() {
   const [pcs, setPcs] = useState<PcRow[] | null>(null);
   const [available, setAvailable] = useState(true);
@@ -81,8 +1033,8 @@ function LocalComputerCard() {
     setLoading(true);
     try {
       const [pcRes, tkRes] = await Promise.all([
-        fetch("/api/pc/list"),
-        fetch("/api/pc/token"),
+        fetch("/api/pc/list", { headers: authHeaders() }),
+        fetch("/api/pc/token", { headers: authHeaders() }),
       ]);
       if (pcRes.ok) {
         const data = (await pcRes.json()) as { pcs: PcRow[]; available: boolean };
@@ -111,7 +1063,7 @@ function LocalComputerCard() {
     try {
       const res = await fetch("/api/pc/token", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({ name: newName.trim() || "My computer" }),
       });
       const data = (await res.json()) as { token?: TokenRow; error?: string };
@@ -129,7 +1081,10 @@ function LocalComputerCard() {
 
   const revokeToken = async (id: string) => {
     try {
-      const res = await fetch(`/api/pc/token?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      const res = await fetch(`/api/pc/token?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: authHeaders(),
+      });
       if (!res.ok) throw new Error("Revoke failed");
       toast.success("Token revoked — that computer can no longer connect");
       await load();
@@ -150,23 +1105,32 @@ function LocalComputerCard() {
   };
 
   return (
-    <div className="space-y-3 rounded-lg border border-border/60 p-3">
+    <div className={cn("space-y-3 rounded-2xl p-3", CARD)}>
       <div className="flex items-center gap-2">
-        <MonitorSmartphone className="size-4 shrink-0 text-primary" aria-hidden />
+        <MonitorSmartphone className={cn("size-4 shrink-0", TEXT_SECONDARY)} aria-hidden />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">Local computer</p>
-          <p className="text-xs text-muted-foreground">
-            Run the Android Agent Connector on your PC and the agent can run commands, manage files, open apps — anything you can do, with your permission.
+          <p className={cn("text-[13px] font-medium", TEXT)}>Local computer</p>
+          <p className={cn("text-xs leading-relaxed", TEXT_MUTED)}>
+            Run the Android Agent Connector on your PC and the agent can run commands, manage
+            files, open apps — anything you can do, with your permission.
           </p>
         </div>
-        <Button size="icon" variant="ghost" className="size-7 shrink-0" onClick={() => void load()} disabled={loading} aria-label="Refresh computers">
+        <Button
+          size="icon"
+          variant="ghost"
+          className={cn("size-7 shrink-0 rounded-full", TEXT_SECONDARY, "hover:bg-[#26262a] hover:text-[#ececee]")}
+          onClick={() => void load()}
+          disabled={loading}
+          aria-label="Refresh computers"
+        >
           <RefreshCw className={loading ? "size-3.5 animate-spin" : "size-3.5"} aria-hidden />
         </Button>
       </div>
 
       {!available && (
-        <p className="rounded-md border border-amber-600/40 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-700 dark:text-amber-400">
-          The Local Computer bridge is offline in this deployment — PC control activates when the bridge service is running.
+        <p className="rounded-xl border border-amber-600/40 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-400">
+          The Local Computer bridge is offline in this deployment — PC control activates when the
+          bridge service is running.
         </p>
       )}
 
@@ -174,13 +1138,24 @@ function LocalComputerCard() {
       {pcs && pcs.length > 0 && (
         <div className="space-y-1.5">
           {pcs.map((p) => (
-            <div key={p.code} className="flex items-center gap-2 rounded-md border bg-card px-2.5 py-1.5">
+            <div
+              key={p.code}
+              className="flex items-center gap-2 rounded-xl border border-[#26262a] bg-[#141416] px-2.5 py-1.5"
+            >
               <span
-                className={"size-2 shrink-0 rounded-full " + (p.connected ? "bg-emerald-500" : "bg-muted-foreground/40")}
+                className={cn(
+                  "size-2 shrink-0 rounded-full",
+                  p.connected ? "bg-emerald-400" : "bg-[#333338]",
+                )}
                 aria-hidden
               />
-              <span className="min-w-0 flex-1 truncate text-sm">{p.name}</span>
-              <span className={"shrink-0 text-[11px] " + (p.connected ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground")}>
+              <span className={cn("min-w-0 flex-1 truncate text-[13px]", TEXT)}>{p.name}</span>
+              <span
+                className={cn(
+                  "shrink-0 text-[11px]",
+                  p.connected ? "text-emerald-400" : TEXT_MUTED,
+                )}
+              >
                 {p.connected ? "connected" : "offline"}
               </span>
             </div>
@@ -194,11 +1169,21 @@ function LocalComputerCard() {
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
           placeholder="PC name (e.g. Gaming rig)"
-          className="h-8 flex-1 text-xs"
+          className={cn("h-8 flex-1 text-xs", FIELD)}
           aria-label="PC name for the new connector token"
         />
-        <Button size="sm" className="h-8 shrink-0 gap-1.5" onClick={() => void createToken()} disabled={creating} aria-label="Create connector token">
-          {creating ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Plus className="size-3.5" aria-hidden />}
+        <Button
+          size="sm"
+          className={cn("h-8 shrink-0 gap-1.5", BTN_PRIMARY)}
+          onClick={() => void createToken()}
+          disabled={creating}
+          aria-label="Create connector token"
+        >
+          {creating ? (
+            <Loader2 className="size-3.5 animate-spin" aria-hidden />
+          ) : (
+            <Plus className="size-3.5" aria-hidden />
+          )}
           Create token
         </Button>
       </div>
@@ -210,33 +1195,70 @@ function LocalComputerCard() {
             <HoverLift
               key={t.id}
               lift={1.5}
-              className="hover-glow space-y-1.5 rounded-md border bg-card px-2.5 py-2"
+              className="space-y-1.5 rounded-xl border border-[#26262a] bg-[#141416] px-2.5 py-2"
             >
               <div className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">{t.name}</span>
+                <span className={cn("min-w-0 flex-1 truncate text-[13px] font-medium", TEXT)}>
+                  {t.name}
+                </span>
                 {t.lastUsedAt && (
-                  <span className="shrink-0 text-[10px] text-muted-foreground">
+                  <span className={cn("shrink-0 text-[10px]", TEXT_MUTED)}>
                     last used {new Date(t.lastUsedAt).toLocaleDateString()}
                   </span>
                 )}
-                <Button size="icon" variant="ghost" className="size-7" onClick={() => void copyToken(t)} aria-label={`Copy token for ${t.name}`}>
-                  {copiedId === t.id ? <Check className="size-3.5 text-emerald-500" aria-hidden /> : <KeyRound className="size-3.5" aria-hidden />}
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className={cn("size-7 rounded-full", TEXT_SECONDARY, "hover:bg-[#26262a] hover:text-[#ececee]")}
+                  onClick={() => void copyToken(t)}
+                  aria-label={`Copy token for ${t.name}`}
+                >
+                  {copiedId === t.id ? (
+                    <Check className="size-3.5 text-emerald-400" aria-hidden />
+                  ) : (
+                    <KeyRound className="size-3.5" aria-hidden />
+                  )}
                 </Button>
-                <Button size="icon" variant="ghost" className="size-7" onClick={() => void revokeToken(t.id)} aria-label={`Revoke token for ${t.name}`}>
-                  <Trash2 className="size-3.5 text-destructive" aria-hidden />
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className={cn("size-7 rounded-full", TEXT_SECONDARY, "hover:bg-[#26262a] hover:text-red-400")}
+                  onClick={() => void revokeToken(t.id)}
+                  aria-label={`Revoke token for ${t.name}`}
+                >
+                  <Trash2 className="size-3.5 text-red-400" aria-hidden />
                 </Button>
               </div>
               <div className="flex items-center gap-1.5">
-                <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-[11px]">
-                  {revealed === t.token ? t.token : `${t.token.slice(0, 12)}…${t.token.slice(-4)}`}
+                <code
+                  className={cn(
+                    "min-w-0 flex-1 truncate rounded-lg bg-[#26262a] px-2 py-1 font-mono text-[11px]",
+                    TEXT_SECONDARY,
+                  )}
+                >
+                  {revealed === t.token
+                    ? t.token
+                    : `${t.token.slice(0, 12)}…${t.token.slice(-4)}`}
                 </code>
-                <Button size="icon" variant="ghost" className="size-7" onClick={() => setRevealed(revealed === t.token ? null : t.token)} aria-label={revealed === t.token ? "Hide token" : "Reveal token"}>
-                  {revealed === t.token ? <EyeOff className="size-3.5" aria-hidden /> : <Eye className="size-3.5" aria-hidden />}
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className={cn("size-7 rounded-full", TEXT_SECONDARY, "hover:bg-[#26262a] hover:text-[#ececee]")}
+                  onClick={() => setRevealed(revealed === t.token ? null : t.token)}
+                  aria-label={revealed === t.token ? "Hide token" : "Reveal token"}
+                >
+                  {revealed === t.token ? (
+                    <EyeOff className="size-3.5" aria-hidden />
+                  ) : (
+                    <Eye className="size-3.5" aria-hidden />
+                  )}
                 </Button>
                 <a
                   href={`/api/pc/connector?token=${encodeURIComponent(t.token)}&name=${encodeURIComponent(t.name)}`}
                   download
-                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-primary px-2 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                  className={cn(
+                    "inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-[#ececee] px-2 text-[11px] font-medium text-black transition-colors hover:bg-white",
+                  )}
                   aria-label={`Download configured connector script for ${t.name}`}
                 >
                   <Download className="size-3" aria-hidden />
@@ -249,13 +1271,18 @@ function LocalComputerCard() {
       )}
 
       {/* Downloads + instructions */}
-      <div className="space-y-2 rounded-md border border-border/60 bg-muted/30 p-2.5">
-        <p className="text-xs font-medium">1. Download the Android Agent Connector for your OS</p>
+      <div className="space-y-2 rounded-xl border border-[#26262a] bg-[#141416] p-2.5">
+        <p className={cn("text-xs font-medium", TEXT)}>
+          1. Download the Android Agent Connector for your OS
+        </p>
         <div className="flex flex-wrap gap-1.5">
           <a
             href="/downloads/Android-Agent-Connector-Setup.exe"
             download
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs font-medium transition-colors hover:border-primary/50 hover:text-foreground"
+            className={cn(
+              "inline-flex h-7 items-center gap-1.5 rounded-full border border-[#26262a] bg-transparent px-2.5 text-xs font-medium transition-colors hover:border-[#333338] hover:text-[#ececee]",
+              TEXT_SECONDARY,
+            )}
           >
             <Download className="size-3.5" aria-hidden />
             Windows (exe)
@@ -263,7 +1290,10 @@ function LocalComputerCard() {
           <a
             href="/downloads/android-agent-connector-macos"
             download
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs font-medium transition-colors hover:border-primary/50 hover:text-foreground"
+            className={cn(
+              "inline-flex h-7 items-center gap-1.5 rounded-full border border-[#26262a] bg-transparent px-2.5 text-xs font-medium transition-colors hover:border-[#333338] hover:text-[#ececee]",
+              TEXT_SECONDARY,
+            )}
           >
             <Download className="size-3.5" aria-hidden />
             macOS
@@ -271,17 +1301,21 @@ function LocalComputerCard() {
           <a
             href="/downloads/android-agent-connector-linux"
             download
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs font-medium transition-colors hover:border-primary/50 hover:text-foreground"
+            className={cn(
+              "inline-flex h-7 items-center gap-1.5 rounded-full border border-[#26262a] bg-transparent px-2.5 text-xs font-medium transition-colors hover:border-[#333338] hover:text-[#ececee]",
+              TEXT_SECONDARY,
+            )}
           >
             <Download className="size-3.5" aria-hidden />
             Linux
           </a>
         </div>
-        <p className="text-xs leading-relaxed text-muted-foreground">
+        <p className={cn("text-xs leading-relaxed", TEXT_MUTED)}>
           2. Run it and paste your token (or download the pre-configured{" "}
           <span className="font-mono text-[11px]">script</span> next to a token above — then just{" "}
-          <span className="font-mono text-[11px]">node script.mjs</span> with Node 22+). The connector connects instantly and
-          shows <span className="text-emerald-600 dark:text-emerald-400">Connected</span> here. Ctrl+C to stop access any time;
+          <span className="font-mono text-[11px]">node script.mjs</span> with Node 22+). The
+          connector connects instantly and shows{" "}
+          <span className="text-emerald-400">Connected</span> here. Ctrl+C to stop access any time;
           revoke a token to cut a lost device off.
         </p>
       </div>
@@ -289,212 +1323,35 @@ function LocalComputerCard() {
   );
 }
 
-/**
- * Your providers — anyone can connect ANY OpenAI-compatible API (LM Studio,
- * Ollama, vLLM, Together, Fireworks, a corporate gateway…). Stored locally,
- * used straight from the model picker.
- */
-function CustomProvidersCard() {
-  const customProviders = useSettingsStore((s) => s.customProviders);
-  const addCustomProvider = useSettingsStore((s) => s.addCustomProvider);
-  const removeCustomProvider = useSettingsStore((s) => s.removeCustomProvider);
-  const setSettings = useSettingsStore((s) => s.setSettings);
+// ---------------------------------------------------------------------------
+// Settings form — the dialog body (Radix unmounts content on close, so local
+// state re-initializes from the persisted store on every open)
+// ---------------------------------------------------------------------------
 
-  const [adding, setAdding] = useState(false);
-  const [label, setLabel] = useState("");
-  const [baseUrl, setBaseUrl] = useState("");
-  const [apiKey, setApiKey] = useState("");
-  const [models, setModels] = useState("");
-  const [testing, setTesting] = useState(false);
-
-  const valid = baseUrl.trim().startsWith("http") && apiKey.trim() && models.trim() && label.trim();
-
-  const save = () => {
-    if (!valid) {
-      toast.error("Fill in label, base URL, key and at least one model");
-      return;
-    }
-    const provider: CustomProvider = {
-      id: `cp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      label: label.trim(),
-      baseUrl: baseUrl.trim().replace(/\/+$/, ""),
-      apiKey: apiKey.trim(),
-      models: models.split(",").map((m) => m.trim()).filter(Boolean),
-    };
-    addCustomProvider(provider);
-    toast.success(`Provider "${provider.label}" added — pick it in the model picker`);
-    setAdding(false);
-    setLabel("");
-    setBaseUrl("");
-    setApiKey("");
-    setModels("");
-  };
-
-  const test = async () => {
-    const firstModel = models.split(",")[0]?.trim();
-    if (!baseUrl.trim().startsWith("http") || !apiKey.trim() || !firstModel) {
-      toast.error("Enter base URL, key and a model first");
-      return;
-    }
-    setTesting(true);
-    try {
-      const res = await fetch("/api/providers/test", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ baseUrl: baseUrl.trim(), apiKey: apiKey.trim(), model: firstModel }),
-      });
-      const data = (await res.json().catch(() => null)) as { ok?: boolean; reply?: string; error?: string } | null;
-      if (data?.ok) {
-        toast.success(`Works — ${firstModel} replied: ${data.reply?.slice(0, 60) ?? "ok"}`);
-      } else {
-        toast.error(data?.error ?? "Test failed");
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Test failed");
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  const applyNow = (p: CustomProvider) => {
-    setSettings({ provider: "custom", baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.models[0] ?? "" });
-    toast.success(`Switched to ${p.label} (${p.models[0] ?? "first model"})`);
-  };
-
-  return (
-    <div className="space-y-3 rounded-lg border border-border/60 p-3">
-      <div className="flex items-center gap-2">
-        <Globe className="size-4 shrink-0 text-primary" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">Your providers</p>
-          <p className="text-xs text-muted-foreground">
-            Connect any OpenAI-compatible API — LM Studio, Ollama, vLLM, Together, your own gateway. Stored on this device.
-          </p>
-        </div>
-        <Button
-          size="sm"
-          variant={adding ? "outline" : "default"}
-          className="h-8 shrink-0 gap-1.5"
-          onClick={() => setAdding((v) => !v)}
-          aria-label={adding ? "Cancel adding provider" : "Add a provider"}
-        >
-          {adding ? null : <Plus className="size-3.5" aria-hidden />}
-          {adding ? "Cancel" : "Add"}
-        </Button>
-      </div>
-
-      {adding && (
-        <div className="space-y-2 rounded-md border bg-muted/30 p-2.5">
-          <Input
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            placeholder="Name — e.g. My gateway / LM Studio"
-            className="h-8 text-xs"
-            aria-label="Provider name"
-          />
-          <Input
-            value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder="Base URL — https://host:port/v1"
-            className="h-8 text-xs"
-            autoComplete="off"
-            aria-label="Provider base URL"
-          />
-          <Input
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            type="password"
-            placeholder="API key (any value if the endpoint needs none)"
-            className="h-8 text-xs"
-            autoComplete="off"
-            aria-label="Provider API key"
-          />
-          <Input
-            value={models}
-            onChange={(e) => setModels(e.target.value)}
-            placeholder="Models — comma separated, e.g. llama-3.3-70b, qwen3-32b"
-            className="h-8 text-xs"
-            aria-label="Provider models"
-          />
-          <div className="flex items-center gap-2 pt-0.5">
-            <Button size="sm" variant="outline" className="h-7 gap-1.5" onClick={() => void test()} disabled={testing}>
-              {testing ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <RefreshCw className="size-3.5" aria-hidden />}
-              Test connection
-            </Button>
-            <Button size="sm" className="ml-auto h-7 gap-1.5" onClick={save} disabled={!valid}>
-              <Plus className="size-3.5" aria-hidden />
-              Save provider
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {customProviders.length > 0 && (
-        <div className="space-y-1.5">
-          {customProviders.map((p) => (
-            <HoverLift
-              key={p.id}
-              lift={1.5}
-              className="hover-glow flex items-center gap-2 rounded-md border bg-card px-2.5 py-2"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{p.label}</span>
-                <span className="block truncate font-mono text-[11px] text-muted-foreground">
-                  {p.baseUrl} · {p.models.length} model{p.models.length === 1 ? "" : "s"}
-                </span>
-              </span>
-              <Button size="sm" variant="outline" className="h-7 shrink-0" onClick={() => applyNow(p)}>
-                Use
-              </Button>
-              <Button
-                size="icon"
-                variant="ghost"
-                className="size-7 shrink-0"
-                onClick={() => {
-                  removeCustomProvider(p.id);
-                  toast.success(`Removed ${p.label}`);
-                }}
-                aria-label={`Remove provider ${p.label}`}
-              >
-                <Trash2 className="size-3.5 text-destructive" aria-hidden />
-              </Button>
-            </HoverLift>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/**
- * Rendered inside the DialogContent. Radix unmounts content on close, so the
- * form re-initializes from the persisted store each time the dialog opens —
- * no effects needed.
- */
 function SettingsForm() {
   const saved = useSettingsStore((s) => s.settings);
   const setSettings = useSettingsStore((s) => s.setSettings);
   const setOpen = useUiStore((s) => s.setSettingsOpen);
 
+  const presetModels = PROVIDER_MODELS[saved.provider] ?? [];
   const initialModelIsCustom =
-    !!saved.model && !(PROVIDER_MODELS[saved.provider] ?? []).includes(saved.model);
+    saved.provider !== "nvidia" && !!saved.model && !presetModels.includes(saved.model);
 
   const [provider, setProvider] = useState<ProviderId>(saved.provider);
   const [apiKey, setApiKey] = useState(saved.apiKey);
   const [baseUrl, setBaseUrl] = useState(saved.baseUrl);
-  const [model, setModel] = useState(initialModelIsCustom ? "" : saved.model);
+  const [model, setModel] = useState(
+    saved.provider === "nvidia" && !presetModels.includes(saved.model)
+      ? DEFAULT_MODEL_ID
+      : initialModelIsCustom
+        ? ""
+        : saved.model,
+  );
   const [customModel, setCustomModel] = useState(initialModelIsCustom ? saved.model : "");
   const [modelIsCustom, setModelIsCustom] = useState(initialModelIsCustom);
-  const [showKey, setShowKey] = useState(false);
   const [deepThink, setDeepThink] = useState(saved.deepThink ?? true);
 
-  const presetModels = PROVIDER_MODELS[provider] ?? [];
-  const presetBaseUrl = PROVIDER_BASE_URLS[provider] ?? "";
-  const needsKey = PROVIDER_NEEDS_KEY[provider] ?? true;
-  const isBuiltIn = provider === "zai";
-
-  const onProviderChange = (value: string) => {
-    const next = value as ProviderId;
+  const onProviderChange = (next: ProviderId) => {
     const nextModels = PROVIDER_MODELS[next] ?? [];
     setProvider(next);
     setBaseUrl(PROVIDER_BASE_URLS[next] ?? "");
@@ -510,6 +1367,7 @@ function SettingsForm() {
   };
 
   const save = () => {
+    const needsKey = PROVIDER_NEEDS_KEY[provider] ?? true;
     if (needsKey && !apiKey.trim()) {
       toast.error("API key is required for this provider");
       return;
@@ -518,7 +1376,16 @@ function SettingsForm() {
       toast.error("Base URL is required for a custom provider");
       return;
     }
-    const finalModel = modelIsCustom ? customModel.trim() : model;
+    const finalModel =
+      provider === "nvidia"
+        ? model || DEFAULT_MODEL_ID
+        : modelIsCustom
+          ? customModel.trim()
+          : model;
+    if (!finalModel) {
+      toast.error("Pick or enter a model");
+      return;
+    }
     setSettings({
       provider,
       apiKey: apiKey.trim(),
@@ -531,232 +1398,74 @@ function SettingsForm() {
   };
 
   return (
-    <>
-      <DialogHeader>
-        <DialogTitle>Model settings</DialogTitle>
-        <DialogDescription>
-          Choose which engine powers Android Agent. Works out of the box with no
-          key, bring your own for more models, or add your own provider entirely.
-        </DialogDescription>
-      </DialogHeader>
+    <div className="flex max-h-[85dvh] flex-col">
+      {/* Sticky header */}
+      <div className="sticky top-0 z-10 shrink-0 border-b border-[#26262a] bg-[#141416]/95 px-5 pb-3 pt-5 backdrop-blur">
+        <DialogHeader>
+          <DialogTitle className={cn("text-lg", TEXT)}>Settings</DialogTitle>
+          <DialogDescription className={cn("text-[13px]", TEXT_MUTED)}>
+            Model, instructions, projects and connected devices for Android Agent.
+          </DialogDescription>
+        </DialogHeader>
+      </div>
 
-      <motion.div
-        className="space-y-5"
-        initial={{ opacity: 0, y: 18 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: EASE }}
-      >
-        {/* Provider */}
-        <div className="space-y-2">
-          <Label htmlFor="settings-provider" className="flex items-center gap-1.5">
-            <SlidersHorizontal className="size-3.5" aria-hidden />
-            Provider
-          </Label>
-          <Select value={provider} onValueChange={onProviderChange}>
-            <SelectTrigger id="settings-provider" className="w-full" aria-label="Provider">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {PROVIDER_ORDER.map((p) => (
-                <SelectItem key={p} value={p}>
-                  {p === "zai"
-                    ? "Android Agent engine — no key required (default)"
-                    : PROVIDER_LABELS[p]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+      {/* Scrollable body */}
+      <div className="oc-scroll min-h-0 flex-1 space-y-8 overflow-y-auto px-5 py-5">
+        <ModelSection
+          provider={provider}
+          onProviderChange={onProviderChange}
+          apiKey={apiKey}
+          onApiKeyChange={setApiKey}
+          baseUrl={baseUrl}
+          onBaseUrlChange={setBaseUrl}
+          model={model}
+          onModelChange={setModel}
+          modelIsCustom={modelIsCustom}
+          onModelIsCustomChange={setModelIsCustom}
+          customModel={customModel}
+          onCustomModelChange={setCustomModel}
+          deepThink={deepThink}
+          onDeepThinkChange={setDeepThink}
+        />
 
-        {isBuiltIn && (
-          <>
-            <div className="flex items-start gap-2.5 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm">
-              <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <p className="text-muted-foreground">
-                  Runs on the GLM flagship model automatically — no configuration,
-                  no API key. For explicit model selection (GPT, Claude, Llama,
-                  DeepSeek…) pick another provider below.
-                </p>
-                <EngineStatus />
-              </div>
-            </div>
+        <Section
+          icon={PenLine}
+          title="Your providers"
+          description="Bring your own endpoint (chat-completions compatible) — models show up in the composer's model picker."
+          delay={0.04}
+        >
+          <CustomProvidersCard />
+        </Section>
 
-            {/* Deep Think toggle (built-in engine) */}
-            <HoverLift
-              lift={1.5}
-              className="hover-glow flex items-center justify-between gap-4 rounded-lg border border-border/60 p-3"
-            >
-              <div className="flex items-start gap-2.5">
-                <BrainCircuit className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-                <div>
-                  <Label htmlFor="settings-deep-think" className="text-sm font-medium">
-                    Deep Think
-                  </Label>
-                  <p className="text-xs text-muted-foreground">
-                    GLM reasons before every step — much stronger planning,
-                    research and multi-agent coordination.
-                  </p>
-                </div>
-              </div>
-              <Switch
-                id="settings-deep-think"
-                checked={deepThink}
-                onCheckedChange={setDeepThink}
-                aria-label="Toggle Deep Think reasoning mode"
-              />
-            </HoverLift>
-          </>
-        )}
+        <InstructionsSection />
 
-        {provider === "zai_api" && (
-          <div className="flex items-start gap-2.5 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm">
-            <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-            <p className="text-muted-foreground">
-              Uses your Z.ai API key for real GLM model switching (GLM-4.6,
-              GLM-4.5-Air, GLM-4.5-Flash…). Get a key at{" "}
-              <a
-                href="https://z.ai/model-api"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-medium text-primary underline underline-offset-2"
-              >
-                z.ai/model-api
-              </a>
-              .
-            </p>
-          </div>
-        )}
+        <ProjectsSection />
 
-        {!isBuiltIn && (
-          <>
-            {/* API key */}
-            <div className="space-y-2">
-              <Label htmlFor="settings-api-key" className="flex items-center gap-1.5">
-                <KeyRound className="size-3.5" aria-hidden />
-                API key <span className="text-destructive">*</span>
-              </Label>
-              <div className="relative">
-                <Input
-                  id="settings-api-key"
-                  type={showKey ? "text" : "password"}
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  placeholder="sk-..."
-                  autoComplete="off"
-                  className="pr-10"
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="absolute right-1 top-1/2 size-7 -translate-y-1/2"
-                  onClick={() => setShowKey((v) => !v)}
-                  aria-label={showKey ? "Hide API key" : "Show API key"}
-                >
-                  {showKey ? (
-                    <EyeOff className="size-4" aria-hidden />
-                  ) : (
-                    <Eye className="size-4" aria-hidden />
-                  )}
-                </Button>
-              </div>
-            </div>
+        <Section
+          icon={MonitorSmartphone}
+          title="Devices"
+          description="Connect your own computer so the agent can work on it with your permission."
+          delay={0.16}
+        >
+          <LocalComputerCard />
+        </Section>
+      </div>
 
-            {/* Base URL */}
-            <div className="space-y-2">
-              <Label htmlFor="settings-base-url" className="flex items-center gap-1.5">
-                <Link2 className="size-3.5" aria-hidden />
-                Base URL
-              </Label>
-              <Input
-                id="settings-base-url"
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder={presetBaseUrl || "https://your-endpoint.example.com/v1"}
-                autoComplete="off"
-              />
-            </div>
-
-            {/* Model */}
-            <div className="space-y-2">
-              <Label htmlFor="settings-model">Model</Label>
-              {presetModels.length > 0 && !modelIsCustom ? (
-                <Select
-                  value={model || presetModels[0]}
-                  onValueChange={(v) => {
-                    if (v === "__custom__") {
-                      setModelIsCustom(true);
-                      setModel("");
-                    } else {
-                      setModel(v);
-                    }
-                  }}
-                >
-                  <SelectTrigger id="settings-model" className="w-full" aria-label="Model">
-                    <SelectValue placeholder="Select a model" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {presetModels.map((m) => (
-                      <SelectItem key={m} value={m}>
-                        {m}
-                      </SelectItem>
-                    ))}
-                    <SelectItem value="__custom__">custom…</SelectItem>
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Input
-                  value={modelIsCustom ? customModel : model}
-                  onChange={(e) => {
-                    setModelIsCustom(true);
-                    setCustomModel(e.target.value);
-                  }}
-                  placeholder="e.g. my-org/my-model-id"
-                  aria-label="Custom model id"
-                />
-              )}
-            </div>
-          </>
-        )}
-      </motion.div>
-
-      <motion.div
-        initial={{ opacity: 0, y: 18 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: EASE, delay: 0.05 }}
-      >
-        <CustomProvidersCard />
-      </motion.div>
-
-      <motion.div
-        initial={{ opacity: 0, y: 18 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: EASE, delay: 0.07 }}
-      >
-        <LocalComputerCard />
-      </motion.div>
-
-      <Separator />
-
-      <motion.div
-        initial={{ opacity: 0, y: 18 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: EASE, delay: 0.1 }}
-      >
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)}>
-            Cancel
+      {/* Sticky footer */}
+      <div className="sticky bottom-0 z-10 shrink-0 border-t border-[#26262a] bg-[#141416]/95 px-5 py-3 backdrop-blur">
+        <div className="flex items-center justify-end gap-2">
+          <Button variant="outline" className={cn("h-9", BTN_OUTLINE)} onClick={() => setOpen(false)}>
+            Close
           </Button>
-          <motion.div whileTap={{ scale: 0.97 }} transition={springSnappy} className="inline-flex">
-            <Button onClick={save} className="gap-1.5">
+          <motion.div whileTap={{ scale: 0.97 }} transition={{ type: "spring", stiffness: 520, damping: 32 }} className="inline-flex">
+            <Button onClick={save} className={cn("h-9 gap-1.5", BTN_PRIMARY)}>
               <Save className="size-4" aria-hidden />
               Save
             </Button>
           </motion.div>
-        </DialogFooter>
-      </motion.div>
-    </>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -766,7 +1475,9 @@ export function SettingsDialog() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        className="max-h-[85dvh] gap-0 overflow-hidden rounded-2xl border border-[#26262a] bg-[#141416] p-0 text-[#ececee] sm:max-w-xl"
+      >
         {open && <SettingsForm />}
       </DialogContent>
     </Dialog>

@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Source_Serif_4 } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import "highlight.js/styles/github-dark.min.css";
 import "./globals.css";
@@ -16,16 +16,25 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+// Serif display face for the hero / wordmark moments (exposed as
+// font-serif-display via @theme in globals.css).
+const sourceSerifDisplay = Source_Serif_4({
+  variable: "--font-source-serif-4",
+  subsets: ["latin"],
+  weight: "600",
+});
+
 export const metadata: Metadata = {
-  title: "Android Agent — your personal autonomous agent",
+  title: "PhysiX — Android Agent",
   description:
-    "Android Agent is your personal autonomous agent: it plans, searches the live web, visits and reads sites, runs commands in its own virtual machine, builds APK / EXE / JAR packages, hosts your workspace live and speaks aloud — no API key required. Bring any model: GLM, NVIDIA NIM, or your own provider.",
+    "Your personal autonomous agent. Free cloud models, a persistent VM workspace, live web access.",
   manifest: "/manifest.webmanifest",
-  applicationName: "Android Agent",
+  applicationName: "PhysiX",
+  authors: [{ name: "Chauhan Muzammil" }],
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Android Agent",
+    title: "PhysiX",
   },
   icons: {
     icon: [
@@ -37,9 +46,10 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#000000",
+  themeColor: "#0a0a0b",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({
@@ -50,7 +60,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground`}
+        className={`${geistSans.variable} ${geistMono.variable} ${sourceSerifDisplay.variable} antialiased bg-background text-foreground`}
       >
         <ThemeProvider
           attribute="class"

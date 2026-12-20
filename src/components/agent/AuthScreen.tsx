@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
 import { EASE, scaleIn, springPop, staggerContainer, staggerItem } from "@/lib/motion";
-import { ArrowRight, Loader2, Lock, LogIn, Mail, Sparkles, UserPlus, Zap } from "lucide-react";
+import { ArrowRight, Loader2, Lock, LogIn, Mail, UserPlus, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -23,7 +23,7 @@ const item = {
 
 const AUTH_MODE_KEY = "oc-auth-mode";
 
-/** The Android Agent mark — a minimal robot glyph drawn in code (no image, no runtime cost). */
+/** The PhysiX mark — a minimal robot glyph drawn in code (no image, no runtime cost). */
 export function AndroidAgentMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden>
@@ -50,7 +50,7 @@ export function AuthSplash() {
         animate={{ scale: 1, opacity: 1 }}
         transition={{ duration: 0.3 }}
       >
-        <AndroidAgentMark className="size-14 text-primary" />
+        <AndroidAgentMark className="size-14 text-foreground/80" />
       </motion.div>
       <motion.p
         initial={{ opacity: 0 }}
@@ -58,22 +58,21 @@ export function AuthSplash() {
         transition={{ delay: 0.15 }}
         className="font-mono text-sm text-muted-foreground"
       >
-        booting android agent…
+        booting the agent&hellip;
       </motion.p>
       <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />
     </div>
   );
 }
 
-function BackgroundOrbs() {
+function BackgroundDots() {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
-      {/* engineered grid backdrop — sharp, technical, not "AI blob" */}
-      <div className="aa-grid absolute inset-0" />
-      <div className="orb orb-b opacity-70" />
+      {/* near-black stage with the signature dot-grid field */}
+      <div className="dot-grid" />
       <div className="oc-noise" />
-      {/* horizon glow line */}
-      <div className="absolute inset-x-0 top-1/3 h-px bg-gradient-to-r from-transparent via-primary/25 to-transparent" />
+      {/* faint horizon line */}
+      <div className="absolute inset-x-0 top-1/3 h-px bg-gradient-to-r from-transparent via-brand/15 to-transparent" />
     </div>
   );
 }
@@ -112,7 +111,7 @@ export function AuthScreen() {
         if (displayName) saveDisplayName(displayName);
       } catch (err) {
         startedRef.current = false;
-        setError(err instanceof Error ? err.message : "Could not start Android Agent — try again");
+        setError(err instanceof Error ? err.message : "Could not start the agent — try again");
       } finally {
         setPending(null);
       }
@@ -162,28 +161,28 @@ export function AuthScreen() {
 
   return (
     <div className="relative flex min-h-dvh w-full items-center justify-center overflow-hidden bg-background px-4 py-10">
-      <BackgroundOrbs />
+      <BackgroundDots />
 
-      {/* top status strip — the agent is alive before you even sign in */}
+      {/* top status strip — quiet, technical, no noise */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 0.4, duration: 0.6 }}
-        className="absolute left-4 top-4 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground sm:left-6 sm:top-6"
+        className="absolute left-4 top-4 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-faint sm:left-6 sm:top-6"
       >
         <span className="relative flex size-1.5">
-          <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400/60" />
-          <span className="relative inline-flex size-1.5 rounded-full bg-emerald-400" />
+          <span className="absolute inline-flex size-full animate-ping rounded-full bg-foreground/40" />
+          <span className="relative inline-flex size-1.5 rounded-full bg-foreground/70" />
         </span>
-        vm online · 12 models · tools armed
+        PhysiX Cloud · VM ready · live web
       </motion.div>
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 0.5, duration: 0.6 }}
-        className="absolute right-4 top-4 hidden font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground sm:right-6 sm:top-6 sm:block"
+        className="absolute right-4 top-4 hidden font-mono text-[10px] uppercase tracking-[0.16em] text-faint sm:right-6 sm:top-6 sm:block"
       >
-        build apk · exe · jar — host live
+        free models · persistent workspace
       </motion.div>
 
       <motion.div
@@ -192,21 +191,15 @@ export function AuthScreen() {
         animate="show"
         className="relative z-10 w-full max-w-sm"
       >
-        {/* Brand */}
-        <motion.div variants={scaleIn} className="mb-8 flex flex-col items-center gap-4 text-center">
-          <div className="relative">
-            <div className="absolute inset-0 -z-10 rounded-full bg-primary/20 blur-2xl" aria-hidden />
-            <AndroidAgentMark className="size-16 text-primary" />
-          </div>
-          <div>
-            <h1 className="text-3xl font-semibold tracking-tight">
-              Android{" "}
-              <span className="oc-gradient-text">Agent</span>
-            </h1>
-            <p className="mt-2 font-mono text-xs text-muted-foreground">
-              personal · autonomous · armed with a VM
-            </p>
-          </div>
+        {/* Brand — serif wordmark with the brand dot */}
+        <motion.div variants={scaleIn} className="mb-8 flex flex-col items-center gap-3 text-center">
+          <h1 className="font-serif-display text-[2.75rem] font-semibold leading-none tracking-[-0.02em] text-foreground">
+            PhysiX<span className="text-brand">.</span>
+          </h1>
+          <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted-foreground">
+            Android Agent
+          </p>
+          <p className="text-sm text-muted-foreground">Your personal autonomous agent</p>
         </motion.div>
 
         {/* Card */}
@@ -214,17 +207,13 @@ export function AuthScreen() {
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.15, ease: EASE }}
-          className="relative rounded-2xl border bg-card/90 p-6 shadow-xl shadow-black/40 backdrop-blur"
+          className="relative rounded-2xl border border-border bg-card/90 p-6 shadow-xl shadow-black/40 backdrop-blur"
         >
-          {/* corner brackets — engineered feel */}
-          <span className="absolute -left-px -top-px size-4 rounded-tl-2xl border-l-2 border-t-2 border-primary/50" aria-hidden />
-          <span className="absolute -bottom-px -right-px size-4 rounded-br-2xl border-b-2 border-r-2 border-primary/50" aria-hidden />
-
           {pending ? (
             <div className="flex flex-col items-center gap-3 py-6" aria-live="polite">
-              <Loader2 className="size-6 animate-spin text-primary" aria-hidden />
-              <p className="font-mono text-sm font-medium">
-                {pending === "register" ? "creating your private account…" : "waking the agent…"}
+              <Loader2 className="size-6 animate-spin text-foreground" aria-hidden />
+              <p className="text-sm font-medium">
+                {pending === "register" ? "Creating your private account…" : "Waking the agent…"}
               </p>
               <p className="text-xs text-muted-foreground">
                 {pending === "register" ? "setting up your secure workspace" : "connecting to your VM"}
@@ -237,13 +226,12 @@ export function AuthScreen() {
               initial="hidden"
               animate="show"
             >
-              <motion.div
+              <motion.p
                 variants={staggerItem}
-                className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary"
+                className="rounded-lg border border-border bg-secondary px-3 py-2 text-xs text-muted-foreground"
               >
-                <Sparkles className="size-4 shrink-0" aria-hidden />
                 No sign-up. No email. You are in — just say your name.
-              </motion.div>
+              </motion.p>
 
               <motion.div variants={staggerItem} className="space-y-2">
                 <label htmlFor="welcome-name" className="text-sm font-medium">
@@ -328,7 +316,7 @@ export function AuthScreen() {
               {/* login / register segmented switch */}
               <motion.div
                 variants={staggerItem}
-                className="grid grid-cols-2 gap-1 rounded-xl border bg-muted/50 p-1"
+                className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/50 p-1"
                 role="tablist"
                 aria-label="Email sign-in mode"
               >
@@ -459,15 +447,18 @@ export function AuthScreen() {
 
         {/* Footer */}
         <motion.p variants={item} className="mt-6 text-center font-mono text-[11px] text-muted-foreground">
-          runs on your own VM · searches the live web · builds real packages
+          free cloud models · persistent VM workspace · live web access
         </motion.p>
-        <motion.button
-          type="button"
-          onClick={() => setTermsOpen(true)}
-          className="mt-2 text-[11px] text-muted-foreground/70 underline underline-offset-2 transition-colors hover:text-foreground"
-        >
-          Terms &amp; Conditions
-        </motion.button>
+        <motion.div variants={item} className="mt-2 flex flex-col items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setTermsOpen(true)}
+            className="text-[11px] text-muted-foreground/70 underline underline-offset-2 transition-colors hover:text-foreground"
+          >
+            Terms &amp; Conditions
+          </button>
+          <p className="text-[10px] text-faint">PhysiX — owned by Chauhan Muzammil</p>
+        </motion.div>
       </motion.div>
 
       <TermsDialog open={termsOpen} onOpenChange={setTermsOpen} />

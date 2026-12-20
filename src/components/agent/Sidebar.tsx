@@ -5,11 +5,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
   Activity,
+  Bot,
   ChevronDown,
   Clock,
   Cloud,
-  FolderPlus,
-  Home,
   Loader2,
   LogOut,
   Pencil,
@@ -85,7 +84,7 @@ function NavItem({
   onClick,
   trailing,
 }: {
-  icon: typeof Home;
+  icon: typeof Clock;
   label: string;
   active?: boolean;
   onClick: () => void;
@@ -98,51 +97,32 @@ function NavItem({
       variants={slideInLeft}
       whileTap={{ scale: 0.97 }}
       className={cn(
-        "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[14px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         active
           ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-          : "text-sidebar-foreground/85 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+          : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
       )}
       aria-current={active ? "page" : undefined}
     >
-      <Icon className="size-[18px] shrink-0" aria-hidden />
+      <Icon className="size-[17px] shrink-0" aria-hidden />
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {trailing}
     </motion.button>
   );
 }
 
-function SectionHeader({
-  label,
-  onAdd,
-  addLabel,
-}: {
-  label: string;
-  onAdd?: () => void;
-  addLabel?: string;
-}) {
+function SectionHeader({ label }: { label: string }) {
   return (
     <motion.div
-      className="flex items-center justify-between px-3 pb-1 pt-5"
+      className="flex items-center justify-between px-4 pb-1 pt-5"
       variants={slideInLeft}
       initial="hidden"
       animate="show"
     >
-      <span className="flex items-center gap-1 text-[13px] font-medium text-muted-foreground">
+      <span className="flex items-center gap-1 text-[12px] font-medium uppercase tracking-[0.08em] text-faint">
         {label}
-        <ChevronDown className="size-3.5 opacity-60" aria-hidden />
+        <ChevronDown className="size-3 opacity-60" aria-hidden />
       </span>
-      {onAdd && (
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-7 text-muted-foreground hover:text-foreground"
-          onClick={onAdd}
-          aria-label={addLabel ?? `Add to ${label}`}
-        >
-          <FolderPlus className="size-4" aria-hidden />
-        </Button>
-      )}
     </motion.div>
   );
 }
@@ -258,44 +238,54 @@ export function Sidebar({
     setRenameValue(c.title);
   };
 
-  const comingSoon = () => toast("Coming soon — this space is reserved.");
   return (
     <div className="flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground">
       {/* Brand */}
-      <div className="flex items-center gap-2.5 px-4 pb-1.5 pt-4">
-        <img
-          src="/logo.png"
-          alt="Android Agent logo"
-          className="size-8 shrink-0 rounded-lg"
+      <div className="flex items-center gap-2.5 px-4 pb-2 pt-4">
+        <span
+          className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#e0763c] to-[#b34d1f] shadow-sm"
           aria-hidden
-        />
-        <span className="truncate text-[15px] font-semibold tracking-tight">Android Agent</span>
+        >
+          <Bot className="size-[18px] text-white" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-semibold leading-tight tracking-tight">
+            PhysiX
+          </span>
+          <span className="block text-[11px] leading-tight text-muted-foreground">
+            Android Agent
+          </span>
+        </span>
+      </div>
+
+      {/* New chat — the primary action, a white pill */}
+      <div className="px-3 pt-2">
+        <button
+          type="button"
+          onClick={onNewChat}
+          className="flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-primary text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Plus className="size-4" aria-hidden />
+          New chat
+        </button>
       </div>
 
       {/* Primary nav */}
       <motion.nav
-        className="mt-2 px-2"
+        className="mt-3 px-2"
         aria-label="Main navigation"
         variants={staggerContainer(0.05)}
         initial="hidden"
         animate="show"
       >
-        <NavItem icon={Home} label="Home" active={activeId === null} onClick={onNewChat} />
         <NavItem icon={Clock} label="Scheduled" onClick={() => setScheduledOpen(true)} />
         <NavItem icon={Cloud} label="Cloud" onClick={() => setCloudOpen(true)} />
-        <NavItem icon={Plug} label="Plugins" onClick={() => useUiStore.getState().setPluginsOpen(true)} />
+        <NavItem
+          icon={Plug}
+          label="Plugins"
+          onClick={() => useUiStore.getState().setPluginsOpen(true)}
+        />
       </motion.nav>
-
-      {/* Projects */}
-      <SectionHeader label="Projects" onAdd={comingSoon} addLabel="New project" />
-      <button
-        type="button"
-        onClick={comingSoon}
-        className="mx-2 flex items-center gap-3 rounded-xl px-3 py-2 text-left text-[14px] text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
-      >
-        <Plus className="size-4 shrink-0" aria-hidden />
-        <span className="min-w-0 flex-1 truncate">New project</span>
-      </button>
 
       {/* Recents */}
       <SectionHeader label="Recents" />
@@ -350,7 +340,7 @@ export function Sidebar({
                     <motion.span
                       className={cn(
                         "size-2 shrink-0 rounded-full",
-                        active ? "bg-primary" : "bg-muted-foreground/35",
+                        active ? "bg-brand" : "bg-muted-foreground/30",
                       )}
                       animate={
                         active
@@ -364,7 +354,7 @@ export function Sidebar({
                       }
                       aria-hidden
                     />
-                    <span className="min-w-0 flex-1 truncate text-sm leading-snug">
+                    <span className="min-w-0 flex-1 truncate text-sm leading-snug text-sidebar-foreground/90">
                       {c.title || "Untitled"}
                     </span>
                   </button>
@@ -412,7 +402,7 @@ export function Sidebar({
                 aria-label="Account menu"
               >
                 <span
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-secondary text-xs font-semibold text-foreground"
                   aria-hidden
                 >
                   {displayName.charAt(0).toUpperCase()}
@@ -460,8 +450,8 @@ export function Sidebar({
             <Settings className="size-4.5" aria-hidden />
           </Button>
         </div>
-        <p className="pb-0.5 pt-1.5 text-center text-[10px] text-muted-foreground">
-          Android Agent — personal · autonomous · yours
+        <p className="pb-0.5 pt-1.5 text-center text-[10px] text-faint">
+          PhysiX — owned by Chauhan Muzammil
         </p>
       </div>
 

@@ -11,26 +11,31 @@ datasource db {
 }
 
 model User {
-  id            String    @id @default(cuid())
-  email         String    @unique
-  name          String?
-  passwordHash  String
+  id                 String           @id @default(cuid())
+  email              String           @unique
+  name               String?
+  passwordHash       String
   // plan (usage-based pricing; no credits)
-  plan          String    @default("FREE") // FREE | PRO | MAX
-  planExpiresAt DateTime?
+  plan               String           @default("FREE") // FREE | PRO | MAX
+  planExpiresAt      DateTime?
   // alt guard
-  ipHash        String?
-  altFlagged    Boolean   @default(false)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  conversations Conversation[]
-  sessions      Session[]
-  usage         UsageEvent[]
-  memories      AgentMemory[]
-  connectorTokens ConnectorToken[]
-  hostedSites   HostedSite[]
-  pluginKeys    PluginKey[]
-  scheduledTasks ScheduledTask[]
+  ipHash             String?
+  altFlagged         Boolean          @default(false)
+  // Optional global system instructions the user writes once (persona, rules)
+  systemInstructions String?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  conversations      Conversation[]
+  sessions           Session[]
+  usage              UsageEvent[]
+  memories           AgentMemory[]
+  connectorTokens    ConnectorToken[]
+  hostedSites        HostedSite[]
+  pluginKeys         PluginKey[]
+  scheduledTasks     ScheduledTask[]
+  projects           Project[]
+  vmFiles            VmFile[]
+  vmStates           VmState[]
 
   @@schema("delu")
 }
@@ -62,7 +67,6 @@ model UsageEvent {
 
   @@index([userId, createdAt])
   @@index([userId, kind])
-
   @@schema("delu")
 }
 
@@ -78,7 +82,6 @@ model ConnectorToken {
   createdAt  DateTime  @default(now())
 
   @@index([userId])
-
   @@schema("delu")
 }
 
@@ -93,7 +96,6 @@ model HostedSite {
   updatedAt DateTime @updatedAt
 
   @@index([userId])
-
   @@schema("delu")
 }
 
@@ -106,7 +108,6 @@ model Session {
   createdAt DateTime @default(now())
 
   @@index([userId])
-
   @@schema("delu")
 }
 
@@ -115,9 +116,62 @@ model Conversation {
   title     String    @default("New chat")
   userId    String?
   user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId String?
+  project   Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   messages  Message[]
+
+  @@schema("delu")
+}
+
+// Projects: optional folders of conversations, each with its own standing
+// instructions injected into the agent's system prompt for that context.
+model Project {
+  id            String         @id @default(cuid())
+  userId        String
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name          String
+  description   String?
+  instructions  String? // standing system instructions for conversations in this project
+  color         String? // hex accent for the picker chip
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  conversations Conversation[]
+
+  @@index([userId, updatedAt])
+  @@schema("delu")
+}
+
+// Per-user virtual machine file system (durable, works on every deployment).
+// Paths are POSIX-style relative to the user's workspace root: "src/app.js".
+model VmFile {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  path      String // normalized relative path, no leading slash
+  isDir     Boolean  @default(false)
+  content   String   @default("") // text content, or base64 when binary
+  binary    Boolean  @default(false)
+  mime      String   @default("text/plain")
+  size      Int      @default(0) // bytes of the decoded payload
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, path])
+  @@index([userId, updatedAt])
+  @@schema("delu")
+}
+
+// Small per-user VM state bag: cwd, env vars, installed packages, run metadata.
+model VmState {
+  userId      String   @id
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cwd         String   @default("~")
+  envJson     String   @default("{}")
+  pkgsJson    String   @default("{}") // { npm: [...], pip: [...], apt: [...] }
+  historyJson String   @default("[]")
+  updatedAt   DateTime @updatedAt
 
   @@schema("delu")
 }
@@ -134,7 +188,6 @@ model Message {
   createdAt      DateTime     @default(now())
 
   @@index([conversationId, createdAt])
-
   @@schema("delu")
 }
 
@@ -172,7 +225,6 @@ model ScheduledTask {
 
   @@index([userId, status])
   @@index([status, nextRunAt])
-
   @@schema("delu")
 }
 
@@ -182,13 +234,12 @@ model PluginKey {
   id        String   @id @default(cuid())
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  pluginId  String   // registry id, e.g. "github"
-  keysJson  String   // JSON: { [fieldName]: secret } for the plugin's auth fields
+  pluginId  String // registry id, e.g. "github"
+  keysJson  String // JSON: { [fieldName]: secret } for the plugin's auth fields
   enabled   Boolean  @default(true)
   updatedAt DateTime @updatedAt
   createdAt DateTime @default(now())
 
   @@unique([userId, pluginId])
-
   @@schema("delu")
 }

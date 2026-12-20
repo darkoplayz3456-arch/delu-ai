@@ -3,7 +3,8 @@ import { db } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
 import { runAgent } from '@/lib/agent';
 import { toAttachmentRef } from '@/lib/files';
-import { builtInEngineOnline, ProviderError, sanitizeProviderMessage } from '@/lib/providers';
+import { ProviderError, sanitizeProviderMessage } from '@/lib/providers';
+import { DEFAULT_MODEL_ID } from '@/lib/models';
 import { recordUsage } from '@/lib/usage';
 import type { AttachmentRef, ChatStreamEvent, ModelSettings, StoredMessage, ToolCallInfo } from '@/lib/types';
 
@@ -16,6 +17,7 @@ interface ChatRequestBody {
   message?: string;
   attachmentIds?: string[];
   settings?: Partial<ModelSettings>;
+  projectId?: string | null;
 }
 
 function jsonError(message: string, status: number) {
@@ -46,46 +48,47 @@ export async function POST(req: NextRequest) {
   const settingsRaw = body.settings ?? {};
   const NVIDIA_ENV_KEY = (process.env.NVIDIA_API_KEY ?? '').trim();
   let settings: ModelSettings = {
-    provider: (settingsRaw.provider as ModelSettings['provider']) || 'zai',
+    provider: (settingsRaw.provider as ModelSettings['provider']) || 'nvidia',
     apiKey: settingsRaw.apiKey || '',
     baseUrl: settingsRaw.baseUrl || '',
     model: settingsRaw.model || '',
-    deepThink: settingsRaw.deepThink === true,
+    deepThink: settingsRaw.deepThink !== false,
   };
 
-  // NVIDIA NIM — default to the server-side deployment key when the user hasn't
-  // pasted their own (Settings → Model still overrides it per user).
+  // Built-in cloud engine — the server-side deployment key powers it when the
+  // user hasn't connected their own (Settings → Model still overrides per user).
   if (settings.provider === 'nvidia' && !settings.apiKey) {
     if (!NVIDIA_ENV_KEY) {
-      return jsonError('NVIDIA NIM is not configured on this deployment — paste an nvapi- key in Settings → Model', 400);
+      return jsonError('The built-in cloud engine is not configured on this deployment — connect your own provider in Settings', 400);
     }
     settings = { ...settings, apiKey: NVIDIA_ENV_KEY, baseUrl: settings.baseUrl || 'https://integrate.api.nvidia.com/v1' };
   }
 
-  // Built-in engine unreachable (external deployments like Vercel cannot reach
-  // the private engine network)? Transparently route the run to NVIDIA NIM so
-  // the agent still has a real brain. The user sees a notice, never a wall.
-  let engineFallbackNote: string | undefined;
-  if (settings.provider === 'zai' && NVIDIA_ENV_KEY) {
-    const engineOnline = await builtInEngineOnline();
-    if (!engineOnline) {
-      const fallbackModel = settings.model.includes('/') ? settings.model : 'nvidia/nemotron-3.5-super-vl-120b-a12b';
-      settings = { ...settings, provider: 'nvidia', apiKey: NVIDIA_ENV_KEY, baseUrl: 'https://integrate.api.nvidia.com/v1', model: fallbackModel };
-      engineFallbackNote = `Built-in engine unreachable on this deployment — routed to NVIDIA NIM (${fallbackModel.split('/')[1]}).`;
-    }
+  // Legacy clients may still send removed providers — map them onto the
+  // built-in cloud engine instead of erroring.
+  const legacy = settingsRaw.provider as string;
+  if (legacy && !['nvidia', 'openrouter', 'groq', 'deepseek', 'custom'].includes(legacy)) {
+    settings = { ...settings, provider: 'nvidia', apiKey: settings.apiKey || NVIDIA_ENV_KEY, baseUrl: '', model: settings.model || DEFAULT_MODEL_ID };
   }
 
   if (settings.provider === 'custom' && !settings.baseUrl) {
     return jsonError('Base URL is required for custom providers', 400);
   }
-  if (settings.provider !== 'zai' && !settings.apiKey) {
+  if (settings.provider !== 'nvidia' && !settings.apiKey) {
     return jsonError('API key is required for this provider (or switch back to the built-in engine)', 400);
+  }
+  if (!settings.model) {
+    settings = { ...settings, model: DEFAULT_MODEL_ID };
   }
 
   const conversation = await db.conversation.findFirst({
     where: { id: conversationId, userId: user.id },
+    include: { project: { select: { name: true, instructions: true } } },
   });
   if (!conversation) return jsonError('Conversation not found', 404);
+
+  // Standing instructions: user-level (Settings) + project-level (this conversation's project).
+  const userRow = await db.user.findUnique({ where: { id: user.id }, select: { systemInstructions: true } });
 
   // Load attachment records
   const storedFiles = attachmentIds.length ? await db.storedFile.findMany({ where: { id: { in: attachmentIds } } }) : [];
@@ -151,7 +154,6 @@ export async function POST(req: NextRequest) {
         assistantMessageId: assistantMessage.id,
       });
       if (titleUpdated) send({ type: 'title', title: titleUpdated });
-      if (engineFallbackNote) send({ type: 'notice', message: engineFallbackNote });
 
       try {
         await runAgent({
@@ -164,6 +166,9 @@ export async function POST(req: NextRequest) {
           emit: send,
           userId: user.id,
           userPlan: user.plan,
+          userInstructions: userRow?.systemInstructions ?? undefined,
+          projectInstructions: conversation.project?.instructions ?? undefined,
+          projectName: conversation.project?.name ?? undefined,
           onToolUsed: (toolName) => {
             void recordUsage({ userId: user.id, kind: 'tool', tool: toolName, model: settings.model || undefined });
           },

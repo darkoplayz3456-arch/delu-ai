@@ -411,6 +411,7 @@ const PKG_NAME_RE = /^[@a-zA-Z0-9][@a-zA-Z0-9._/-]*$/;
 export async function runShellStreaming(
   command: string,
   onChunk: (chunk: string) => void,
+  cwd?: string,
 ): Promise<SandboxResult> {
   const cmd = (command ?? '').trim();
   if (!cmd) return { ok: false, stdout: '', stderr: '', durationMs: 0, error: 'Empty command' };
@@ -421,14 +422,15 @@ export async function runShellStreaming(
     }
   }
   const started = Date.now();
-  await ensureWorkspace();
+  const execDir = cwd ?? WORKSPACE_ROOT;
+  if (execDir !== WORKSPACE_ROOT) await mkdir(execDir, { recursive: true }); else await ensureWorkspace();
   const effective = stripSudo(cmd);
   const sudoNote = effective !== cmd ? '[sandbox] already running as root (uid 0) — sudo prefix stripped.\n' : '';
   if (sudoNote) onChunk(sudoNote);
   const { bin: vbin, args: vargs } = withVirtualRoot('bash', ['-c', effective]);
   return await new Promise<SandboxResult>((resolve) => {
     const child = spawn(vbin, vargs, {
-      cwd: WORKSPACE_ROOT,
+      cwd: execDir,
       timeout: SHELL_TIMEOUT_MS,
       killSignal: 'SIGKILL',
       env: withVmEnv({ ...process.env, CI: '1', NO_COLOR: '1' }),

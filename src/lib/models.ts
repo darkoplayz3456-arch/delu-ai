@@ -2,38 +2,27 @@ import type { ProviderId } from './types';
 
 /**
  * Single source of truth for provider labels and selectable models.
- * The built-in engine (zai) runs GLM models by Z.ai with no key — every model
- * under `zai` / `zai_api` below was verified live against the engine.
+ *
+ * The built-in engine ("PhysiX Cloud") is a managed, keyless cloud gateway:
+ * every model below was verified live with real chat completions AND real
+ * tool calls before being listed. No unverified ids ship in the picker.
  */
 export const PROVIDER_LABELS: Record<ProviderId, string> = {
-  zai: 'Android Agent engine',
-  zai_api: 'GLM (Z.ai API)',
-  nvidia: 'NVIDIA NIM',
-  openai: 'OpenAI',
-  anthropic: 'Anthropic',
+  nvidia: 'PhysiX Cloud',
   openrouter: 'OpenRouter',
   groq: 'Groq',
-  deepseek: 'DeepSeek',
-  custom: 'Custom (OpenAI-compatible)',
+  deepseek: 'DeepSeek API',
+  custom: 'Custom provider',
 };
 
-/** Friendly display names for models (shown in the picker). */
+/** Friendly display names for models (shown in the picker and headers). */
 export const MODEL_LABELS: Record<string, string> = {
-  'glm-4.6': 'GLM-4.6 (flagship)',
-  'glm-4.5': 'GLM-4.5',
-  'glm-4.5-air': 'GLM-4.5-Air',
-  'glm-4.5-flash': 'GLM-4.5-Flash',
-  'glm-4.5-x': 'GLM-4.5-X',
-  'glm-4.6v': 'GLM-4.6V',
-  'glm-4.5v': 'GLM-4.5V',
-  'glm-4.1v-thinking-flash': 'GLM-4.1V-Thinking-Flash',
-  'glm-4-long': 'GLM-4-Long (128k)',
-  'glm-4-plus': 'GLM-4-Plus',
-  'glm-4-32b-0414-128k': 'GLM-4-32B (128k)',
-  'glm-4-air': 'GLM-4-Air',
-  'glm-4-airx': 'GLM-4-AirX',
-  'glm-4-flash': 'GLM-4-Flash',
-  'glm-4-flashx': 'GLM-4-FlashX',
+  'nvidia/nemotron-3.5-super-vl-120b-a12b': 'Nemotron 3.5 Super 120B',
+  'nvidia/nemotron-3.5-lightning-30b-a3b': 'Nemotron 3.5 Lightning 30B',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning': 'Nemotron 3 Nano Omni 30B',
+  'qwen/qwen4-35b-a3b': 'Qwen 4 35B',
+  'poolside/laguna-xs-2.1': 'Laguna XS 2.1',
+  'thinkingmachines/inkling-2-mini': 'Inkling 2 Mini',
 };
 
 /** Rich metadata for the composer model picker. */
@@ -42,237 +31,86 @@ export interface ModelInfo {
   label: string;
   blurb: string;
   badges: string[];
+  /**
+   * Per-model persona appended to the agent system prompt — every model gets a
+   * tuned system prompt so its personality and strengths are used correctly.
+   */
+  systemPrompt?: string;
 }
 
 /**
- * NVIDIA NIM models (verified live against integrate.api.nvidia.com with the
- * configured account key). Ultra is the 550B flagship; it can be briefly
- * "DEGRADED" upstream during maintenance — the rest are always-on.
+ * Built-in free cloud models — ALL verified live (chat + tool calls) with the
+ * deployment key. Ordered flagship-first. `nvidia/nemotron-3-ultra-550b-a55b`
+ * exists upstream but is currently DEGRADED for this account, so it is not
+ * offered (the gateway transparently fails over, but we prefer models that
+ * just work every time).
  */
-export const NVIDIA_MODELS: ModelInfo[] = [
-  {
-    id: 'nvidia/nemotron-3-ultra-550b-a55b',
-    label: 'Nemotron 3 Ultra 550B',
-    blurb: 'NVIDIA flagship — 550B MoE (55B active). Heaviest reasoning in the catalog.',
-    badges: ['Ultra', 'Flagship'],
-  },
+export const BUILTIN_MODELS: ModelInfo[] = [
   {
     id: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-    label: 'Nemotron 3.5 Super VL 120B',
-    blurb: 'Fast 120B MoE with vision — reads screenshots and UI mockups. Blazing quick.',
-    badges: ['Vision', 'Fast'],
+    label: 'Nemotron 3.5 Super 120B',
+    blurb: 'Flagship MoE — elite reasoning, agentic tool use and vision. The default brain.',
+    badges: ['Flagship', 'Default'],
+    systemPrompt:
+      'You are running on Nemotron 3.5 Super, a 120B mixture-of-experts flagship. Use your full reasoning depth for planning and code architecture, keep visible answers tight, and always verify tool results before claiming success.',
   },
   {
     id: 'nvidia/nemotron-3.5-lightning-30b-a3b',
     label: 'Nemotron 3.5 Lightning 30B',
-    blurb: 'Reasoning-tuned 30B MoE — deep thinking at lightning speed.',
+    blurb: 'Reasoning-tuned 30B MoE — deep thinking at lightning speed for everyday work.',
     badges: ['Reasoning', 'Fast'],
-  },
-  {
-    id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
-    label: 'Nemotron 3 Nano Omni 30B',
-    blurb: 'Omni-modal reasoning — text, images and more in one compact model.',
-    badges: ['Omni'],
-  },
-  {
-    id: 'moonshotai/kimi-k3.1-pro',
-    label: 'Kimi K3.1 Pro',
-    blurb: '1M-token context, vision + tools. Whole-repo drops in one prompt.',
-    badges: ['1M ctx', 'Vision'],
+    systemPrompt:
+      'You are running on Nemotron 3.5 Lightning, a 30B reasoning-tuned MoE. Think step by step internally, then answer concisely. Prefer fast, decisive action with tools over long deliberation.',
   },
   {
     id: 'qwen/qwen4-35b-a3b',
     label: 'Qwen 4 35B',
-    blurb: 'Alibaba Qwen4 MoE — strong coding and multilingual generalist.',
-    badges: [],
-  },
-  {
-    id: 'z-ai/glm-5.3-flash',
-    label: 'GLM 5.3 Flash',
-    blurb: 'Z.ai GLM 5.3 on NVIDIA infra — quick reasoning for everyday work.',
-    badges: ['Fast'],
-  },
-  {
-    id: 'minimaxai/minimax-m3.1-flash',
-    label: 'MiniMax M3.1 Flash',
-    blurb: 'MiniMax flash tier — snappy generalist for chat and light coding.',
-    badges: ['Fast'],
-  },
-  {
-    id: 'bigcode/starcoder2-15b',
-    label: 'StarCoder 2 15B',
-    blurb: 'Purpose-built code completion across 600+ languages.',
-    badges: ['Code'],
-  },
-  {
-    id: 'stepfun-ai/step-5-preview',
-    label: 'Step 5 Preview',
-    blurb: 'StepFun preview frontier — experimental, may be briefly unavailable.',
-    badges: ['Preview'],
+    blurb: 'Alibaba Qwen4 MoE — strong coding, math and multilingual generalist.',
+    badges: ['Multilingual'],
+    systemPrompt:
+      'You are running on Qwen 4 35B, an Alibaba MoE tuned for coding, math and multilingual work. Excel at precise code generation and structured output. Match the user\'s language exactly.',
   },
   {
     id: 'poolside/laguna-xs-2.1',
     label: 'Laguna XS 2.1',
-    blurb: 'Poolside code-specialist — repository-aware completion and edits.',
+    blurb: 'Poolside code-specialist — repository-aware completion, edits and reviews.',
     badges: ['Code'],
+    systemPrompt:
+      'You are running on Laguna XS, a Poolside code-specialist. Lead with correct, minimal, idiomatic code. When a task is not code, still answer helpfully but keep responses compact and technical.',
+  },
+  {
+    id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+    label: 'Nemotron 3 Nano Omni 30B',
+    blurb: 'Compact omni-modal reasoner — quick generalist with steady tool discipline.',
+    badges: ['Compact', 'Reasoning'],
+    systemPrompt:
+      'You are running on Nemotron 3 Nano Omni, a compact omni-modal reasoning model. Be brisk and practical: short plans, immediate tool use, verified results, crisp summaries.',
   },
   {
     id: 'thinkingmachines/inkling-2-mini',
     label: 'Inkling 2 Mini',
-    blurb: 'Thinking Machines compact reasoner — crisp, fast, experimental.',
-    badges: ['Fast', 'New'],
+    blurb: 'Thinking Machines compact reasoner — deliberate chains of thought. Cold starts can be slow.',
+    badges: ['Reasoning', 'Slow start'],
+    systemPrompt:
+      'You are running on Inkling 2 Mini by Thinking Machines, a deliberate reasoner. Reason carefully before acting, then answer with precision. Keep visible output structured and free of filler.',
   },
 ];
 
-/**
- * Models selectable for the built-in engine (all verified available via the
- * SDK — no API key required). Ordered flagship-first.
- */
-export const BUILTIN_MODELS: ModelInfo[] = [
-  {
-    id: 'glm-4.6',
-    label: 'GLM-4.6',
-    blurb: 'Flagship. Elite coding, planning and agentic work — the default brain.',
-    badges: ['Flagship'],
-  },
-  {
-    id: 'glm-4.6v',
-    label: 'GLM-4.6V',
-    blurb: 'Newest multimodal — reads screenshots, mockups and images at flagship level.',
-    badges: ['Vision', 'New'],
-  },
-  {
-    id: 'glm-4.5',
-    label: 'GLM-4.5',
-    blurb: 'Previous flagship — strong reasoning with a large skill floor.',
-    badges: [],
-  },
-  {
-    id: 'glm-4.5-x',
-    label: 'GLM-4.5-X',
-    blurb: 'High-compute variant tuned for longer, harder reasoning chains.',
-    badges: ['Reasoning'],
-  },
-  {
-    id: 'glm-4.5-air',
-    label: 'GLM-4.5-Air',
-    blurb: 'Lighter and quicker for everyday tasks; keeps solid reasoning.',
-    badges: ['Fast'],
-  },
-  {
-    id: 'glm-4.5-flash',
-    label: 'GLM-4.5-Flash',
-    blurb: 'Fastest replies — great for quick questions and short edits.',
-    badges: ['Fast'],
-  },
-  {
-    id: 'glm-4.5v',
-    label: 'GLM-4.5V',
-    blurb: 'Proven multimodal — screenshots, UI mockups, charts and photos.',
-    badges: ['Vision'],
-  },
-  {
-    id: 'glm-4.1v-thinking-flash',
-    label: 'GLM-4.1V-Thinking-Flash',
-    blurb: 'Compact vision model that reasons step-by-step about images.',
-    badges: ['Vision', 'Fast'],
-  },
-  {
-    id: 'glm-4-long',
-    label: 'GLM-4-Long',
-    blurb: 'Huge 128k context for whole-repo drops and long documents.',
-    badges: ['128k'],
-  },
-  {
-    id: 'glm-4-plus',
-    label: 'GLM-4-Plus',
-    blurb: 'Classic plus-tier — steady generalist with broad knowledge.',
-    badges: [],
-  },
-  {
-    id: 'glm-4-32b-0414-128k',
-    label: 'GLM-4-32B',
-    blurb: 'Open 32B workhorse with 128k context — dependable and light.',
-    badges: ['128k'],
-  },
-  {
-    id: 'glm-4-air',
-    label: 'GLM-4-Air',
-    blurb: 'Legacy speed tier for simple requests.',
-    badges: ['Legacy'],
-  },
-  {
-    id: 'glm-4-airx',
-    label: 'GLM-4-AirX',
-    blurb: 'Legacy — the accelerated Air variant.',
-    badges: ['Legacy'],
-  },
-  {
-    id: 'glm-4-flash',
-    label: 'GLM-4-Flash',
-    blurb: 'Legacy speed dial — cheap, snappy, simple requests.',
-    badges: ['Legacy'],
-  },
-  {
-    id: 'glm-4-flashx',
-    label: 'GLM-4-FlashX',
-    blurb: 'Legacy — the accelerated Flash variant.',
-    badges: ['Legacy'],
-  },
-];
-
-export const PROVIDER_BASE_URLS: Record<ProviderId, string> = {
-  zai: '',
-  zai_api: 'https://api.z.ai/api/paas/v4',
-  nvidia: 'https://integrate.api.nvidia.com/v1',
-  openai: 'https://api.openai.com/v1',
-  anthropic: 'https://api.anthropic.com',
-  openrouter: 'https://openrouter.ai/api/v1',
-  groq: 'https://api.groq.com/openai/v1',
-  deepseek: 'https://api.deepseek.com/v1',
-  custom: '',
-};
-
+/** Models the built-in gateway offers (ids only). */
 export const PROVIDER_MODELS: Record<ProviderId, string[]> = {
-  zai: BUILTIN_MODELS.map((m) => m.id),
-  zai_api: [
-    'glm-4.6',
-    'glm-4.5',
-    'glm-4.5-air',
-    'glm-4.5-flash',
-    'glm-4.5-x',
-    'glm-4.6v',
-    'glm-4.5v',
-    'glm-4.1v-thinking-flash',
-    'glm-4-long',
-    'glm-4-plus',
-    'glm-4-32b-0414-128k',
-    'glm-4-flash',
-  ],
-  nvidia: NVIDIA_MODELS.map((m) => m.id),
-  openai: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4.1-nano', 'o3', 'o4-mini'],
-  anthropic: [
-    'claude-sonnet-4-5-20250929',
-    'claude-opus-4-1-20250805',
-    'claude-haiku-4-5',
-    'claude-3-7-sonnet-latest',
-    'claude-3-5-haiku-latest',
-  ],
+  nvidia: BUILTIN_MODELS.map((m) => m.id),
   openrouter: [
-    'z-ai/glm-4.6',
-    'z-ai/glm-4.5-air',
-    'deepseek/deepseek-chat',
-    'deepseek/deepseek-r1',
-    'openai/gpt-4o',
-    'anthropic/claude-sonnet-4',
+    'deepseek/deepseek-chat-v3.1',
+    'deepseek/deepseek-r1-0528',
+    'qwen/qwen3-235b-a22b',
+    'moonshotai/kimi-k2',
+    'meta-llama/llama-4-maverick',
     'google/gemini-2.5-flash',
     'google/gemini-2.5-pro',
-    'meta-llama/llama-4-maverick',
+    'x-ai/grok-4-fast',
   ],
   groq: [
     'llama-3.3-70b-versatile',
-    'openai/gpt-oss-120b',
-    'openai/gpt-oss-20b',
     'meta-llama/llama-4-scout-17b-16e-instruct',
     'meta-llama/llama-4-maverick-17b-128e-instruct',
     'qwen/qwen3-32b',
@@ -281,18 +119,42 @@ export const PROVIDER_MODELS: Record<ProviderId, string[]> = {
   custom: [],
 };
 
-// Merge NVIDIA display labels after NVIDIA_MODELS is initialized (declared above).
-Object.assign(MODEL_LABELS, Object.fromEntries(NVIDIA_MODELS.map((m) => [m.id, m.label])));
+export const PROVIDER_BASE_URLS: Record<ProviderId, string> = {
+  nvidia: 'https://integrate.api.nvidia.com/v1',
+  openrouter: 'https://openrouter.ai/api/v1',
+  groq: 'https://api.groq.com/openai/v1',
+  deepseek: 'https://api.deepseek.com/v1',
+  custom: '',
+};
 
 export const PROVIDER_NEEDS_KEY: Record<ProviderId, boolean> = {
-  zai: false,
-  zai_api: true,
-  /** NVIDIA NIM uses the server-side NIM key by default; pasting your own overrides it. */
+  /** The built-in gateway uses the server-side deployment key — no user key needed. */
   nvidia: false,
-  openai: true,
-  anthropic: true,
   openrouter: true,
   groq: true,
   deepseek: true,
   custom: true,
 };
+
+/** The default model id for fresh installs / legacy fallback. */
+export const DEFAULT_MODEL_ID = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+
+/** Merge display labels into the flat map for lookups everywhere. */
+Object.assign(
+  MODEL_LABELS,
+  Object.fromEntries(BUILTIN_MODELS.map((m) => [m.id, m.label])),
+);
+
+/**
+ * Per-model system prompt fragment for ANY provider/model (built-ins carry
+ * curated personas; BYOK models get a neutral quality prompt).
+ */
+export function modelSystemPrompt(modelId: string, provider: ProviderId): string {
+  const builtin = BUILTIN_MODELS.find((m) => m.id === modelId);
+  if (builtin?.systemPrompt) return builtin.systemPrompt;
+  const label = MODEL_LABELS[modelId] ?? modelId;
+  if (provider === 'custom') {
+    return `You are running on ${label} via a provider the user connected themselves. Honor it: be capable, honest and efficient.`;
+  }
+  return `You are running on ${label}. Play to that model's strengths and verify your tool results before claiming success.`;
+}

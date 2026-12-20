@@ -3,28 +3,33 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { LiveDot } from '@/lib/motion';
+import { cn } from '@/lib/utils';
 
-type Status = 'checking' | 'online' | 'offline' | 'fallback';
+type Status = 'checking' | 'online' | 'offline';
 
 /**
- * Live reachability badge for the built-in engine.
+ * Live reachability pill for the built-in engine ("PhysiX Cloud").
+ *
+ * Pings /api/engine/status → { online, label } and renders a subtle
+ * dot + label pill per the app design language (surface #141416,
+ * border #26262a, secondary text #9d9da4).
  *
  * Self-driven animation (initial/animate on the element itself, no parent
  * variants) — safe to render inside Radix dropdown/dialog portals where
  * variant propagation silently fails and leaves children at opacity 0.
  */
-export function EngineStatus({ compact = false }: { compact?: boolean }) {
+export function EngineStatus({ className }: { className?: string }) {
   const [status, setStatus] = useState<Status>('checking');
+  const [engineLabel, setEngineLabel] = useState('PhysiX Cloud');
 
   useEffect(() => {
     let alive = true;
     fetch('/api/engine/status')
       .then((r) => r.json())
-      .then((d: { online?: boolean; fallback?: string | null }) => {
+      .then((d: { online?: boolean; label?: string }) => {
         if (!alive) return;
-        if (d.online) setStatus('online');
-        else if (d.fallback === 'nvidia') setStatus('fallback');
-        else setStatus('offline');
+        if (d.label) setEngineLabel(d.label);
+        setStatus(d.online ? 'online' : 'offline');
       })
       .catch(() => {
         if (alive) setStatus('offline');
@@ -36,35 +41,29 @@ export function EngineStatus({ compact = false }: { compact?: boolean }) {
 
   const label =
     status === 'online'
-      ? 'Built-in engine online'
-      : status === 'fallback'
-        ? 'NVIDIA NIM fallback active — chat works everywhere'
-        : status === 'offline'
-          ? 'Built-in engine unreachable here — connect a key'
-          : 'Checking engine…';
+      ? `${engineLabel} online`
+      : status === 'offline'
+        ? `${engineLabel} offline`
+        : `Checking ${engineLabel}…`;
 
   const tone: 'green' | 'amber' | 'red' =
-    status === 'online' ? 'green' : status === 'fallback' ? 'green' : status === 'offline' ? 'amber' : 'red';
-
-  const color =
-    status === 'online' || status === 'fallback'
-      ? 'text-emerald-500'
-      : status === 'offline'
-        ? 'text-amber-500'
-        : 'text-muted-foreground';
+    status === 'online' ? 'green' : status === 'offline' ? 'amber' : 'red';
 
   return (
-    <motion.div
+    <motion.span
       initial={{ opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4 }}
-      className={`flex items-center gap-2 text-[11px] font-medium ${color}`}
+      transition={{ duration: 0.4, ease: 'easeOut' }}
+      className={cn(
+        'inline-flex max-w-full items-center gap-2 rounded-full border border-[#26262a] bg-[#141416] px-2.5 py-1 text-[11px] font-medium text-[#9d9da4]',
+        className,
+      )}
       role="status"
       aria-live="polite"
     >
-      <LiveDot tone={tone} />
-      <span className={compact ? 'truncate' : ''}>{label}</span>
-    </motion.div>
+      <LiveDot tone={tone} className="shrink-0" />
+      <span className="truncate">{label}</span>
+    </motion.span>
   );
 }
 

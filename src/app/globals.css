@@ -8,6 +8,11 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  /* Serif display face — Source Serif 4 (loaded in layout.tsx via next/font). */
+  --font-serif-display: var(--font-source-serif-4), Georgia, "Times New Roman", serif;
+  --color-brand: var(--brand);
+  --color-brand-deep: var(--brand-deep);
+  --color-faint: var(--faint);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -43,90 +48,113 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* ---- Android Agent — pure black theme (forced, both palettes black) ---- */
+/* ---------------------------------------------------------------------------
+   PhysiX — near-black premium theme.
+   Dark IS the theme; :root and .dark carry identical values so next-themes
+   can toggle harmlessly without ever producing a light surface.
+   --------------------------------------------------------------------------- */
 
 :root,
 .dark {
   --radius: 0.625rem;
-  --background: #000000;
-  --foreground: #ededea;
-  --card: #141414;
-  --card-foreground: #ededea;
-  --popover: #101010;
-  --popover-foreground: #ededea;
-  --primary: #e0763c;
-  --primary-foreground: #ffffff;
-  --secondary: #1c1c1c;
-  --secondary-foreground: #ededea;
-  --muted: #141414;
-  --muted-foreground: #8a887f;
-  --accent: #1e1e1e;
-  --accent-foreground: #ededea;
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: #1c1c1c;
-  --input: #1c1c1c;
-  --ring: #e0763c;
+  /* surfaces */
+  --background: #0a0a0b;
+  --card: #141416;
+  --popover: #1a1a1d;
+  --secondary: #1a1a1d;
+  --muted: #141416;
+  --accent: #1a1a1d;
+  /* text */
+  --foreground: #ececee;
+  --card-foreground: #ececee;
+  --popover-foreground: #ececee;
+  --secondary-foreground: #ececee;
+  --muted-foreground: #9d9da4;
+  --accent-foreground: #ececee;
+  --faint: #6e6e76;
+  /* actions: white primary, black text on it */
+  --primary: #ececee;
+  --primary-foreground: #0a0a0b;
+  /* lines */
+  --border: #26262a;
+  --input: #26262a;
+  --ring: #333338;
+  /* brand accent — orange, reserved for brand moments */
+  --brand: #e0763c;
+  --brand-deep: #b34d1f;
+  --destructive: #e5484d;
   --chart-1: #e0763c;
-  --chart-2: #8a9a5b;
-  --chart-3: #d9a441;
-  --chart-4: #7a6e5d;
-  --chart-5: #a44a3f;
-  --sidebar: #030303;
-  --sidebar-foreground: #ededea;
-  --sidebar-primary: #e0763c;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #141414;
-  --sidebar-accent-foreground: #ededea;
-  --sidebar-border: #1a1a1a;
-  --sidebar-ring: #e0763c;
+  --chart-2: #9d9da4;
+  --chart-3: #6e6e76;
+  --chart-4: #b34d1f;
+  --chart-5: #333338;
+  /* sidebar */
+  --sidebar: #101012;
+  --sidebar-foreground: #ececee;
+  --sidebar-primary: #ececee;
+  --sidebar-primary-foreground: #0a0a0b;
+  --sidebar-accent: #1a1a1d;
+  --sidebar-accent-foreground: #ececee;
+  --sidebar-border: #26262a;
+  --sidebar-ring: #333338;
 }
 
-/* ---- Explicit dark block (identical values — kept for tooling clarity) ---- */
-
+/* Explicit .dark block — identical values, kept for tooling clarity. */
 .dark {
-  --background: #000000;
-  --foreground: #ededea;
-  --card: #141414;
-  --card-foreground: #ededea;
-  --popover: #101010;
-  --popover-foreground: #ededea;
-  --primary: #e0763c;
-  --primary-foreground: #ffffff;
-  --secondary: #1c1c1c;
-  --secondary-foreground: #ededea;
-  --muted: #141414;
-  --muted-foreground: #8a887f;
-  --accent: #1e1e1e;
-  --accent-foreground: #ededea;
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: #1c1c1c;
-  --input: #1c1c1c;
-  --ring: #e0763c;
+  --radius: 0.625rem;
+  --background: #0a0a0b;
+  --card: #141416;
+  --popover: #1a1a1d;
+  --secondary: #1a1a1d;
+  --muted: #141416;
+  --accent: #1a1a1d;
+  --foreground: #ececee;
+  --card-foreground: #ececee;
+  --popover-foreground: #ececee;
+  --secondary-foreground: #ececee;
+  --muted-foreground: #9d9da4;
+  --accent-foreground: #ececee;
+  --faint: #6e6e76;
+  --primary: #ececee;
+  --primary-foreground: #0a0a0b;
+  --border: #26262a;
+  --input: #26262a;
+  --ring: #333338;
+  --brand: #e0763c;
+  --brand-deep: #b34d1f;
+  --destructive: #e5484d;
   --chart-1: #e0763c;
-  --chart-2: #8a9a5b;
-  --chart-3: #d9a441;
-  --chart-4: #7a6e5d;
-  --chart-5: #a44a3f;
-  --sidebar: #030303;
-  --sidebar-foreground: #ededea;
-  --sidebar-primary: #e0763c;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #141414;
-  --sidebar-accent-foreground: #ededea;
-  --sidebar-border: #1a1a1a;
-  --sidebar-ring: #e0763c;
+  --chart-2: #9d9da4;
+  --chart-3: #6e6e76;
+  --chart-4: #b34d1f;
+  --chart-5: #333338;
+  --sidebar: #101012;
+  --sidebar-foreground: #ececee;
+  --sidebar-primary: #ececee;
+  --sidebar-primary-foreground: #0a0a0b;
+  --sidebar-accent: #1a1a1d;
+  --sidebar-accent-foreground: #ececee;
+  --sidebar-border: #26262a;
+  --sidebar-ring: #333338;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    color-scheme: dark;
+  }
   body {
     @apply bg-background text-foreground;
   }
+  ::selection {
+    background: color-mix(in srgb, var(--brand) 30%, transparent);
+    color: #ececee;
+  }
 }
 
-/* ---- Slim custom scrollbars ---- */
+/* ---- Slim custom scrollbars (thin, #26262a thumb) ---- */
 
 ::-webkit-scrollbar {
   width: 8px;
@@ -136,52 +164,54 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--muted-foreground) 28%, transparent);
+  background: #26262a;
   border-radius: 8px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--muted-foreground) 45%, transparent);
+  background: #333338;
 }
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
 * {
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--muted-foreground) 28%, transparent)
-    transparent;
+  scrollbar-color: #26262a transparent;
 }
 
-/* ---- Home hero (chat.z.ai-style dotted matrix + serif) ---- */
+/* ---- Dot-grid hero backdrop (the signature hero field) ----
+   1px dots of #1f1f22 on a 22px grid, masked so the field fades out
+   toward every edge and the center stage stays clean. */
 
+.dot-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(circle, #1f1f22 1px, transparent 1px);
+  background-size: 22px 22px;
+  -webkit-mask-image: radial-gradient(ellipse 68% 58% at 50% 38%, black 25%, transparent 78%);
+  mask-image: radial-gradient(ellipse 68% 58% at 50% 38%, black 25%, transparent 78%);
+}
+
+/* Legacy hero dot field — kept for compatibility, re-themed to #1f1f22. */
 .hero-dots {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-image: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--foreground) 22%, transparent) 1.1px,
-    transparent 1.1px
-  );
+  background-image: radial-gradient(circle, #1f1f22 1.1px, transparent 1.1px);
   background-size: 20px 20px;
   -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 32%, black 30%, transparent 78%);
   mask-image: radial-gradient(ellipse 70% 60% at 50% 32%, black 30%, transparent 78%);
-  opacity: 0.55;
-}
-.hero-dots::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(ellipse 55% 42% at 50% 30%, color-mix(in srgb, var(--primary) 9%, transparent), transparent 70%);
+  opacity: 0.8;
 }
 
+/* Legacy serif helper (components should prefer .font-serif-display). */
 .hero-serif {
-  font-family: Georgia, "Times New Roman", "Songti SC", serif;
+  font-family: var(--font-serif-display);
   font-weight: 600;
   letter-spacing: -0.02em;
 }
 
-/* ---- Film-grain texture overlay (global) ---- */
+/* ---- Film-grain texture overlay (global, very faint) ---- */
 
 body::after {
   content: "";
@@ -189,18 +219,18 @@ body::after {
   inset: 0;
   z-index: 90;
   pointer-events: none;
-  opacity: 0.05;
+  opacity: 0.035;
   mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-size: 160px 160px;
 }
 
-/* ---- Ambient glow utilities ---- */
+/* ---- Ambient glow utilities (neutral; orange only on focused composer) ---- */
 
 .glow-composer {
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--foreground) 6%, transparent),
-    0 8px 40px color-mix(in srgb, var(--primary) 10%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--foreground) 5%, transparent),
+    0 8px 40px rgba(0, 0, 0, 0.45),
     0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
@@ -208,12 +238,11 @@ body::after {
   transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
 }
 .glow-card-hover:hover {
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--primary) 30%, transparent),
-    0 12px 44px color-mix(in srgb, var(--primary) 18%, transparent);
+  border-color: #333338;
+  box-shadow: 0 12px 44px rgba(0, 0, 0, 0.5);
 }
 
-/* ---- Streaming cursor ---- */
+/* ---- Streaming cursor (brand orange — a small highlight) ---- */
 
 .stream-cursor {
   display: inline-block;
@@ -222,7 +251,7 @@ body::after {
   margin-left: 0.15rem;
   vertical-align: text-bottom;
   border-radius: 2px;
-  background: var(--primary);
+  background: var(--brand);
   animation: cursor-blink 1s steps(2, start) infinite;
 }
 @keyframes cursor-blink {
@@ -263,7 +292,7 @@ body::after {
   }
 }
 
-/* ---- Deep Think shimmer text ---- */
+/* ---- "Thinking…" shimmer ---- */
 
 @keyframes shimmer {
   0% {
@@ -274,14 +303,14 @@ body::after {
   }
 }
 
-/* ---- Auth background orbs ---- */
+/* ---- Auth background orbs (legacy) ---- */
 
 .orb {
   position: absolute;
   border-radius: 9999px;
   filter: blur(90px);
   opacity: 0.5;
-  background: var(--primary);
+  background: var(--brand);
   will-change: transform;
 }
 .orb-a {
@@ -289,7 +318,7 @@ body::after {
   height: 420px;
   top: -140px;
   left: -120px;
-  opacity: 0.22;
+  opacity: 0.14;
   animation: orb-float-a 16s ease-in-out infinite;
 }
 .orb-b {
@@ -297,7 +326,7 @@ body::after {
   height: 360px;
   bottom: -120px;
   right: -100px;
-  opacity: 0.18;
+  opacity: 0.1;
   animation: orb-float-b 20s ease-in-out infinite;
 }
 @keyframes orb-float-a {
@@ -402,7 +431,7 @@ body::after {
   font-weight: 600;
 }
 .md-body blockquote {
-  border-left: 3px solid var(--primary);
+  border-left: 3px solid #333338;
   padding: 0.1rem 0 0.1rem 0.85rem;
   margin: 0.65rem 0;
   color: var(--muted-foreground);
@@ -416,7 +445,7 @@ body::after {
   font-weight: 600;
 }
 .md-body a {
-  color: var(--primary);
+  color: var(--brand);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -431,23 +460,23 @@ body::after {
 .md-body code:not(pre code) {
   font-family: var(--font-geist-mono), ui-monospace, monospace;
   font-size: 0.85em;
-  background: color-mix(in srgb, var(--foreground) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  border: 1px solid var(--border);
   padding: 0.1rem 0.35rem;
   border-radius: 0.375rem;
   white-space: break-spaces;
 }
-/* fenced code blocks — dark background in both themes */
+/* fenced code blocks */
 .md-body pre {
-  background: #161514;
-  color: #e8e6e1;
+  background: #141416;
+  color: #ececee;
   border-radius: 0.75rem;
   padding: 0.9rem 1rem;
   overflow-x: auto;
   font-size: 0.845rem;
   line-height: 1.6;
   margin: 0.65rem 0;
-  border: 1px solid #2e2c29;
+  border: 1px solid #26262a;
 }
 .md-body pre code {
   font-family: var(--font-geist-mono), ui-monospace, monospace;
@@ -462,7 +491,7 @@ body::after {
 
 /* ---- Plan card texture ---- */
 .plan-texture {
-  background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--foreground) 14%, transparent) 1px, transparent 0);
+  background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--foreground) 10%, transparent) 1px, transparent 0);
   background-size: 14px 14px;
   mask-image: linear-gradient(to bottom, black 0%, transparent 100%);
 }
@@ -473,23 +502,20 @@ body::after {
 }
 .voice-pulse { animation: voice-pulse 1.4s ease-in-out infinite; }
 
-/* ---- Android Agent motion & texture kit ---- */
-/* Additive, self-contained utilities (oc- prefix). Animated textures, orbs and
-   glows. All animation assignments live behind prefers-reduced-motion. */
+/* ---- Android Agent motion & texture kit (oc- prefix) ----
+   Additive, self-contained utilities kept for existing consumers. */
 
-/* Engineered grid backdrop — fine technical lattice for auth/hero surfaces.
-   Fades out toward the edges so the center stage stays clean. */
+/* Engineered grid backdrop — fine technical lattice. */
 .aa-grid {
   background-image:
-    linear-gradient(color-mix(in srgb, var(--foreground) 5%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--foreground) 5%, transparent) 1px, transparent 1px);
+    linear-gradient(color-mix(in srgb, var(--foreground) 4%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--foreground) 4%, transparent) 1px, transparent 1px);
   background-size: 44px 44px;
   mask-image: radial-gradient(ellipse 90% 70% at 50% 42%, black 30%, transparent 78%);
   -webkit-mask-image: radial-gradient(ellipse 90% 70% at 50% 42%, black 30%, transparent 78%);
 }
 
-/* Film-grain noise overlay — place inside any `relative` parent. Texture is an
-   inline SVG feTurbulence with opacity 0.05 baked into the SVG itself. */
+/* Film-grain noise overlay. */
 .oc-noise {
   position: absolute;
   inset: 0;
@@ -501,7 +527,7 @@ body::after {
   mix-blend-mode: overlay;
 }
 
-/* CRT-style scanlines + faint primary tint (decorative overlay). */
+/* CRT-style scanlines (decorative overlay). */
 .oc-scanlines {
   position: absolute;
   inset: 0;
@@ -511,48 +537,44 @@ body::after {
     repeating-linear-gradient(transparent 0 2px, rgba(0, 0, 0, 0.22) 2px 4px);
 }
 
-/* Ambient blurred color orbs — size/position them with utility classes. */
+/* Ambient blurred color orbs. */
 .oc-orb,
 .oc-orb-2,
 .oc-orb-3 {
   position: absolute;
   border-radius: 9999px;
   filter: blur(64px);
-  opacity: 0.5;
+  opacity: 0.35;
   pointer-events: none;
   will-change: transform;
 }
 .oc-orb {
-  background: radial-gradient(closest-side, rgba(224, 118, 60, 0.55), transparent 70%);
+  background: radial-gradient(closest-side, rgba(224, 118, 60, 0.4), transparent 70%);
 }
 .oc-orb-2 {
-  background: radial-gradient(closest-side, rgba(138, 154, 91, 0.4), transparent 70%);
+  background: radial-gradient(closest-side, rgba(157, 157, 164, 0.22), transparent 70%);
 }
 .oc-orb-3 {
-  background: radial-gradient(closest-side, rgba(217, 164, 65, 0.35), transparent 70%);
+  background: radial-gradient(closest-side, rgba(179, 77, 31, 0.28), transparent 70%);
 }
 
-/* Animated gradient headline text. */
+/* Gradient headline text (restrained: white → brand → white). */
 .oc-gradient-text {
-  background: linear-gradient(90deg, #ededea, #e0763c, #d9a441, #ededea);
+  background: linear-gradient(90deg, #ececee, #e0763c, #ececee);
   background-size: 300% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
-/* Pulsing orange glow border. */
+/* Pulsing glow border (quiet). */
 .oc-glow-border {
   position: relative;
   isolation: isolate;
   box-shadow:
-    0 0 0 1px rgba(224, 118, 60, 0.35),
-    0 0 24px rgba(224, 118, 60, 0.18),
-    inset 0 0 12px rgba(224, 118, 60, 0.06);
+    0 0 0 1px color-mix(in srgb, var(--brand) 28%, transparent),
+    0 0 24px color-mix(in srgb, var(--brand) 12%, transparent);
 }
-/* Helper: same glow rendered as an absolutely-positioned overlay hugging a
-   `group`-wrapped container. Defined after .oc-glow-border so its
-   position: absolute wins the cascade tie. */
 .oc-glow-overlay {
   position: absolute;
   inset: 0;
@@ -564,9 +586,9 @@ body::after {
 .oc-shimmer-text {
   background: linear-gradient(
     90deg,
-    rgba(237, 237, 234, 0.35) 25%,
-    #ededea 50%,
-    rgba(237, 237, 234, 0.35) 75%
+    rgba(157, 157, 164, 0.45) 25%,
+    #ececee 50%,
+    rgba(157, 157, 164, 0.45) 75%
   );
   background-size: 200% 100%;
   -webkit-background-clip: text;
@@ -579,7 +601,7 @@ body::after {
   display: inline-block;
   width: 0.55em;
   height: 1em;
-  background: #e0763c;
+  background: var(--brand);
   vertical-align: text-bottom;
 }
 
@@ -610,15 +632,13 @@ body::after {
   0%,
   100% {
     box-shadow:
-      0 0 0 1px rgba(224, 118, 60, 0.35),
-      0 0 24px rgba(224, 118, 60, 0.18),
-      inset 0 0 12px rgba(224, 118, 60, 0.06);
+      0 0 0 1px color-mix(in srgb, var(--brand) 28%, transparent),
+      0 0 24px color-mix(in srgb, var(--brand) 12%, transparent);
   }
   50% {
     box-shadow:
-      0 0 0 1px rgba(224, 118, 60, 0.6),
-      0 0 32px rgba(224, 118, 60, 0.32),
-      inset 0 0 16px rgba(224, 118, 60, 0.12);
+      0 0 0 1px color-mix(in srgb, var(--brand) 45%, transparent),
+      0 0 32px color-mix(in srgb, var(--brand) 20%, transparent);
   }
 }
 @keyframes oc-shimmer {
@@ -640,8 +660,6 @@ body::after {
   }
 }
 
-/* Motion opt-in: every animation assignment sits behind
-   prefers-reduced-motion: no-preference. */
 @media (prefers-reduced-motion: no-preference) {
   .oc-anim-float {
     animation: oc-float 14s ease-in-out infinite;
@@ -663,7 +681,6 @@ body::after {
   }
 }
 
-/* Safety net: hard-disable kit animations when reduced motion is requested. */
 @media (prefers-reduced-motion: reduce) {
   .oc-anim-float,
   .oc-anim-float-slow,
@@ -692,10 +709,10 @@ body::after {
   background: conic-gradient(
     from var(--gb-angle, 0deg),
     transparent 0%,
-    color-mix(in srgb, var(--primary) 55%, transparent) 12%,
+    color-mix(in srgb, var(--brand) 45%, transparent) 12%,
     transparent 26%,
     transparent 62%,
-    color-mix(in srgb, var(--primary) 30%, transparent) 78%,
+    color-mix(in srgb, var(--brand) 22%, transparent) 78%,
     transparent 92%
   );
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
@@ -713,14 +730,14 @@ body::after {
   to { --gb-angle: 360deg; }
 }
 
-/* Hover glow lift for any card / button surface. */
+/* Hover lift for any card / button surface (neutral, no orange). */
 .hover-glow {
   transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease, border-color 0.25s ease;
 }
 .hover-glow:hover {
   transform: translateY(-2px);
-  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
-  box-shadow: 0 10px 32px -12px color-mix(in srgb, var(--primary) 38%, transparent), 0 2px 8px rgba(0, 0, 0, 0.35);
+  border-color: #333338;
+  box-shadow: 0 10px 32px -12px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 .hover-glow:active { transform: translateY(0) scale(0.99); }
 
@@ -742,11 +759,11 @@ body::after {
   position: absolute;
   inset: 0;
   transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.14), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.12), transparent);
   animation: shimmer 1.6s ease-in-out infinite;
 }
 
-/* Aurora wash background — slow drifting multi-color glow. */
+/* Aurora wash background — slow drifting neutral glow. */
 .bg-aurora {
   position: absolute;
   inset: 0;
@@ -761,17 +778,17 @@ body::after {
   height: 60vw;
   border-radius: 9999px;
   filter: blur(90px);
-  opacity: 0.14;
+  opacity: 0.1;
   will-change: transform;
 }
 .bg-aurora::before {
-  background: var(--primary);
+  background: var(--brand);
   top: -18%;
   left: -12%;
   animation: aurora-a 22s ease-in-out infinite;
 }
 .bg-aurora::after {
-  background: #8b5cf6;
+  background: #26262a;
   bottom: -22%;
   right: -14%;
   animation: aurora-b 26s ease-in-out infinite reverse;
@@ -785,16 +802,16 @@ body::after {
   50% { transform: translate3d(-8%, -6%, 0) scale(0.92); }
 }
 
-/* Streaming message glow — active assistant bubbles breathe. */
+/* Streaming message glow — active assistant blocks breathe (neutral). */
 .stream-glow {
   animation: stream-glow 2.4s ease-in-out infinite;
 }
 @keyframes stream-glow {
-  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 0%, transparent); }
-  50% { box-shadow: 0 0 22px -4px color-mix(in srgb, var(--primary) 30%, transparent); }
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50% { box-shadow: 0 0 22px -6px rgba(236, 236, 238, 0.14); }
 }
 
-/* Pop-in for new chat messages (CSS fallback for non-motion mounts). */
+/* Pop-in for new chat messages. */
 .anim-pop {
   animation: anim-pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
@@ -810,7 +827,7 @@ body::after {
   to { opacity: 1; transform: translateX(0); }
 }
 
-/* Marquee for plugin logo strips. */
+/* Marquee for logo strips. */
 .marquee {
   display: flex;
   gap: 2.5rem;
@@ -824,7 +841,7 @@ body::after {
 
 /* Full-width gradient sweep on section headers. */
 .section-sweep {
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--primary) 18%, transparent), transparent);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--brand) 14%, transparent), transparent);
   background-size: 200% 100%;
   animation: oc-gradient-shift 6s ease infinite;
 }
@@ -833,13 +850,13 @@ body::after {
 .oc-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
 .oc-scroll::-webkit-scrollbar-track { background: transparent; }
 .oc-scroll::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--muted-foreground, #888) 26%, transparent);
+  background: #26262a;
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: padding-box;
 }
 .oc-scroll::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--primary) 55%, transparent);
+  background: #333338;
   background-clip: padding-box;
 }
 

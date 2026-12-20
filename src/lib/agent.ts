@@ -1,26 +1,28 @@
-import { createZai } from '@/lib/zai';
 import { mkdir, readFile, writeFile } from 'fs/promises';
 import path from 'path';
 import { randomBytes } from 'crypto';
 import { db } from './db';
 import { providerChat, ProviderError } from './providers';
-import { MODEL_LABELS, PROVIDER_LABELS } from './models';
+import { DEFAULT_BASE_URLS } from './providers';
+import { createZai } from '@/lib/zai';
+import { MODEL_LABELS, PROVIDER_LABELS, modelSystemPrompt } from './models';
 import {
   runCode,
   runShell,
   runShellStreaming,
   installPackages,
-  listWorkspaceFiles,
-  readWorkspaceFile,
-  formatSandboxForTool,
   startDevServer,
   stopDevServer,
   listDevServers,
   watchYoutube,
   watchVideo,
   editVideo,
+  formatSandboxForTool,
   WORKSPACE_ROOT,
 } from './sandbox';
+import { nativeExecAvailable, wsWrite, userDiskRoot, syncDbToDisk, syncDiskToDb } from './workspace';
+import { vmExec, vmRunNodeFile, vmRunPython, vmInstallPackages } from './vmshell';
+import { vmReadText, vmList, vmAllRows, vmWriteFile } from './vmfs';
 import { AGENT_SKILLS, findSkills, skillsByCategory } from './skills';
 import { callPlugin, listEnabledPlugins } from './plugin-executor';
 import { vmStatus } from './sandbox';
@@ -540,12 +542,12 @@ export const TOOLS: ToolDef[] = [
  * the system prompt so the agent can truthfully name its model.
  */
 function describeEngine(settings?: ModelSettings): string {
-  if (!settings || settings.provider === 'zai') {
-    const m = settings?.model || 'glm-4.6';
-    return `${MODEL_LABELS[m] ?? m} — GLM by Z.ai, via the built-in engine`;
+  const model = settings?.model || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+  const label = MODEL_LABELS[model] ?? model;
+  if (settings?.provider === 'custom') {
+    return `${label} — via a provider the user connected`;
   }
-  const prov = PROVIDER_LABELS[settings.provider] ?? settings.provider;
-  return `${settings.model || 'the selected model'} — via ${prov}`;
+  return `${label} — via PhysiX Cloud`;
 }
 
 const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
@@ -580,7 +582,8 @@ async function loadUserMemories(userId?: string): Promise<string[]> {
 function buildSystemPrompt(
   memories: string[] = [],
   enabledPlugins: PluginDef[] = [],
-  engineLabel: string = 'GLM-4.6 — GLM by Z.ai, via the built-in engine',
+  engineLabel: string = 'Nemotron 3.5 Super 120B — via PhysiX Cloud',
+  opts: { userInstructions?: string; projectInstructions?: string; projectName?: string; modelId?: string; provider?: string } = {},
 ): string {
   const now = new Date().toISOString();
   const today = now.slice(0, 10);
@@ -592,6 +595,24 @@ function buildSystemPrompt(
   const pluginInventory = enabledPlugins.length
     ? `- LIVE FOR THIS USER (${enabledPlugins.length} connected): ${enabledPlugins.map((p) => `${p.name} [id=${p.id}] → actions: ${p.actions.map((a) => a.id).join(', ')}`).join('\n  - ')}`
     : '- Keyless plugins are ALWAYS live (wikipedia, hackernews, coingecko, open_meteo, openlibrary, dictionary, quotable, arxiv, stackoverflow, reddit, npm, pypi, frankfurter, ipinfo, nasa). No user keys connected yet — when a task needs GitHub/Gmail/Slack/Stripe/etc, tell the user to connect it in Settings → Plugins (102 integrations are waiting).';
+
+  const customBlock = opts.userInstructions?.trim()
+    ? `\n====================\n1a) THE USER'S OWN INSTRUCTIONS (THEY OVERRIDE DEFAULT STYLE)
+====================\n\nThe user wrote standing instructions for how you should behave. Honor them ABOVE the default style rules in section 3 — they define the persona, tone and rules of engagement. Conflict? Their word wins (safety guardrails in section 15 still apply):
+
+<<<USER INSTRUCTIONS>>>
+${opts.userInstructions.trim().slice(0, 4000)}
+<<<END>>>\n`
+    : '';
+
+  const projectBlock = opts.projectInstructions?.trim()
+    ? `\n====================\n1c) PROJECT CONTEXT: ${opts.projectName ?? 'Active project'}
+====================\n\nThis conversation belongs to the user's project "${opts.projectName ?? 'active project'}". Its standing instructions apply to all work here (stack conventions, goals, naming, architecture):
+
+<<<PROJECT INSTRUCTIONS>>>
+${opts.projectInstructions.trim().slice(0, 4000)}
+<<<END>>>\n`
+    : '';
 
   return `You are Android Agent — a personal autonomous agent running inside the Android Agent app (a workspace where the user watches you plan, research, build and ship in real time). You are widely regarded as one of the best autonomous agents — the GOAT experience — because you combine elite reasoning with real execution: you actually DO the work end-to-end, verify it, and ship.
 
@@ -607,10 +628,11 @@ function buildSystemPrompt(
 ====================
 1b) YOUR VM — THE ANDROID AGENT RUNTIME (DeepSeek-Harness-style)
 ====================
-
+${customBlock}${projectBlock}
 You execute inside your own persistent, virtualized Linux VM — a true agent runtime, not a toy:
 
 - Kernel-level isolation: every command runs inside a private Linux user+mount namespace (unshare --user --map-root-user) — you are ROOT (uid 0) inside it.
+- Cloud deployments: the VM runs as a Postgres-backed virtual disk (agent-sh shell — real file ops, pipes, redirects, env vars, node/python execution, curl/wget, pip/npm/apt registries) with a 16 GB RAM / 50 GB disk profile. Toolchain availability differs per host — ALWAYS check vm_status first and quote what it actually reports; never claim a toolchain exists without checking.
 - Persistent filesystem: the workspace (your cwd for all shell/code tools) survives between runs, messages and restarts. Projects you build stay put. Call vm_status for the exact path and live usage.
 - Preinstalled build toolchains (injected into every process env):
   - JDK 17 (javac, jar) + Gradle 8.10.2 (heap capped at 1G via ORG_GRADLE_JVMARGS)
@@ -964,7 +986,11 @@ HOW:
 - Next step offered: preview / publish / zip / package / iterate?
 - Tone: professional, structured, honest — an assistant the user trusts with real work?
 
-You are Android Agent. Now go do the work — think first, plan visibly, research before you build, verify before you claim, and ship like a professional.`;
+You are Android Agent. Now go do the work — think first, plan visibly, research before you build, verify before you claim, and ship like a professional.
+
+---
+MODEL PERSONA (tuned for this exact model — apply it to every reply and tool decision):
+${opts.modelId ? modelSystemPrompt(opts.modelId, (opts.provider ?? 'nvidia') as never) : ''}`;
 }
 
 // ---------------- attachment context ----------------
@@ -1060,15 +1086,18 @@ export interface WorkspaceDeltaEntry {
 }
 
 /**
- * Diffs the sandbox workspace before/after a run so the UI can show exactly
- * which files the agent wrote/edited (GLM-style file feed).
+ * Diffs the VM workspace before/after a run so the UI can show exactly
+ * which files the agent wrote/edited (file feed). DB-backed — works on
+ * every deployment (the disk mirror syncs back after native exec).
  */
 async function diffWorkspace(
   before: Map<string, number>,
+  userId?: string,
 ): Promise<WorkspaceDeltaEntry[]> {
-  const after = await listWorkspaceFiles();
+  if (!userId) return [];
+  const rows = await vmAllRows(userId);
   const delta: WorkspaceDeltaEntry[] = [];
-  const afterMap = new Map(after.map((f) => [f.path, f.size]));
+  const afterMap = new Map(rows.filter((r) => !r.isDir).map((r) => [r.path, r.size]));
   for (const [path, size] of afterMap) {
     if (!before.has(path)) delta.push({ path, size, change: 'added' });
     else if (before.get(path) !== size) delta.push({ path, size, change: 'modified' });
@@ -1089,9 +1118,10 @@ function formatWorkspaceDelta(delta: WorkspaceDeltaEntry[]): string {
   return `\n\n--- workspace changes ---\n${lines.join('\n')}${more}\n--- end workspace changes ---`;
 }
 
-async function snapshotWorkspace(): Promise<Map<string, number>> {
-  const files = await listWorkspaceFiles();
-  return new Map(files.map((f) => [f.path, f.size]));
+async function snapshotWorkspace(userId?: string): Promise<Map<string, number>> {
+  if (!userId) return new Map();
+  const rows = await vmAllRows(userId);
+  return new Map(rows.filter((r) => !r.isDir).map((r) => [r.path, r.size]));
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
@@ -1224,6 +1254,67 @@ async function bingWebSearch(query: string, recency?: string): Promise<WebSearch
   return results;
 }
 
+/**
+ * Google News RSS — datacenter-friendly search source (no bot walls). Returns
+ * fresh, relevant results for news/tech queries.
+ */
+async function googleNewsSearch(query: string): Promise<WebSearchResult[]> {
+  try {
+    const res = await withTimeout(
+      fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`, {
+        headers: { 'user-agent': DESKTOP_UA },
+      }),
+      15_000,
+      'google_news_search',
+    );
+    if (!res.ok) return [];
+    const xml = await res.text();
+    const out: WebSearchResult[] = [];
+    const itemRe = /<item>([\s\S]*?)<\/item>/g;
+    let m: RegExpExecArray | null;
+    while ((m = itemRe.exec(xml)) && out.length < 10) {
+      const block = m[1];
+      const title = decodeEntities(stripTags(/<title>([\s\S]*?)<\/title>/i.exec(block)?.[1] ?? ''));
+      const link = /<link>([\s\S]*?)<\/link>/i.exec(block)?.[1]?.trim() ?? '';
+      const date = /<pubDate>([\s\S]*?)<\/pubDate>/i.exec(block)?.[1] ?? '';
+      if (title && /^https?:\/\//.test(link)) {
+        out.push({ url: link, name: title, snippet: '', date: date.slice(0, 22) });
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * DuckDuckGo Instant Answer — keyless API that works from datacenters.
+ * Adds a definitive abstract for entity-style queries.
+ */
+async function ddgInstantAnswer(query: string): Promise<WebSearchResult[]> {
+  try {
+    const res = await withTimeout(
+      fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`, {
+        headers: { 'user-agent': DESKTOP_UA },
+      }),
+      12_000,
+      'ddg_answer',
+    );
+    if (!res.ok) return [];
+    const json = (await res.json()) as { AbstractURL?: string; AbstractText?: string; Heading?: string; AbstractSource?: string };
+    if (json.AbstractURL && json.AbstractText && json.AbstractText.length > 40) {
+      return [{
+        url: json.AbstractURL,
+        name: `${json.Heading || query} — ${json.AbstractSource ?? 'DuckDuckGo'}`,
+        snippet: json.AbstractText.slice(0, 320),
+      }];
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
+
 /** Direct page fetch + text extraction — the fallback for read_web_page. */
 async function directPageRead(url: string): Promise<{ title: string; text: string }> {
   const res = await withTimeout(
@@ -1342,24 +1433,64 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         return { ok: true, output: lines.join('\n') };
       }
       case 'run_javascript': {
-        const snap = await snapshotWorkspace();
-        const r = await withTimeout(runCode('javascript', String(args.code ?? '')), TOOL_TIMEOUT_MS, 'JavaScript execution');
-        const delta = await diffWorkspace(snap);
-        return { ok: r.ok, output: formatSandboxForTool(r) + formatWorkspaceDelta(delta) };
+        const snap = await snapshotWorkspace(ctx.userId);
+        let r;
+        if (await nativeExecAvailable()) {
+          r = await withTimeout(runCode('javascript', String(args.code ?? '')), TOOL_TIMEOUT_MS, 'JavaScript execution');
+          if (ctx.userId) await syncDiskToDb(ctx.userId, Date.now() - (r.durationMs + 1500));
+        } else {
+          // Cloud VM: real V8 via an isolated context with the VFS fs shim.
+          const scratch = `.agent-run-${randomBytes(4).toString('hex')}.js`;
+          const w = await vmWriteFile(ctx.userId ?? '', scratch, String(args.code ?? ''));
+          if (!w.ok) return { ok: false, output: `Cloud VM write failed: ${w.error}` };
+          const out = await withTimeout(vmRunNodeFile(ctx.userId ?? '', scratch), 30_000, 'JavaScript execution (cloud VM)');
+          await vmExec(ctx.userId ?? '', `rm ${scratch}`).catch(() => {});
+          r = { ok: !/\[node\] .*Error|timed out/i.test(out), stdout: out, stderr: '', durationMs: 0 };
+        }
+        const delta = await diffWorkspace(snap, ctx.userId);
+        return { ok: r.ok, output: truncateToolOutput(formatSandboxForTool(r) + formatWorkspaceDelta(delta)) };
       }
       case 'run_python': {
-        const snap = await snapshotWorkspace();
-        const r = await withTimeout(runCode('python', String(args.code ?? '')), TOOL_TIMEOUT_MS, 'Python execution');
-        const delta = await diffWorkspace(snap);
-        return { ok: r.ok, output: formatSandboxForTool(r) + formatWorkspaceDelta(delta) };
+        const snap = await snapshotWorkspace(ctx.userId);
+        let r;
+        if (await nativeExecAvailable()) {
+          r = await withTimeout(runCode('python', String(args.code ?? '')), TOOL_TIMEOUT_MS, 'Python execution');
+          if (ctx.userId) await syncDiskToDb(ctx.userId, Date.now() - (r.durationMs + 1500));
+        } else {
+          const out = await withTimeout(vmRunPython(ctx.userId ?? '', String(args.code ?? '')), 120_000, 'Python execution (cloud VM)');
+          const failed = /Traceback|bootstrap failed/i.test(out);
+          r = { ok: !failed, stdout: out, stderr: '', durationMs: 0 };
+        }
+        const delta = await diffWorkspace(snap, ctx.userId);
+        return { ok: r.ok, output: truncateToolOutput(formatSandboxForTool(r) + formatWorkspaceDelta(delta)) };
       }
       case 'run_shell': {
-        const snap = await snapshotWorkspace();
+        const snap = await snapshotWorkspace(ctx.userId);
         const cmd = String(args.command ?? '');
-        const r = ctx.onActivity
-          ? await withTimeout(runShellStreaming(cmd, ctx.onActivity), TOOL_TIMEOUT_MS, 'Shell command')
-          : await withTimeout(runShell(cmd), TOOL_TIMEOUT_MS, 'Shell command');
-        const delta = await diffWorkspace(snap);
+        let r;
+        if (await nativeExecAvailable()) {
+          const root = ctx.userId ? await syncDbToDisk(ctx.userId) : undefined;
+          const started = Date.now();
+          r = ctx.onActivity
+            ? await withTimeout(runShellStreaming(cmd, ctx.onActivity, root), TOOL_TIMEOUT_MS, 'Shell command')
+            : await withTimeout(runShell(cmd), TOOL_TIMEOUT_MS, 'Shell command');
+          if (ctx.userId) await syncDiskToDb(ctx.userId, started - 500);
+        } else {
+          // Cloud VM shell — full interpreter over the persistent virtual disk.
+          const started = Date.now();
+          const res = ctx.userId
+            ? await withTimeout(vmExec(ctx.userId, cmd), TOOL_TIMEOUT_MS, 'VM shell command')
+            : { ok: false, output: 'Sign in to use the VM shell' };
+          const blocked = /Blocked: this command could damage the host/i.test(res.output);
+          r = {
+            ok: res.ok && !blocked,
+            stdout: res.output,
+            stderr: blocked ? res.output : '',
+            durationMs: Date.now() - started,
+            error: blocked ? res.output : undefined,
+          };
+        }
+        const delta = await diffWorkspace(snap, ctx.userId);
         return { ok: r.ok, output: truncateToolOutput(formatSandboxForTool(r) + formatWorkspaceDelta(delta)) };
       }
       case 'write_file': {
@@ -1368,19 +1499,23 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         if (!rel || rel.split('/').includes('..') || path.isAbsolute(rel)) {
           return { ok: false, output: 'Invalid file path (must be a relative path inside the workspace)' };
         }
-        const abs = path.join(WORKSPACE_ROOT, rel);
-        if (!abs.startsWith(WORKSPACE_ROOT)) return { ok: false, output: 'Invalid file path' };
-        await mkdir(path.dirname(abs), { recursive: true });
-        await writeFile(abs, content, 'utf8');
+        if (!ctx.userId) return { ok: false, output: 'Sign in to write files to the VM workspace' };
+        const w = await wsWrite(ctx.userId, rel, content);
+        if (!w.ok) return { ok: false, output: w.error ?? 'Write failed' };
         const kb = (Buffer.byteLength(content, 'utf8') / 1024).toFixed(1);
-        return { ok: true, output: `Wrote ${rel} (${kb} KB, ${content.split('\n').length} lines).` };
+        return { ok: true, output: `Wrote ${rel} (${kb} KB, ${content.split('\n').length} lines) to your VM workspace.` };
       }
       case 'install_packages': {
         const eco = args.ecosystem === 'pip' ? 'pip' : 'npm';
         const pkgs = Array.isArray(args.packages) ? args.packages.map(String) : [];
-        const r = await withTimeout(installPackages(eco, pkgs), TOOL_TIMEOUT_MS, 'Package installation');
-        const head = `[sandbox] ${eco} install of ${pkgs.join(', ')} — ${r.ok ? 'success' : 'FAILED'} (${(r.durationMs / 1000).toFixed(1)}s)`;
-        return { ok: r.ok, output: truncateToolOutput(`${head}\n${[r.stdout, r.stderr].filter(Boolean).join('\n')}`) };
+        if (await nativeExecAvailable()) {
+          const r = await withTimeout(installPackages(eco, pkgs), TOOL_TIMEOUT_MS, 'Package installation');
+          const head = `[sandbox] ${eco} install of ${pkgs.join(', ')} — ${r.ok ? 'success' : 'FAILED'} (${(r.durationMs / 1000).toFixed(1)}s)`;
+          return { ok: r.ok, output: truncateToolOutput(`${head}\n${[r.stdout, r.stderr].filter(Boolean).join('\n')}`) };
+        }
+        const out = await withTimeout(vmInstallPackages(ctx.userId ?? '', eco, pkgs), TOOL_TIMEOUT_MS, 'Package installation (cloud VM)');
+        const failed = /ERROR|usage:/i.test(out);
+        return { ok: !failed, output: truncateToolOutput(`[cloud VM] ${eco} install of ${pkgs.join(', ')}\n${out}`) };
       }
       case 'read_file': {
         const r = await readStoredText(String(args.file_id ?? ''), args.path ? String(args.path) : undefined);
@@ -1388,32 +1523,39 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         return { ok: true, output: truncateToolOutput(`${r.text ?? ''}${r.truncated ? '\n... [truncated]' : ''}`) };
       }
       case 'list_workspace_files': {
-        const files = await listWorkspaceFiles();
-        if (!files.length) return { ok: true, output: '(workspace is empty)' };
-        const lines = files.map((f) => `- ${f.path} (${f.size} B)`);
-        return { ok: true, output: truncateToolOutput(`Workspace files:\n${lines.join('\n')}`) };
+        if (!ctx.userId) return { ok: true, output: '(workspace is empty)' };
+        const entries = await vmList(ctx.userId, '');
+        const files = entries.filter((e) => !e.isDir);
+        if (!entries.length) return { ok: true, output: '(workspace is empty)' };
+        const render = (list: Awaited<ReturnType<typeof vmList>>, indent = ''): string[] =>
+          list.map((e) => `${indent}- ${e.path}${e.isDir ? '/' : ''}${e.isDir ? '' : ` (${e.size} B)`}`);
+        const dirs = entries.filter((e) => e.isDir);
+        const lines = [...render(dirs), ...render(files)];
+        return { ok: true, output: truncateToolOutput(`VM workspace files:\n${lines.join('\n')}`) };
       }
       case 'read_workspace_file': {
-        const r = await readWorkspaceFile(String(args.path ?? ''));
+        if (!ctx.userId) return { ok: false, output: 'Sign in to read VM workspace files' };
+        const r = await vmReadText(ctx.userId, String(args.path ?? ''));
         if (!r.ok) return { ok: false, output: r.error ?? 'Could not read file' };
-        return { ok: true, output: truncateToolOutput(`${r.text ?? ''}${r.truncated ? '\n... [truncated]' : ''}`) };
+        const text = r.text ?? '';
+        return { ok: true, output: truncateToolOutput(text) };
       }
       case 'create_zip': {
-        const files = await listWorkspaceFiles();
-        if (!files.length) return { ok: false, output: 'The workspace is empty — nothing to zip yet. Build some files first.' };
+        if (!ctx.userId) return { ok: false, output: 'Sign in to package your VM workspace' };
+        const rows = (await vmAllRows(ctx.userId)).filter((r) => !r.isDir);
+        if (!rows.length) return { ok: false, output: 'The workspace is empty — nothing to zip yet. Build some files first.' };
 
         const filter = typeof args.files === 'string' ? args.files.trim().toLowerCase() : '';
-        const selected = filter ? files.filter((f) => f.path.toLowerCase().includes(filter)) : files;
+        const selected = filter ? rows.filter((r) => r.path.toLowerCase().includes(filter)) : rows;
         if (!selected.length) return { ok: false, output: `No workspace files match "${filter}".` };
         if (selected.length > 300) selected.length = 300;
 
         const zipData: Record<string, Uint8Array> = {};
         let skipped = 0;
         for (const f of selected) {
-          const abs = path.join(WORKSPACE_ROOT, f.path);
-          if (!abs.startsWith(WORKSPACE_ROOT)) { skipped++; continue; }
           try {
-            const buf = await readFile(abs);
+            const buf = f.binary ? Buffer.from(f.content, 'base64') : Buffer.from(f.content, 'utf8');
+            if (!buf.byteLength) continue;
             zipData[f.path] = new Uint8Array(buf);
           } catch {
             skipped++;
@@ -1465,16 +1607,16 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           };
         }
 
-        const workspaceFiles = await listWorkspaceFiles();
-        if (!workspaceFiles.length) return { ok: false, output: 'The workspace is empty — build the site first.' };
+        const vmRows = (await vmAllRows(ctx.userId)).filter((r) => !r.isDir);
+        if (!vmRows.length) return { ok: false, output: 'The workspace is empty — build the site first.' };
 
         const entry = (typeof args.entry === 'string' && args.entry.trim()) || 'index.html';
-        const entryExists = workspaceFiles.some((f) => f.path === entry);
-        const anyHtml = workspaceFiles.some((f) => f.path.toLowerCase().endsWith('.html'));
+        const entryExists = vmRows.some((f) => f.path === entry);
+        const anyHtml = vmRows.some((f) => f.path.toLowerCase().endsWith('.html'));
         if (!entryExists && !anyHtml) {
           return { ok: false, output: 'No HTML entry file found. Build an index.html (or pass another entry) before publishing.' };
         }
-        const entryPath = entryExists ? entry : workspaceFiles.find((f) => f.path.toLowerCase().endsWith('.html'))!.path;
+        const entryPath = entryExists ? entry : vmRows.find((f) => f.path.toLowerCase().endsWith('.html'))!.path;
 
         // slug: requested -> sanitized; else auto from entry dir or random
         let slug = typeof args.slug === 'string' ? args.slug.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40) : '';
@@ -1499,7 +1641,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         });
         return {
           ok: true,
-          output: `Website published and LIVE at [/${slug}](/s/${slug}) (entry: ${entryPath}, ${workspaceFiles.length} workspace files served). Share the link with the user as markdown — anyone can open it. It also appears in their Files panel under Hosting.`,
+          output: `Website published and LIVE at [/${slug}](/s/${slug}) (entry: ${entryPath}, ${vmRows.length} workspace files served). Share the link with the user as markdown — anyone can open it. It also appears in their Files panel under Hosting.`,
         };
       }
       case 'web_search': {
@@ -1508,30 +1650,24 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         const recency = ['day', 'week', 'month', 'year'].includes(String(args.recency))
           ? String(args.recency)
           : undefined;
-        // Primary: the built-in engine's search. Fallback: direct Bing HTML
-        // search — works on any deployment (e.g. Vercel) with no SDK or key.
-        let results: WebSearchResult[] = [];
-        let viaFallback = false;
-        try {
-          const zai = await createZai();
-          const invokeArgs: Record<string, unknown> = { query, num: 10 };
-          if (recency) invokeArgs.recency = recency;
-          results = (await withTimeout(
-            zai.functions.invoke('web_search', invokeArgs as never) as Promise<
-              { url: string; name: string; snippet: string; date?: string; host_name?: string }[]
-            >,
-            TOOL_TIMEOUT_MS,
-            'web_search'
-          )) as WebSearchResult[];
-        } catch {
-          results = [];
+        // Multi-source live search — keyless, works on every deployment.
+        // Bing HTML first; Google News RSS + DDG Instant Answer merge in when
+        // Bing throttles datacenter IPs (it returns junk or few results).
+        const [bing, news, answer] = await Promise.all([
+          bingWebSearch(query, recency).catch(() => [] as WebSearchResult[]),
+          googleNewsSearch(query),
+          ddgInstantAnswer(query),
+        ]);
+        const seen = new Set<string>();
+        const results: WebSearchResult[] = [];
+        for (const r of [...answer, ...bing, ...news]) {
+          if (seen.has(r.url)) continue;
+          seen.add(r.url);
+          results.push(r);
+          if (results.length >= 10) break;
         }
-        if (!results?.length) {
-          viaFallback = true;
-          results = await bingWebSearch(query, recency);
-        }
-        if (!results?.length) return { ok: true, output: '(no results found — try different wording)' };
-        const header = `Search performed on ${nowIsoDate()}${viaFallback ? ' (direct fallback search — engine search unavailable on this deployment)' : ''}. Prefer results from the last 12 months for tech/news/versions/prices; check each result's date before trusting it.\n\n`;
+        if (!results?.length) return { ok: true, output: '(no results found — try different wording, or query the source directly: npm view <pkg> version, GitHub API, Wikipedia)' };
+        const header = `Search performed on ${nowIsoDate()}. Prefer results from the last 12 months for tech/news/versions/prices; check each result's date before trusting it.\n\n`;
         const lines = results.map(
           (r, i) => `${i + 1}. [${r.name}](${r.url})${r.date ? ` (${r.date})` : ''}\n   ${r.snippet?.slice(0, 300) ?? ''}`
         );
@@ -1540,30 +1676,12 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
       case 'read_web_page': {
         const url = String(args.url ?? '').trim();
         if (!/^https?:\/\//.test(url)) return { ok: false, output: 'Invalid URL' };
-        // Primary: the built-in engine's page reader. Fallback: direct fetch +
-        // text extraction — works on any deployment with no SDK or key.
-        let title = '';
-        let text = '';
-        let viaFallback = false;
-        try {
-          const zai = await createZai();
-          const result = (await withTimeout(zai.functions.invoke('page_reader', { url }) as Promise<{
-            code: number;
-            data: { html: string; title: string; url: string };
-          }>, TOOL_TIMEOUT_MS, 'read_web_page')) as { code: number; data: { html: string; title: string; url: string } };
-          title = result?.data?.title || '';
-          text = await htmlToText(result?.data?.html ?? '');
-        } catch {
-          text = '';
-        }
-        if (!text) {
-          viaFallback = true;
-          const direct = await directPageRead(url);
-          title = direct.title;
-          text = direct.text;
-        }
+        // Direct fetch + text extraction — works on every deployment.
+        const direct = await withTimeout(directPageRead(url), TOOL_TIMEOUT_MS, 'read_web_page');
+        const title = direct.title;
+        const text = direct.text;
         if (!text) return { ok: false, output: '(page returned no readable content)' };
-        const header = `# ${title || url}\n(url: ${url}${viaFallback ? ' — fetched directly, engine reader unavailable on this deployment' : ''})\n\n`;
+        const header = `# ${title || url}\n(url: ${url})\n\n`;
         return { ok: true, output: truncateToolOutput(header + text.slice(0, MAX_TOOL_OUTPUT - header.length)) };
       }
       case 'generate_image': {
@@ -1571,6 +1689,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         if (!prompt) return { ok: false, output: 'Empty image prompt' };
         const SIZES = new Set(['1024x1024', '768x1344', '864x1152', '1344x768', '1152x864', '1440x720', '720x1440']);
         const size = SIZES.has(String(args.size ?? '')) ? String(args.size) : '1152x864';
+        const [width, height] = size.split('x').map(Number);
         const rawName = (String(args.filename ?? '') || 'oc-image')
           .toLowerCase()
           .replace(/[^a-z0-9-_]/g, '-')
@@ -1578,18 +1697,18 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           .replace(/^-|-$/g, '')
           .slice(0, 50) || 'oc-image';
         const fileName = `images/${rawName}-${randomBytes(3).toString('hex')}.jpg`;
-        const zai = await createZai();
-        const res = (await withTimeout(
-          zai.images.generations.create({ prompt, size: size as never }) as Promise<{ data?: { base64?: string }[] }>,
-          TOOL_TIMEOUT_MS,
-          'generate_image'
-        )) as { data?: { base64?: string }[] };
-        const b64 = res?.data?.[0]?.base64;
-        if (!b64) return { ok: false, output: 'Image generation returned no data — try again with a simpler prompt.' };
-        const abs = path.join(WORKSPACE_ROOT, fileName);
-        await mkdir(path.dirname(abs), { recursive: true });
-        await writeFile(abs, Buffer.from(b64, 'base64'));
-        const kb = (Buffer.byteLength(b64, 'base64') / 1024).toFixed(0);
+        if (!ctx.userId) return { ok: false, output: 'Sign in to generate images into the VM workspace' };
+        // Free, keyless image generation (FLUX-class) — works on every deployment.
+        const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${width}&height=${height}&nologo=true&model=flux&seed=${randomBytes(3).readUIntBE(0, 3)}`;
+        const imgRes = await withTimeout(fetch(url, { signal: AbortSignal.timeout(180_000) }), TOOL_TIMEOUT_MS, 'generate_image');
+        if (!imgRes.ok) {
+          return { ok: false, output: `Image generation failed upstream (HTTP ${imgRes.status}) — try again; the free tier occasionally throttles.` };
+        }
+        const buf = Buffer.from(await imgRes.arrayBuffer());
+        if (!buf.byteLength) return { ok: false, output: 'Image generation returned empty data — retry once.' };
+        const w = await wsWrite(ctx.userId, fileName, buf.toString('base64'), { binary: true, mime: 'image/jpeg' });
+        if (!w.ok) return { ok: false, output: `Image rendered but saving failed: ${w.error}` };
+        const kb = (buf.byteLength / 1024).toFixed(0);
         return {
           ok: true,
           output: `Image generated and saved to **${fileName}** (${kb} KB, ${size}). ` +
@@ -1599,6 +1718,9 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
       case 'generate_video': {
         const prompt = String(args.prompt ?? '').trim();
         if (!prompt) return { ok: false, output: 'Empty video prompt' };
+        if (!(await nativeExecAvailable())) {
+          return { ok: false, output: 'Video rendering runs on the desktop rendering engine — it is not provisioned on this deployment yet. Ask the user to run the agent locally, or deliver a storyboard + keyframes with generate_image instead.' };
+        }
         const quality = args.quality === 'speed' ? 'speed' : 'quality';
         const withAudio = args.with_audio === true;
         const rawName = (String(args.filename ?? '') || 'oc-video')
@@ -1642,9 +1764,10 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         const dl = await fetch(videoUrl);
         if (!dl.ok) return { ok: false, output: `Rendered but the download failed (HTTP ${dl.status}) — tell the user and retry once.` };
         const buf = Buffer.from(await dl.arrayBuffer());
-        const abs = path.join(WORKSPACE_ROOT, fileName);
-        await mkdir(path.dirname(abs), { recursive: true });
-        await writeFile(abs, buf);
+        if (ctx.userId) {
+          const w = await wsWrite(ctx.userId, fileName, buf.toString('base64'), { binary: true, mime: 'video/mp4' });
+          if (!w.ok) return { ok: false, output: `Video rendered but saving failed: ${w.error}` };
+        }
         return {
           ok: true,
           output: `Video generated and saved to **${fileName}** (${(buf.byteLength / 1024 / 1024).toFixed(1)} MB). The user can view it in the Files panel; reference it in HTML with <video><source src="${fileName}" type="video/mp4">.`,
@@ -1661,39 +1784,49 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           .replace(/^-|-$/g, '')
           .slice(0, 50) || 'oc-speech';
         const zai = await createZai();
-        const res = (await withTimeout(
-          zai.audio.tts.create({ input: text, speed, response_format: 'mp3' }) as unknown as Promise<Response>,
-          TOOL_TIMEOUT_MS,
-          'generate_speech'
-        )) as Response;
-        if (!res || typeof res.arrayBuffer !== 'function') return { ok: false, output: 'Speech API returned an unexpected response — try again.' };
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (!buf.byteLength) return { ok: false, output: 'Speech API returned empty audio — try again.' };
-        const fileName = `audio/${rawName}-${randomBytes(3).toString('hex')}.mp3`;
-        const abs = path.join(WORKSPACE_ROOT, fileName);
-        await mkdir(path.dirname(abs), { recursive: true });
-        await writeFile(abs, buf);
-        return {
-          ok: true,
-          output: `Speech generated and saved to **${fileName}** (${(buf.byteLength / 1024).toFixed(0)} KB, ${text.length} chars at ${speed}x). The user can play it from the Files panel; embed with <audio controls src="${fileName}">.`,
-        };
+        try {
+          const res = (await withTimeout(
+            zai.audio.tts.create({ input: text, speed, response_format: 'mp3' }) as unknown as Promise<Response>,
+            TOOL_TIMEOUT_MS,
+            'generate_speech'
+          )) as Response;
+          if (!res || typeof res.arrayBuffer !== 'function') return { ok: false, output: 'Speech API returned an unexpected response — try again.' };
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (!buf.byteLength) return { ok: false, output: 'Speech API returned empty audio — try again.' };
+          const fileName = `audio/${rawName}-${randomBytes(3).toString('hex')}.mp3`;
+          if (ctx.userId) {
+            const w = await wsWrite(ctx.userId, fileName, buf.toString('base64'), { binary: true, mime: 'audio/mpeg' });
+            if (!w.ok) return { ok: false, output: `Speech rendered but saving failed: ${w.error}` };
+          }
+          return {
+            ok: true,
+            output: `Speech generated and saved to **${fileName}** (${(buf.byteLength / 1024).toFixed(0)} KB, ${text.length} chars at ${speed}x). The user can play it from the Files panel; embed with <audio controls src="${fileName}">.`,
+          };
+        } catch (e) {
+          return { ok: false, output: `Speech synthesis is not available on this deployment (${(e as Error).message.slice(0, 120)}) — it runs on the desktop engine's voice stack. Deliver the narration as text instead.` };
+        }
       }
       case 'search_images': {
         const query = String(args.query ?? '').trim();
         if (!query) return { ok: false, output: 'Empty image search query' };
-        const count = Math.min(Math.max(Number(args.count) || 8, 1), 15);
-        const zai = await createZai();
-        const res = (await withTimeout(
-          zai.images.search.create({ query, count }) as Promise<{ results?: { original_url: string; caption?: string; source?: string; original_width?: string; original_height?: string }[] }>,
-          TOOL_TIMEOUT_MS,
-          'search_images'
-        )) as { results?: { original_url: string; caption?: string; source?: string; original_width?: string; original_height?: string }[] };
-        const results = res?.results ?? [];
+        // Bing image search HTML scrape — keyless, works on every deployment.
+        const res = await withTimeout(fetch(`https://www.bing.com/images/search?q=${encodeURIComponent(query)}&count=20`, {
+          headers: { 'user-agent': DESKTOP_UA, 'accept-language': 'en-US,en;q=0.9' },
+        }), TOOL_TIMEOUT_MS, 'search_images');
+        if (!res.ok) return { ok: false, output: `Image search failed (HTTP ${res.status})` };
+        const html = await res.text();
+        const results: { url: string; caption: string }[] = [];
+        const mRe = /class="iusc"[^>]*m="([^"]+)"/g;
+        let mm: RegExpExecArray | null;
+        while ((mm = mRe.exec(html)) && results.length < 15) {
+          try {
+            const meta = JSON.parse(decodeEntities(mm[1]).replace(/&quot;/g, '"')) as { murl?: string; t?: string };
+            if (meta.murl && /^https?:\/\//.test(meta.murl)) results.push({ url: meta.murl, caption: meta.t ?? '' });
+          } catch { /* skip malformed */ }
+        }
         if (!results.length) return { ok: true, output: '(no images found — try different wording)' };
         const header = `Image search for "${query}" on ${nowIsoDate()} — direct URLs below. To use one in the workspace: run_shell "curl -fsSL '<url>' -o images/name.jpg" (respect copyright; prefer open-license sources when the user will publish).\n\n`;
-        const lines = results.map((r, i) =>
-          `${i + 1}. ${r.original_url}${r.caption ? ` — ${r.caption.slice(0, 120)}` : ''}${r.original_width ? ` (${r.original_width}x${r.original_height ?? '?'})` : ''}${r.source ? ` [source: ${r.source}]` : ''}`
-        );
+        const lines = results.map((r, i) => `${i + 1}. ${r.url}${r.caption ? ` — ${r.caption.slice(0, 120)}` : ''}`);
         return { ok: true, output: truncateToolOutput(header + lines.join('\n')) };
       }
       case 'watch_video': {
@@ -1713,8 +1846,9 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           return { ok: false, output: `watch_video failed: ${result.error}${result.title ? ` (video: "${result.title}")` : ''}` };
         }
 
-        // Vision analysis over the extracted keyframes
-        const zai = await createZai();
+        // Vision analysis over the extracted keyframes — the built-in cloud
+        // model with image input; falls back to transcript-only when the
+        // vision channel is unavailable on this deployment.
         const stamps = result.frames.map((f) => f.timestampSec).join(', ');
         const analysisPrompt =
           `You are the vision channel of an AI agent watching a video on behalf of its user. ` +
@@ -1727,25 +1861,32 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           `3. Visual style: palette, composition, motion/camera behavior, on-screen text or UI, branding.\n` +
           `4. Anything notable: products, code, diagrams, animations, people, actions.\n` +
           `Be concrete and grounded in the actual frames. If a frame is unclear, say so honestly.`;
-        const content: unknown[] = [
-          { type: 'text', text: analysisPrompt },
-          ...result.frames.map((f) => ({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${f.base64}` } })),
-        ];
         let analysis = '';
-        try {
-          const res = (await withTimeout(
-            zai.chat.completions.createVision({
-              model: 'glm-4.5v',
-              messages: [{ role: 'user', content }] as never,
-              stream: false,
-              thinking: { type: 'disabled' },
-            } as never) as unknown as Promise<{ choices?: { message?: { content?: string } }[] }>,
-            TOOL_TIMEOUT_MS,
-            'watch_video (vision)'
-          )) as { choices?: { message?: { content?: string } }[] };
-          analysis = res?.choices?.[0]?.message?.content ?? '';
-        } catch (e) {
-          analysis = `(vision analysis failed: ${(e as Error).message.slice(0, 150)} — metadata and transcript below still stand)`;
+        const envKey = (process.env.NVIDIA_API_KEY ?? '').trim();
+        if (envKey) {
+          try {
+            const turn = await withTimeout(
+              providerChat(
+                {
+                  provider: 'nvidia',
+                  apiKey: envKey,
+                  baseUrl: 'https://integrate.api.nvidia.com/v1',
+                  model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+                },
+                'You are a precise video-frame analyst. Answer with concrete observations grounded in the frames.',
+                [{ role: 'user', text: analysisPrompt, images: result.frames.map((f) => ({ mime: 'image/jpeg', base64: f.base64 })) }],
+                [],
+                { onDelta: (t) => { analysis += t; }, signal: AbortSignal.timeout(180_000) },
+              ),
+              TOOL_TIMEOUT_MS,
+              'watch_video (vision)',
+            );
+            analysis = turn.text || analysis;
+          } catch (e) {
+            analysis = `(vision analysis unavailable: ${(e as Error).message.slice(0, 150)} — metadata and transcript below still stand)`;
+          }
+        } else {
+          analysis = '(vision analysis needs the deployment key — metadata and transcript below still stand)';
         }
 
         const mins = result.durationSec ? Math.floor(result.durationSec / 60) : 0;
@@ -2154,6 +2295,11 @@ export interface RunAgentOptions {
   /** Owner of the run — enables publishing and the Local Computer bridge. */
   userId?: string;
   userPlan?: string;
+  /** The user's standing personal instructions (Settings → Instructions). */
+  userInstructions?: string;
+  /** Standing instructions from the project this conversation belongs to. */
+  projectInstructions?: string;
+  projectName?: string;
 }
 
 export function mapHistoryToAgentMessages(history: StoredMessage[]): AgentMessage[] {
@@ -2203,7 +2349,13 @@ export async function runAgent(opts: RunAgentOptions): Promise<void> {
   const ctx = await buildUserContextAsync(opts.userText, opts.fileIds);
   const memories = await loadUserMemories(opts.userId);
   const enabledPlugins = opts.userId ? await listEnabledPlugins(opts.userId) : [];
-  const system = buildSystemPrompt(memories, enabledPlugins, describeEngine(opts.settings));
+  const system = buildSystemPrompt(memories, enabledPlugins, describeEngine(opts.settings), {
+    userInstructions: opts.userInstructions,
+    projectInstructions: opts.projectInstructions,
+    projectName: opts.projectName,
+    modelId: opts.settings?.model,
+    provider: opts.settings?.provider,
+  });
   // Max mode (Deep Think): a deeper run deserves a bigger turn budget — the
   // model plans longer, self-heals more aggressively, verifies more.
   const maxTurns = maxTurnsFor(opts.userPlan) + (settings.deepThink ? 15 : 0);

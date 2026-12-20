@@ -1,17 +1,27 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { motion } from "framer-motion";
+import "@xterm/xterm/css/xterm.css";
+import { Terminal as XTerm } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import type { OnMount } from "@monaco-editor/react";
 import {
   Archive,
   ArrowLeft,
   Check,
   ChevronRight,
   Clock,
+  Cloud,
+  Download,
   ExternalLink,
+  FileCode,
+  FilePlus2,
   FileText,
   Film,
   FolderOpen,
+  FolderPlus,
   Globe,
   Image as ImageIcon,
   Loader2,
@@ -26,8 +36,10 @@ import {
   Smartphone,
   Sparkles,
   Square,
+  SquareTerminal,
   Terminal,
   TerminalSquare,
+  Trash2,
   Waypoints,
   X,
   type LucideIcon,
@@ -40,6 +52,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -51,6 +64,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { authHeaders } from "@/lib/auth-token";
 import type { AttachmentRef, SandboxLanguage, ZipEntryInfo } from "@/lib/types";
 import { HostingDialog } from "@/components/agent/HostingDialog";
 import {
@@ -65,6 +79,268 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function base64ToBlob(b64: string, mime: string): Blob {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+/** Public URL for a VM file (same-user session, correct mime). */
+function vmServeUrl(path: string): string {
+  return `/api/vm/serve/${path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+// ---------------------------------------------------------------------------
+// VM contracts (client side mirrors of /api/vm/*)
+// ---------------------------------------------------------------------------
+
+type VmMode = "native" | "cloud";
+
+interface VmStatusPayload {
+  mode: VmMode;
+  profile?: { ramGb: number; diskGb: number; cores: number };
+  vm?: { usedBytes: number; files: number; quotaBytes: number };
+}
+
+interface VmFileEntry {
+  path: string;
+  isDir: boolean;
+  size: number;
+  binary: boolean;
+  mime: string | null;
+  updatedAt?: string;
+}
+
+interface VmTreeResponse {
+  used?: number;
+  quotaBytes?: number;
+  count?: number;
+  tree: VmFileEntry[];
+}
+
+interface VmFileContentResponse {
+  ok: boolean;
+  content?: string;
+  binary?: boolean;
+  mime?: string | null;
+  size?: number;
+  error?: string;
+}
+
+interface VmExecResponse {
+  mode: VmMode;
+  ok: boolean;
+  output: string;
+  cwd?: string;
+  exitCode?: number;
+  timedOut?: boolean;
+}
+
+/** Shared, cached VM status — fetched once per browser session. */
+let vmStatusCache: VmStatusPayload | null = null;
+let vmStatusPromise: Promise<VmStatusPayload | null> | null = null;
+
+async function fetchVmStatus(): Promise<VmStatusPayload | null> {
+  if (vmStatusCache) return vmStatusCache;
+  if (!vmStatusPromise) {
+    vmStatusPromise = fetch("/api/vm/status", {
+      cache: "no-store",
+      headers: authHeaders(),
+    })
+      .then((res) => (res.ok ? (res.json() as Promise<VmStatusPayload>) : null))
+      .then((data) => {
+        vmStatusCache = data;
+        return data;
+      })
+      .catch(() => null)
+      .finally(() => {
+        vmStatusPromise = null;
+      });
+  }
+  return vmStatusPromise;
+}
+
+function useVmStatus(): { status: VmStatusPayload | null; resolved: boolean } {
+  const [status, setStatus] = useState<VmStatusPayload | null>(vmStatusCache);
+  const [resolved, setResolved] = useState<boolean>(vmStatusCache !== null);
+  useEffect(() => {
+    let alive = true;
+    void fetchVmStatus().then((s) => {
+      if (!alive) return;
+      setStatus(s);
+      setResolved(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return { status, resolved };
+}
+
+type VmMediaKind = "image" | "video" | "audio";
+
+const VM_MEDIA_EXTS: Record<string, VmMediaKind> = {
+  jpg: "image",
+  jpeg: "image",
+  png: "image",
+  gif: "image",
+  webp: "image",
+  svg: "image",
+  bmp: "image",
+  ico: "image",
+  mp4: "video",
+  webm: "video",
+  mov: "video",
+  m4v: "video",
+  mkv: "video",
+  mp3: "audio",
+  wav: "audio",
+  ogg: "audio",
+  m4a: "audio",
+  flac: "audio",
+};
+
+function vmMediaKind(entry: { path: string; mime?: string | null }): VmMediaKind | null {
+  const m = entry.mime ?? "";
+  if (m.startsWith("image/")) return "image";
+  if (m.startsWith("video/")) return "video";
+  if (m.startsWith("audio/")) return "audio";
+  const ext = entry.path.split(".").pop()?.toLowerCase() ?? "";
+  return VM_MEDIA_EXTS[ext] ?? null;
+}
+
+const MONACO_LANG_BY_EXT: Record<string, string> = {
+  js: "javascript",
+  jsx: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  ts: "typescript",
+  tsx: "typescript",
+  html: "html",
+  htm: "html",
+  css: "css",
+  scss: "scss",
+  less: "less",
+  json: "json",
+  md: "markdown",
+  markdown: "markdown",
+  py: "python",
+  rb: "ruby",
+  go: "go",
+  rs: "rust",
+  java: "java",
+  c: "c",
+  h: "c",
+  cpp: "cpp",
+  hpp: "cpp",
+  cs: "csharp",
+  php: "php",
+  sh: "shell",
+  bash: "shell",
+  zsh: "shell",
+  yml: "yaml",
+  yaml: "yaml",
+  xml: "xml",
+  svg: "xml",
+  sql: "sql",
+  toml: "ini",
+  ini: "ini",
+  env: "ini",
+};
+
+function monacoLanguage(path: string): string {
+  const ext = path.split(".").pop()?.toLowerCase() ?? "";
+  return MONACO_LANG_BY_EXT[ext] ?? "plaintext";
+}
+
+interface VmTreeNode {
+  name: string;
+  path: string;
+  isDir: boolean;
+  size: number;
+  binary: boolean;
+  mime: string | null;
+  children: VmTreeNode[];
+}
+
+/** Builds an expandable tree (dirs first) from the flat `?tree=1` list. */
+function buildVmTree(entries: VmFileEntry[]): VmTreeNode[] {
+  const root: VmTreeNode = {
+    name: "",
+    path: "",
+    isDir: true,
+    size: 0,
+    binary: false,
+    mime: null,
+    children: [],
+  };
+  const dirMap = new Map<string, VmTreeNode>([["", root]]);
+
+  const ensureDir = (dirPath: string): VmTreeNode => {
+    const existing = dirMap.get(dirPath);
+    if (existing) return existing;
+    const idx = dirPath.lastIndexOf("/");
+    const parentPath = idx === -1 ? "" : dirPath.slice(0, idx);
+    const name = idx === -1 ? dirPath : dirPath.slice(idx + 1);
+    const parent = ensureDir(parentPath);
+    const node: VmTreeNode = {
+      name,
+      path: dirPath,
+      isDir: true,
+      size: 0,
+      binary: false,
+      mime: null,
+      children: [],
+    };
+    parent.children.push(node);
+    dirMap.set(dirPath, node);
+    return node;
+  };
+
+  for (const e of entries) {
+    const normalized = e.path.replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");
+    if (!normalized) continue;
+    const idx = normalized.lastIndexOf("/");
+    const parentPath = idx === -1 ? "" : normalized.slice(0, idx);
+    const name = idx === -1 ? normalized : normalized.slice(idx + 1);
+    const parent = ensureDir(parentPath);
+    if (e.isDir) {
+      if (dirMap.has(normalized)) continue;
+      const node: VmTreeNode = {
+        name,
+        path: normalized,
+        isDir: true,
+        size: 0,
+        binary: false,
+        mime: e.mime ?? null,
+        children: [],
+      };
+      parent.children.push(node);
+      dirMap.set(normalized, node);
+    } else {
+      parent.children.push({
+        name,
+        path: normalized,
+        isDir: false,
+        size: e.size,
+        binary: e.binary,
+        mime: e.mime ?? null,
+        children: [],
+      });
+    }
+  }
+
+  const sortRec = (n: VmTreeNode) => {
+    n.children.sort(
+      (a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name),
+    );
+    n.children.forEach(sortRec);
+  };
+  sortRec(root);
+  return root.children;
 }
 
 // ---------------------------------------------------------------------------
@@ -223,7 +499,8 @@ function ComputerTab() {
 }
 
 // ---------------------------------------------------------------------------
-// Files tab
+// Session uploads — legacy attachment viewer (ZIP / image / text), now a
+// secondary section of the Files tab below the VM tree.
 // ---------------------------------------------------------------------------
 
 interface ZipNode {
@@ -353,7 +630,7 @@ function ZipNodeRow({
   );
 }
 
-type PreviewState =
+type UploadPreviewState =
   | { type: "none" }
   | { type: "image"; attachment: AttachmentRef }
   | { type: "text"; title: string; content: string; truncated: boolean };
@@ -395,8 +672,9 @@ function ZipArchiveCard({
   );
 }
 
-function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
-  const [preview, setPreview] = useState<PreviewState>({ type: "none" });
+function SessionUploads({ uploads }: { uploads: AttachmentRef[] }) {
+  const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState<UploadPreviewState>({ type: "none" });
   const [loadingEntry, setLoadingEntry] = useState<string | null>(null);
 
   const openEntry = useCallback(async (fileId: string, entry: string, name: string) => {
@@ -434,10 +712,12 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
     }
   }, []);
 
+  if (!uploads.length) return null;
+
   if (preview.type === "image") {
     return (
-      <div className="flex h-full flex-col">
-        <div className="flex items-center gap-2 border-b px-3 py-2">
+      <div className="flex min-h-[300px] flex-col rounded-lg border">
+        <div className="flex items-center gap-2 border-b px-2 py-1.5">
           <Button
             variant="ghost"
             size="icon"
@@ -451,23 +731,21 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
             {preview.attachment.name}
           </p>
         </div>
-        <ScrollArea className="min-h-0 flex-1">
-          <div className="p-3">
-            <img
-              src={`/api/files/${preview.attachment.fileId}/raw`}
-              alt={preview.attachment.name}
-              className="max-h-[70dvh] w-full rounded-lg object-contain"
-            />
-          </div>
-        </ScrollArea>
+        <div className="flex justify-center p-3">
+          <img
+            src={`/api/files/${preview.attachment.fileId}/raw`}
+            alt={preview.attachment.name}
+            className="max-h-[50dvh] w-auto max-w-full rounded-lg object-contain"
+          />
+        </div>
       </div>
     );
   }
 
   if (preview.type === "text") {
     return (
-      <div className="flex h-full flex-col">
-        <div className="flex items-center gap-2 border-b px-3 py-2">
+      <div className="flex min-h-[300px] flex-col rounded-lg border">
+        <div className="flex items-center gap-2 border-b px-2 py-1.5">
           <Button
             variant="ghost"
             size="icon"
@@ -479,94 +757,957 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
           </Button>
           <p className="min-w-0 truncate font-mono text-sm">{preview.title}</p>
         </div>
-        <pre className="min-h-0 flex-1 overflow-auto p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
+        <pre className="max-h-80 overflow-auto p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
           {preview.content || "(empty file)"}
         </pre>
       </div>
     );
   }
 
-  if (!attachments.length) {
+  return (
+    <div className="mt-3 border-t border-[#26262a] pt-2">
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <CollapsibleTrigger
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium text-[#9d9da4] transition-colors hover:bg-[#1a1a1e] hover:text-[#ececee]"
+          aria-label="Toggle session uploads"
+        >
+          <ChevronRight
+            className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")}
+            aria-hidden
+          />
+          <Archive className="size-3.5 shrink-0" aria-hidden />
+          <span>Session uploads ({uploads.length})</span>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <div className="space-y-3 pt-2">
+            {uploads.map((att) => {
+              if (att.kind === "image") {
+                return (
+                  <button
+                    key={att.fileId}
+                    type="button"
+                    onClick={() => setPreview({ type: "image", attachment: att })}
+                    className="group block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={`Preview image ${att.name}`}
+                  >
+                    <div className="overflow-hidden rounded-lg border">
+                      <img
+                        src={`/api/files/${att.fileId}/raw`}
+                        alt={att.name}
+                        className="max-h-40 w-full bg-muted object-contain transition-transform group-hover:scale-[1.02]"
+                      />
+                    </div>
+                    <p className="mt-1 truncate text-xs text-muted-foreground">{att.name}</p>
+                  </button>
+                );
+              }
+
+              if (att.kind === "zip") {
+                return (
+                  <ZipArchiveCard
+                    key={att.fileId}
+                    attachment={att}
+                    loadingEntry={loadingEntry}
+                    onOpenEntry={(path) => void openEntry(att.fileId, path, path)}
+                  />
+                );
+              }
+
+              return (
+                <button
+                  key={att.fileId}
+                  type="button"
+                  onClick={() => att.kind === "text" && void openStoredFile(att)}
+                  disabled={att.kind !== "text"}
+                  className={cn(
+                    "flex w-full items-center gap-2.5 rounded-lg border p-3 text-left transition-colors",
+                    att.kind === "text"
+                      ? "hover:border-primary/40 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      : "cursor-default",
+                  )}
+                  aria-label={att.kind === "text" ? `Preview ${att.name}` : att.name}
+                >
+                  {loadingEntry === att.name ? (
+                    <Loader2 className="size-4 shrink-0 animate-spin text-primary" aria-hidden />
+                  ) : (
+                    <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{att.name}</span>
+                    <span className="block text-[11px] text-muted-foreground">
+                      {att.kind === "text"
+                        ? `${formatBytes(att.size)} — click to preview`
+                        : `${formatBytes(att.size)}`}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Monaco editor (client only) + Files tab backed by /api/vm/files
+// ---------------------------------------------------------------------------
+
+const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-full items-center justify-center">
+      <Loader2 className="size-5 animate-spin text-[#e0763c]" aria-hidden />
+    </div>
+  ),
+});
+
+const EDITABLE_MAX_BYTES = 200 * 1024;
+
+function VmFileIcon({
+  node,
+  className,
+}: {
+  node: Pick<VmTreeNode, "path" | "isDir" | "binary" | "mime">;
+  className?: string;
+}) {
+  if (node.isDir) {
+    return <FolderOpen className={cn(className, "text-[#e0763c]/80")} aria-hidden />;
+  }
+  const kind = vmMediaKind({ path: node.path, mime: node.mime ?? undefined });
+  if (kind === "image") return <ImageIcon className={cn(className, "text-[#d9a441]")} aria-hidden />;
+  if (kind === "video") return <Film className={cn(className, "text-[#d9a441]")} aria-hidden />;
+  if (kind === "audio") return <Music className={cn(className, "text-[#d9a441]")} aria-hidden />;
+  if (node.binary) {
+    return <FileText className={cn(className, "text-[#9d9da4]")} aria-hidden />;
+  }
+  return <FileCode className={cn(className, "text-[#9d9da4]")} aria-hidden />;
+}
+
+function VmTreeRow({
+  node,
+  depth,
+  expanded,
+  editorPath,
+  deletingPath,
+  onToggleDir,
+  onOpen,
+  onEdit,
+  onDownload,
+  onDelete,
+}: {
+  node: VmTreeNode;
+  depth: number;
+  expanded: Set<string>;
+  editorPath: string | null;
+  deletingPath: string | null;
+  onToggleDir: (path: string) => void;
+  onOpen: (node: VmTreeNode) => void;
+  onEdit: (node: VmTreeNode) => void;
+  onDownload: (node: VmTreeNode) => void;
+  onDelete: (node: VmTreeNode) => void;
+}) {
+  if (node.isDir) {
+    const open = expanded.has(node.path);
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
-        <Archive className="size-8 text-muted-foreground" aria-hidden />
-        <p className="text-sm font-medium">No files yet</p>
-        <p className="max-w-56 text-xs text-muted-foreground">
-          Attach files with the paperclip icon — images, ZIP archives and text
-          files appear here.
-        </p>
+      <div>
+        <button
+          type="button"
+          onClick={() => onToggleDir(node.path)}
+          className="flex w-full items-center gap-1.5 rounded-md py-1.5 text-left text-sm transition-colors hover:bg-[#1a1a1e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          style={{ paddingLeft: `${depth * 14 + 8}px`, paddingRight: "8px" }}
+          aria-expanded={open}
+          aria-label={`Toggle folder ${node.path}`}
+        >
+          <ChevronRight
+            className={cn(
+              "size-3.5 shrink-0 text-[#9d9da4] transition-transform",
+              open && "rotate-90",
+            )}
+            aria-hidden
+          />
+          <VmFileIcon node={node} className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate text-[#ececee]">{node.name}</span>
+          <span className="shrink-0 text-[10px] tabular-nums text-[#9d9da4]">
+            {node.children.length}
+          </span>
+        </button>
+        {open &&
+          node.children.map((child) => (
+            <VmTreeRow
+              key={child.path}
+              node={child}
+              depth={depth + 1}
+              expanded={expanded}
+              editorPath={editorPath}
+              deletingPath={deletingPath}
+              onToggleDir={onToggleDir}
+              onOpen={onOpen}
+              onEdit={onEdit}
+              onDownload={onDownload}
+              onDelete={onDelete}
+            />
+          ))}
       </div>
     );
   }
 
+  const editable = !node.binary && node.size <= EDITABLE_MAX_BYTES && !vmMediaKind(node);
+  const isEditorFile = editorPath === node.path;
+  const deleting = deletingPath === node.path;
+
   return (
-    <ScrollArea className="h-full">
-      <div className="space-y-4 p-3">
-        {attachments.map((att) => {
-          if (att.kind === "image") {
-            return (
-              <button
-                key={att.fileId}
-                type="button"
-                onClick={() => setPreview({ type: "image", attachment: att })}
-                className="group block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label={`Preview image ${att.name}`}
-              >
-                <div className="overflow-hidden rounded-lg border">
-                  <img
-                    src={`/api/files/${att.fileId}/raw`}
-                    alt={att.name}
-                    className="max-h-48 w-full bg-muted object-contain transition-transform group-hover:scale-[1.02]"
-                  />
-                </div>
-                <p className="mt-1 truncate text-xs text-muted-foreground">{att.name}</p>
-              </button>
-            );
-          }
-
-          if (att.kind === "zip") {
-            return (
-              <ZipArchiveCard
-                key={att.fileId}
-                attachment={att}
-                loadingEntry={loadingEntry}
-                onOpenEntry={(path) => void openEntry(att.fileId, path, path)}
-              />
-            );
-          }
-
-          return (
-            <button
-              key={att.fileId}
-              type="button"
-              onClick={() => att.kind === "text" && void openStoredFile(att)}
-              disabled={att.kind !== "text"}
-              className={cn(
-                "flex w-full items-center gap-2.5 rounded-lg border p-3 text-left transition-colors",
-                att.kind === "text"
-                  ? "hover:border-primary/40 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  : "cursor-default",
-              )}
-              aria-label={att.kind === "text" ? `Preview ${att.name}` : att.name}
-            >
-              {loadingEntry === att.name ? (
-                <Loader2 className="size-4 shrink-0 animate-spin text-primary" aria-hidden />
-              ) : (
-                <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              )}
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{att.name}</span>
-                <span className="block text-[11px] text-muted-foreground">
-                  {att.kind === "text"
-                    ? `${formatBytes(att.size)} — click to preview`
-                    : `${formatBytes(att.size)}`}
-                </span>
-              </span>
-            </button>
-          );
-        })}
+    <div
+      className={cn(
+        "group flex items-center gap-1 pr-1.5 transition-colors",
+        isEditorFile && "bg-[#141416]",
+      )}
+      style={{ paddingLeft: `${depth * 14 + 22}px` }}
+    >
+      <button
+        type="button"
+        onClick={() => onOpen(node)}
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pl-1.5 text-left text-sm transition-colors hover:bg-[#1a1a1e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label={`Open ${node.path}`}
+      >
+        {vmMediaKind({ path: node.path, mime: node.mime ?? undefined }) === "image" ? (
+          <img
+            src={vmServeUrl(node.path)}
+            alt=""
+            aria-hidden
+            className="size-5 shrink-0 rounded-sm border border-[#26262a] bg-[#0d0d0f] object-cover"
+          />
+        ) : (
+          <VmFileIcon node={node} className="size-3.5 shrink-0" />
+        )}
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate",
+            isEditorFile ? "text-[#e0763c]" : "text-[#ececee]",
+          )}
+        >
+          {node.name}
+        </span>
+        <span className="shrink-0 text-[10px] tabular-nums text-[#9d9da4]">
+          {formatBytes(node.size)}
+        </span>
+      </button>
+      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+        {editable && (
+          <button
+            type="button"
+            onClick={() => onEdit(node)}
+            className="flex size-6 items-center justify-center rounded-md text-[#9d9da4] transition-colors hover:bg-[#26262a] hover:text-[#ececee]"
+            aria-label={`Edit ${node.name}`}
+            title="Edit"
+          >
+            <Pencil className="size-3.5" aria-hidden />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => onDownload(node)}
+          className="flex size-6 items-center justify-center rounded-md text-[#9d9da4] transition-colors hover:bg-[#26262a] hover:text-[#ececee]"
+          aria-label={`Download ${node.name}`}
+          title="Download"
+        >
+          <Download className="size-3.5" aria-hidden />
+        </button>
+        <button
+          type="button"
+          onClick={() => onDelete(node)}
+          disabled={deleting}
+          className="flex size-6 items-center justify-center rounded-md text-[#9d9da4] transition-colors hover:bg-[#26262a] hover:text-destructive"
+          aria-label={`Delete ${node.name}`}
+          title="Delete"
+        >
+          {deleting ? (
+            <Loader2 className="size-3.5 animate-spin" aria-hidden />
+          ) : (
+            <Trash2 className="size-3.5" aria-hidden />
+          )}
+        </button>
       </div>
-    </ScrollArea>
+    </div>
+  );
+}
+
+interface VmEditorFile {
+  path: string;
+  initial: string;
+}
+
+function VmFilesToolbar({
+  loading,
+  onRefresh,
+  usage,
+  fileCount,
+  composer,
+  composerValue,
+  creating,
+  onComposerChange,
+  onComposerValueChange,
+  onCreate,
+  onCancelComposer,
+  canHostSite,
+  onHostSite,
+}: {
+  loading: boolean;
+  onRefresh: () => void;
+  usage: { used: number; quota: number } | null;
+  fileCount: number;
+  composer: "file" | "folder" | null;
+  composerValue: string;
+  creating: boolean;
+  onComposerChange: (kind: "file" | "folder" | null) => void;
+  onComposerValueChange: (value: string) => void;
+  onCreate: () => void;
+  onCancelComposer: () => void;
+  canHostSite: boolean;
+  onHostSite: () => void;
+}) {
+  const pct =
+    usage && usage.quota > 0 ? Math.min(100, (usage.used / usage.quota) * 100) : 0;
+
+  return (
+    <div className="shrink-0 border-b border-[#26262a] px-2.5 py-2">
+      <div className="flex items-center gap-1">
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-7 gap-1.5 px-2 text-xs text-[#9d9da4] hover:text-[#ececee]"
+          onClick={() => onComposerChange("file")}
+          aria-label="New file"
+        >
+          <FilePlus2 className="size-3.5" aria-hidden />
+          New file
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-7 gap-1.5 px-2 text-xs text-[#9d9da4] hover:text-[#ececee]"
+          onClick={() => onComposerChange("folder")}
+          aria-label="New folder"
+        >
+          <FolderPlus className="size-3.5" aria-hidden />
+          New folder
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-7 gap-1.5 px-2 text-xs text-[#9d9da4] hover:text-[#ececee]"
+          onClick={onRefresh}
+          disabled={loading}
+          aria-label="Refresh files"
+        >
+          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} aria-hidden />
+          Refresh
+        </Button>
+        {canHostSite && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 gap-1.5 px-2 text-xs text-[#9d9da4] hover:text-[#ececee]"
+            onClick={onHostSite}
+            aria-label="Host site"
+          >
+            <Globe className="size-3.5" aria-hidden />
+            Host site
+          </Button>
+        )}
+        <span className="ml-auto shrink-0 text-[11px] text-[#9d9da4]">
+          {fileCount} file{fileCount === 1 ? "" : "s"}
+        </span>
+      </div>
+
+      {composer && (
+        <div className="mt-2 flex items-center gap-1.5">
+          <Input
+            autoFocus
+            value={composerValue}
+            onChange={(e) => onComposerValueChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") onCreate();
+              if (e.key === "Escape") onCancelComposer();
+            }}
+            placeholder={
+              composer === "folder"
+                ? "folder path, e.g. src/components"
+                : "file path, e.g. src/app.js"
+            }
+            className="h-7 border-[#26262a] bg-[#141416] font-mono text-xs text-[#ececee] placeholder:text-[#6b6b73] focus-visible:ring-[#e0763c]/50"
+            aria-label="New entry path"
+          />
+          <Button
+            size="sm"
+            className="h-7 shrink-0 gap-1.5"
+            onClick={onCreate}
+            disabled={creating || !composerValue.trim()}
+            aria-label="Create entry"
+          >
+            {creating ? (
+              <Loader2 className="size-3.5 animate-spin" aria-hidden />
+            ) : (
+              <Check className="size-3.5" aria-hidden />
+            )}
+            Create
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 shrink-0"
+            onClick={onCancelComposer}
+            aria-label="Cancel creating"
+          >
+            Cancel
+          </Button>
+        </div>
+      )}
+
+      {usage && usage.quota > 0 && (
+        <div className="mt-2 flex items-center gap-2">
+          <div
+            className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-[#26262a]"
+            role="progressbar"
+            aria-valuenow={Math.round(pct)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="VM disk usage"
+          >
+            <div
+              className={cn(
+                "h-full rounded-full transition-[width]",
+                pct > 90 ? "bg-destructive" : "bg-[#e0763c]",
+              )}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          <span className="shrink-0 font-mono text-[10px] tabular-nums text-[#9d9da4]">
+            {formatBytes(usage.used)} / {formatBytes(usage.quota)}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
+  const workspaceVersion = useUiStore((s) => s.workspaceVersion);
+  const bumpWorkspaceVersion = useUiStore((s) => s.bumpWorkspace);
+  const { status: vmStatus } = useVmStatus();
+
+  const [entries, setEntries] = useState<VmFileEntry[] | null>(null);
+  const [usage, setUsage] = useState<{ used: number; quota: number } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const firstLoadRef = useRef(false);
+
+  const [composer, setComposer] = useState<"file" | "folder" | null>(null);
+  const [composerValue, setComposerValue] = useState("");
+  const [creating, setCreating] = useState(false);
+
+  const [deletingPath, setDeletingPath] = useState<string | null>(null);
+  const [imagePreview, setImagePreview] = useState<{ path: string; name: string } | null>(null);
+  const [hostingOpen, setHostingOpen] = useState(false);
+
+  const [editorFile, setEditorFile] = useState<VmEditorFile | null>(null);
+  const [editorDraft, setEditorDraft] = useState<string | null>(null);
+  const [editorLoading, setEditorLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+
+  const loadTree = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/vm/files?tree=1", {
+        cache: "no-store",
+        headers: authHeaders(),
+      });
+      if (!res.ok) throw new Error("Could not list VM files");
+      const data = (await res.json()) as VmTreeResponse;
+      const tree = Array.isArray(data.tree) ? data.tree : [];
+      setEntries(tree);
+      setUsage({ used: data.used ?? 0, quota: data.quotaBytes ?? 0 });
+      if (!firstLoadRef.current) {
+        firstLoadRef.current = true;
+        setExpanded(
+          new Set(tree.filter((e) => e.isDir && !e.path.includes("/")).map((e) => e.path)),
+        );
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not list VM files");
+      setEntries((cur) => (cur === null ? [] : cur));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadTree();
+  }, [loadTree, workspaceVersion]);
+
+  const tree = useMemo(() => (entries ? buildVmTree(entries) : []), [entries]);
+  const flatCount = useMemo(
+    () => (entries ?? []).filter((e) => !e.isDir).length,
+    [entries],
+  );
+  const hasHtml = useMemo(
+    () => (entries ?? []).some((e) => !e.isDir && e.path.toLowerCase().endsWith(".html")),
+    [entries],
+  );
+
+  const toggleDir = useCallback((path: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }, []);
+
+  const openInEditor = useCallback(
+    async (path: string) => {
+      if (
+        editorFile &&
+        editorDraft !== null &&
+        editorDraft !== editorFile.initial &&
+        !window.confirm(`Discard unsaved changes to ${editorFile.path}?`)
+      ) {
+        return;
+      }
+      setEditorLoading(true);
+      try {
+        const res = await fetch(`/api/vm/files?path=${encodeURIComponent(path)}`, {
+          cache: "no-store",
+          headers: authHeaders(),
+        });
+        const data = (await res.json()) as VmFileContentResponse;
+        if (!res.ok || !data.ok) throw new Error(data.error ?? `Could not read ${path}`);
+        if (data.binary) {
+          toast.error("Binary file — it cannot be edited as text");
+          return;
+        }
+        if ((data.size ?? 0) > EDITABLE_MAX_BYTES) {
+          toast.error("File is larger than 200 KB — too big to edit here");
+          return;
+        }
+        setEditorFile({ path, initial: data.content ?? "" });
+        setEditorDraft(data.content ?? "");
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not open the editor");
+      } finally {
+        setEditorLoading(false);
+      }
+    },
+    [editorFile, editorDraft],
+  );
+
+  const openEntry = useCallback(
+    (node: VmTreeNode) => {
+      if (node.isDir) return;
+      if (vmMediaKind({ path: node.path, mime: node.mime ?? undefined }) === "image") {
+        setImagePreview({ path: node.path, name: node.name });
+        return;
+      }
+      if (!node.binary && node.size <= EDITABLE_MAX_BYTES) {
+        void openInEditor(node.path);
+        return;
+      }
+      if (!node.binary) {
+        toast.error("File is too large to edit (limit 200 KB)");
+        return;
+      }
+      toast.info("Binary file — use the download action to view it");
+    },
+    [openInEditor],
+  );
+
+  const saveRef = useRef<() => void>(() => {});
+
+  const saveEditor = useCallback(async () => {
+    const file = editorFile;
+    if (!file || editorDraft === null || savingRef.current) return;
+    if (editorDraft === file.initial) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const res = await fetch("/api/vm/files", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ path: file.path, content: editorDraft }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+      if (!res.ok || !data?.ok) throw new Error(data?.error ?? "Save failed");
+      setEditorFile({ path: file.path, initial: editorDraft });
+      toast.success(`Saved ${file.path}`);
+      bumpWorkspaceVersion();
+      void loadTree();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Save failed");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }, [editorFile, editorDraft, bumpWorkspaceVersion, loadTree]);
+
+  useEffect(() => {
+    saveRef.current = saveEditor;
+  });
+
+  // Ctrl/Cmd+S saves the open file (works inside and outside the editor).
+  useEffect(() => {
+    if (!editorFile) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [editorFile]);
+
+  const handleEditorMount: OnMount = (editor, monaco) => {
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveRef.current());
+  };
+
+  const closeEditor = useCallback(() => {
+    if (
+      editorFile &&
+      editorDraft !== null &&
+      editorDraft !== editorFile.initial &&
+      !window.confirm(`Discard unsaved changes to ${editorFile.path}?`)
+    ) {
+      return;
+    }
+    setEditorFile(null);
+    setEditorDraft(null);
+  }, [editorFile, editorDraft]);
+
+  const createEntry = useCallback(async () => {
+    const kind = composer;
+    if (!kind) return;
+    const raw = composerValue.trim().replace(/^\/+|\/+$/g, "");
+    if (!raw) return;
+    if (raw.split("/").some((seg) => seg === "." || seg === "..")) {
+      toast.error("Path cannot contain '.' or '..' segments");
+      return;
+    }
+    setCreating(true);
+    try {
+      const body =
+        kind === "folder" ? { mkdir: raw } : { path: raw, content: "" };
+      const res = await fetch("/api/vm/files", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify(body),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+      if (!res.ok || !data?.ok) throw new Error(data?.error ?? "Create failed");
+      toast.success(`Created ${raw}`);
+      setComposer(null);
+      setComposerValue("");
+      const parts = raw.split("/");
+      const parents: string[] = [];
+      for (let i = 1; i < parts.length; i++) parents.push(parts.slice(0, i).join("/"));
+      setExpanded((prev) => new Set([...prev, ...parents]));
+      bumpWorkspaceVersion();
+      await loadTree();
+      if (kind === "file" && !vmMediaKind({ path: raw })) {
+        void openInEditor(raw);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Create failed");
+    } finally {
+      setCreating(false);
+    }
+  }, [composer, composerValue, bumpWorkspaceVersion, loadTree, openInEditor]);
+
+  const deleteEntry = useCallback(
+    async (node: VmTreeNode) => {
+      const label = node.isDir ? "folder" : "file";
+      if (!window.confirm(`Delete ${label} "${node.path}"? This cannot be undone.`)) return;
+      setDeletingPath(node.path);
+      try {
+        const res = await fetch(`/api/vm/files?path=${encodeURIComponent(node.path)}`, {
+          method: "DELETE",
+          headers: authHeaders(),
+        });
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          error?: string;
+        } | null;
+        if (!res.ok || !data?.ok) throw new Error(data?.error ?? "Delete failed");
+        toast.success(`Deleted ${node.path}`);
+        if (
+          editorFile &&
+          (editorFile.path === node.path || editorFile.path.startsWith(`${node.path}/`))
+        ) {
+          setEditorFile(null);
+          setEditorDraft(null);
+        }
+        bumpWorkspaceVersion();
+        await loadTree();
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Delete failed");
+      } finally {
+        setDeletingPath(null);
+      }
+    },
+    [bumpWorkspaceVersion, loadTree, editorFile],
+  );
+
+  const downloadEntry = useCallback(async (node: VmTreeNode) => {
+    const kind = vmMediaKind({ path: node.path, mime: node.mime ?? undefined });
+    if (kind) {
+      // Media streams from the legacy raw endpoint (range-friendly).
+      const a = document.createElement("a");
+      a.href = `/api/sandbox/files/raw?path=${encodeURIComponent(node.path)}`;
+      a.download = node.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return;
+    }
+    try {
+      const res = await fetch(`/api/vm/files?path=${encodeURIComponent(node.path)}`, {
+        cache: "no-store",
+        headers: authHeaders(),
+      });
+      const data = (await res.json()) as VmFileContentResponse;
+      if (!res.ok || !data.ok || typeof data.content !== "string") {
+        throw new Error(data.error ?? "Download failed");
+      }
+      const mime = data.mime ?? "application/octet-stream";
+      const blob = data.binary
+        ? base64ToBlob(data.content, mime)
+        : new Blob([data.content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = node.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Download failed");
+    }
+  }, []);
+
+  if (imagePreview) {
+    return (
+      <div className="flex h-full flex-col bg-[#0a0a0b]">
+        <div className="flex items-center gap-2 border-b border-[#26262a] px-2.5 py-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            onClick={() => setImagePreview(null)}
+            aria-label="Back to files"
+          >
+            <ArrowLeft className="size-4" aria-hidden />
+          </Button>
+          <p className="min-w-0 truncate font-mono text-sm text-[#ececee]">
+            {imagePreview.path}
+          </p>
+          <a
+            href={vmServeUrl(imagePreview.path)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ml-auto flex size-7 items-center justify-center rounded-md text-[#9d9da4] transition-colors hover:bg-[#26262a] hover:text-[#ececee]"
+            aria-label="Open image in a new tab"
+          >
+            <ExternalLink className="size-3.5" aria-hidden />
+          </a>
+        </div>
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="flex min-h-full items-center justify-center p-3">
+            <img
+              src={vmServeUrl(imagePreview.path)}
+              alt={imagePreview.name}
+              className="max-h-[70dvh] w-auto max-w-full rounded-lg object-contain"
+            />
+          </div>
+        </ScrollArea>
+      </div>
+    );
+  }
+
+  const treeList = (
+    <div className="py-1" role="tree" aria-label="VM workspace files">
+      {tree.map((node) => (
+        <VmTreeRow
+          key={node.path}
+          node={node}
+          depth={0}
+          expanded={expanded}
+          editorPath={editorFile?.path ?? null}
+          deletingPath={deletingPath}
+          onToggleDir={toggleDir}
+          onOpen={openEntry}
+          onEdit={(n) => void openInEditor(n.path)}
+          onDownload={(n) => void downloadEntry(n)}
+          onDelete={(n) => void deleteEntry(n)}
+        />
+      ))}
+    </div>
+  );
+
+  const emptyState =
+    entries !== null && tree.length === 0 ? (
+      <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
+        <FolderOpen className="size-8 text-[#6b6b73]" aria-hidden />
+        <p className="text-sm font-medium text-[#ececee]">Your VM workspace is empty</p>
+        <p className="max-w-72 text-xs text-[#9d9da4]">
+          Create a file or folder above, or ask the agent to build something — everything it
+          writes lands here and persists across sessions.
+        </p>
+      </div>
+    ) : null;
+
+  const loadingState = entries === null ? (
+    <div className="flex justify-center py-8">
+      <Loader2 className="size-5 animate-spin text-[#e0763c]" aria-hidden />
+    </div>
+  ) : null;
+
+  return (
+    <div className="flex h-full flex-col bg-[#0a0a0b]">
+      <VmFilesToolbar
+        loading={loading}
+        onRefresh={() => void loadTree()}
+        usage={usage}
+        fileCount={flatCount}
+        composer={composer}
+        composerValue={composerValue}
+        creating={creating}
+        onComposerChange={setComposer}
+        onComposerValueChange={setComposerValue}
+        onCreate={() => void createEntry()}
+        onCancelComposer={() => {
+          setComposer(null);
+          setComposerValue("");
+        }}
+        canHostSite={hasHtml && vmStatus?.mode === "native"}
+        onHostSite={() => setHostingOpen(true)}
+      />
+
+      {editorFile ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          {/* Tree (top 40%) */}
+          <div className="flex h-[40%] min-h-0 flex-col">
+            <ScrollArea className="min-h-0 flex-1">
+              <div className="p-1.5">
+                {loadingState ?? treeList}
+                <SessionUploads uploads={attachments} />
+              </div>
+            </ScrollArea>
+          </div>
+
+          {/* Editor (bottom 60%) */}
+          <div className="flex min-h-0 flex-[3] flex-col border-t border-[#26262a]">
+            <div className="flex items-center gap-2 bg-[#141416] px-2.5 py-1.5">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-6 text-[#9d9da4] hover:text-[#ececee]"
+                onClick={closeEditor}
+                aria-label="Close editor"
+              >
+                <X className="size-3.5" aria-hidden />
+              </Button>
+              <FileCode className="size-3.5 shrink-0 text-[#e0763c]" aria-hidden />
+              <span className="min-w-0 flex-1 truncate font-mono text-xs text-[#ececee]">
+                {editorFile.path}
+              </span>
+              {editorDraft !== null && editorDraft !== editorFile.initial && (
+                <span
+                  className="size-1.5 shrink-0 rounded-full bg-amber-400"
+                  title="Unsaved changes"
+                  aria-label="Unsaved changes"
+                />
+              )}
+              <span className="shrink-0 text-[10px] text-[#6b6b73]">Ctrl+S</span>
+              <Button
+                size="sm"
+                className="h-7 shrink-0 gap-1.5"
+                onClick={() => void saveEditor()}
+                disabled={saving || editorDraft === null || editorDraft === editorFile.initial}
+                aria-label={`Save ${editorFile.path}`}
+              >
+                {saving ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <Save className="size-3.5" aria-hidden />
+                )}
+                Save
+              </Button>
+            </div>
+            <div className="min-h-0 flex-1 bg-[#141416]">
+              {editorLoading ? (
+                <div className="flex h-full items-center justify-center">
+                  <Loader2 className="size-5 animate-spin text-[#e0763c]" aria-hidden />
+                </div>
+              ) : (
+                <MonacoEditor
+                  height="100%"
+                  theme="physix-dark"
+                  language={monacoLanguage(editorFile.path)}
+                  value={editorDraft ?? ""}
+                  onChange={(v) => setEditorDraft(v ?? "")}
+                  onMount={handleEditorMount}
+                  beforeMount={(monaco) => {
+                    monaco.editor.defineTheme("physix-dark", {
+                      base: "vs-dark",
+                      inherit: true,
+                      rules: [],
+                      colors: {
+                        "editor.background": "#141416",
+                        "editor.foreground": "#d4d4d8",
+                        "editorLineNumber.foreground": "#4a4a52",
+                        "editorLineNumber.activeForeground": "#9d9da4",
+                        "editorCursor.foreground": "#e0763c",
+                        "editor.selectionBackground": "#33333855",
+                        "editor.lineHighlightBackground": "#1a1a1e",
+                      },
+                    });
+                  }}
+                  options={{
+                    fontSize: 13,
+                    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                    minimap: { enabled: false },
+                    scrollBeyondLastLine: false,
+                    automaticLayout: true,
+                    wordWrap: "on",
+                    tabSize: 2,
+                    renderLineHighlight: "line",
+                    smoothScrolling: true,
+                    padding: { top: 8, bottom: 8 },
+                  }}
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="p-1.5">
+            {loadingState ?? emptyState ?? treeList}
+            <SessionUploads uploads={attachments} />
+          </div>
+        </ScrollArea>
+      )}
+
+      <HostingDialog open={hostingOpen} onOpenChange={setHostingOpen} />
+    </div>
   );
 }
 
@@ -738,385 +1879,349 @@ function ConsoleTab() {
 }
 
 // ---------------------------------------------------------------------------
-// Workspace tab
+// Terminal tab — real VM shell via POST /api/vm/exec
 // ---------------------------------------------------------------------------
 
-interface WorkspaceFile {
-  path: string;
-  size: number;
-}
+/** Persistent shell state (survives terminal tab remounts). */
+let vmTerminalCwd = "~";
+const vmTerminalHistory: string[] = [];
 
-type WorkspaceMediaKind = "video" | "audio" | "image";
-
-const WS_MEDIA_EXTS: Record<string, WorkspaceMediaKind> = {
-  mp4: "video",
-  webm: "video",
-  mov: "video",
-  m4v: "video",
-  mkv: "video",
-  avi: "video",
-  mp3: "audio",
-  wav: "audio",
-  ogg: "audio",
-  m4a: "audio",
-  jpg: "image",
-  jpeg: "image",
-  png: "image",
-  gif: "image",
-  webp: "image",
+const TERM_XTERM = {
+  background: "#0d0d0f",
+  foreground: "#d4d4d8",
+  cursor: "#e0763c",
+  cursorAccent: "#0d0d0f",
+  selectionBackground: "#33333855",
+  black: "#26262a",
+  brightBlack: "#6b6b73",
+  red: "#e25c5c",
+  green: "#7ec699",
+  yellow: "#d9a441",
+  magenta: "#c586c0",
+  cyan: "#4ec9b0",
+  white: "#ececee",
 };
 
-function workspaceMediaKind(p: string): WorkspaceMediaKind | null {
-  const ext = p.split(".").pop()?.toLowerCase() ?? "";
-  return WS_MEDIA_EXTS[ext] ?? null;
-}
-
-function WorkspaceMediaIcon({ kind, className }: { kind: WorkspaceMediaKind; className?: string }) {
-  if (kind === "video") return <Film className={cn(className, "text-primary/70")} aria-hidden />;
-  if (kind === "audio") return <Music className={cn(className, "text-primary/70")} aria-hidden />;
-  return <ImageIcon className={cn(className, "text-primary/70")} aria-hidden />;
-}
-
-function WorkspaceTab() {
-  const workspaceVersion = useUiStore((s) => s.workspaceVersion);
-  const bumpWorkspaceVersion = useUiStore((s) => s.bumpWorkspace);
-  const setTab = useUiStore((s) => s.setArtifactTab);
-  const [files, setFiles] = useState<WorkspaceFile[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [selected, setSelected] = useState<WorkspaceFile | null>(null);
-  const [content, setContent] = useState<string | null>(null);
-  const [truncated, setTruncated] = useState(false);
-  const [loadingFile, setLoadingFile] = useState(false);
-  const [hostingOpen, setHostingOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [media, setMedia] = useState<WorkspaceFile | null>(null);
-
-  const hasHtml = (files ?? []).some((f) => f.path.toLowerCase().endsWith(".html"));
-
-  const loadFiles = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/sandbox/files");
-      if (!res.ok) throw new Error("Could not list workspace files");
-      const data = (await res.json()) as { files: WorkspaceFile[] };
-      setFiles(data.files);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Workspace error");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+function TerminalTab() {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const termRef = useRef<XTerm | null>(null);
+  const fitRef = useRef<FitAddon | null>(null);
+  const [running, setRunning] = useState(false);
+  const { status: vmStatus } = useVmStatus();
 
   useEffect(() => {
-    void loadFiles();
-  }, [loadFiles, workspaceVersion]);
+    const container = containerRef.current;
+    if (!container) return;
 
-  const openFile = useCallback(async (file: WorkspaceFile) => {
-    // Media files play in an inline preview instead of the text viewer.
-    if (workspaceMediaKind(file.path)) {
-      setSelected(null);
-      setContent(null);
-      setEditing(false);
-      setDraft(null);
-      setMedia(file);
-      return;
-    }
-    setMedia(null);
-    setSelected(file);
-    setLoadingFile(true);
-    setEditing(false);
-    setDraft(null);
+    const term = new XTerm({
+      theme: TERM_XTERM,
+      fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+      fontSize: 12.5,
+      cursorBlink: true,
+      scrollback: 4000,
+      allowProposedApi: true,
+    });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(container);
     try {
-      const res = await fetch("/api/sandbox/files", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: file.path }),
-      });
-      const data = (await res.json()) as {
-        ok: boolean;
-        text?: string;
-        truncated?: boolean;
-        error?: string;
-      };
-      if (!data.ok) {
-        throw new Error(data.error ?? "Could not read file");
-      }
-      setContent(data.text ?? "");
-      setTruncated(!!data.truncated);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Read failed");
-      setSelected(null);
-      setContent(null);
-    } finally {
-      setLoadingFile(false);
+      fit.fit();
+    } catch {
+      /* container not measurable yet */
     }
+    termRef.current = term;
+    fitRef.current = fit;
+
+    term.writeln(
+      "\x1b[90mPhysiX VM shell — type `help` to list the available commands.\x1b[0m",
+    );
+
+    let disposed = false;
+
+    const coloredPrompt = () =>
+      `\x1b[38;5;208mroot@physix-vm\x1b[0m:\x1b[33m${vmTerminalCwd}\x1b[0m# `;
+
+    const st = {
+      line: "",
+      cursor: 0,
+      histIdx: vmTerminalHistory.length,
+      busy: false,
+      pending: null as string | null,
+    };
+
+    const writePrompt = () => {
+      if (!disposed) term.write(`\r\n${coloredPrompt()}`);
+    };
+
+    const redrawLine = () => {
+      if (disposed) return;
+      term.write(`\r\x1b[K${coloredPrompt()}${st.line}`);
+      if (st.cursor < st.line.length) {
+        term.write(`\x1b[${st.line.length - st.cursor}D`);
+      }
+    };
+
+    const insert = (text: string) => {
+      st.line = st.line.slice(0, st.cursor) + text + st.line.slice(st.cursor);
+      st.cursor += text.length;
+      if (st.cursor === st.line.length) {
+        if (!disposed) term.write(text);
+      } else {
+        redrawLine();
+      }
+    };
+
+    const backspace = () => {
+      if (st.cursor <= 0) return;
+      st.line = st.line.slice(0, st.cursor - 1) + st.line.slice(st.cursor);
+      st.cursor -= 1;
+      redrawLine();
+    };
+
+    const runCommand = async (cmd: string) => {
+      st.busy = true;
+      setRunning(true);
+      let cleared = false;
+      try {
+        const res = await fetch("/api/vm/exec", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders() },
+          body: JSON.stringify({ command: cmd }),
+        });
+        if (disposed) return;
+        if (!res.ok) {
+          term.writeln(`\x1b[31mexec failed (HTTP ${res.status})\x1b[0m`);
+        } else {
+          const data = (await res.json()) as VmExecResponse;
+          if (disposed) return;
+          const out = typeof data.output === "string" ? data.output : "";
+          if (out.includes("\x00CLEAR\x00")) {
+            term.clear();
+            cleared = true;
+          } else if (out) {
+            const text = out.replace(/\r?\n/g, "\r\n").replace(/\r\n$/, "");
+            term.write(text);
+            term.write("\r\n");
+          }
+          if (typeof data.cwd === "string" && data.cwd) vmTerminalCwd = data.cwd;
+          if (!data.ok && typeof data.exitCode === "number" && data.exitCode !== 0) {
+            term.writeln(`\x1b[90mexit code ${data.exitCode}\x1b[0m`);
+          }
+        }
+      } catch {
+        if (!disposed) {
+          term.writeln("\x1b[31mnetwork error — could not reach the VM\x1b[0m");
+        }
+      }
+      st.busy = false;
+      st.histIdx = vmTerminalHistory.length;
+      setRunning(false);
+      if (!disposed) {
+        if (cleared) term.write(coloredPrompt());
+        else writePrompt();
+        if (st.pending !== null) {
+          const next = st.pending;
+          st.pending = null;
+          term.write(next);
+          term.write("\r\n");
+          void runCommand(next);
+        }
+      }
+    };
+
+    const submit = () => {
+      const cmd = st.line.trim();
+      st.line = "";
+      st.cursor = 0;
+      if (!cmd) {
+        writePrompt();
+        return;
+      }
+      vmTerminalHistory.push(cmd);
+      if (vmTerminalHistory.length > 200) vmTerminalHistory.shift();
+      st.histIdx = vmTerminalHistory.length;
+      void runCommand(cmd);
+    };
+
+    const handleData = (data: string) => {
+      // CSI escape sequences (arrow keys) arrive as multi-char strings.
+      if (data.startsWith("\x1b[")) {
+        if (st.busy) return;
+        if (data === "\x1b[A") {
+          if (st.histIdx > 0) {
+            st.histIdx -= 1;
+            st.line = vmTerminalHistory[st.histIdx] ?? "";
+            st.cursor = st.line.length;
+            redrawLine();
+          }
+          return;
+        }
+        if (data === "\x1b[B") {
+          if (st.histIdx < vmTerminalHistory.length) {
+            st.histIdx += 1;
+            st.line = vmTerminalHistory[st.histIdx] ?? "";
+            st.cursor = st.line.length;
+            redrawLine();
+          }
+          return;
+        }
+        if (data === "\x1b[C") {
+          if (st.cursor < st.line.length) {
+            st.cursor += 1;
+            term.write("\x1b[C");
+          }
+          return;
+        }
+        if (data === "\x1b[D") {
+          if (st.cursor > 0) {
+            st.cursor -= 1;
+            term.write("\x1b[D");
+          }
+          return;
+        }
+        return;
+      }
+
+      for (const ch of data) {
+        if (ch === "\r") {
+          if (st.busy) {
+            const queued = st.line.trim();
+            st.line = "";
+            st.cursor = 0;
+            term.write("\r\n");
+            if (queued && st.pending === null) {
+              st.pending = queued;
+              term.write("\x1b[90mqueued — runs after the current command\x1b[0m\r\n");
+            } else if (queued) {
+              term.write("\x1b[90mqueue is full — wait for the current command\x1b[0m\r\n");
+            }
+            continue;
+          }
+          term.write("\r\n");
+          submit();
+          continue;
+        }
+        if (ch === "\x03") {
+          if (st.busy) {
+            term.write(
+              "\r\n\x1b[90m(cannot interrupt — wait for the VM to finish)\x1b[0m\r\n",
+            );
+            continue;
+          }
+          term.write("^C");
+          st.line = "";
+          st.cursor = 0;
+          writePrompt();
+          continue;
+        }
+        if (ch === "\x0c") {
+          term.clear();
+          redrawLine();
+          continue;
+        }
+        if (ch === "\x7f" || ch === "\x08") {
+          backspace();
+          continue;
+        }
+        if (ch === "\x01") {
+          st.cursor = 0;
+          redrawLine();
+          continue;
+        }
+        if (ch === "\x05") {
+          st.cursor = st.line.length;
+          redrawLine();
+          continue;
+        }
+        if (ch === "\x15") {
+          st.line = "";
+          st.cursor = 0;
+          redrawLine();
+          continue;
+        }
+        if (ch === "\x0b") {
+          st.line = st.line.slice(0, st.cursor);
+          redrawLine();
+          continue;
+        }
+        if (ch >= " ") {
+          insert(ch);
+        }
+      }
+    };
+
+    writePrompt();
+    term.onData(handleData);
+
+    const ro = new ResizeObserver(() => {
+      try {
+        fit.fit();
+      } catch {
+        /* hidden container */
+      }
+    });
+    ro.observe(container);
+    term.focus();
+
+    return () => {
+      disposed = true;
+      ro.disconnect();
+      termRef.current = null;
+      fitRef.current = null;
+      term.dispose();
+    };
   }, []);
 
-  const saveEdit = useCallback(async () => {
-    if (!selected || draft === null || saving) return;
-    setSaving(true);
-    try {
-      const res = await fetch("/api/sandbox/files", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: selected.path, content: draft }),
-      });
-      const data = (await res.json()) as { ok: boolean; error?: string };
-      if (!data.ok) throw new Error(data.error ?? "Save failed");
-      setContent(draft);
-      setEditing(false);
-      setDraft(null);
-      bumpWorkspaceVersion();
-      toast.success("Saved " + selected.path);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Save failed");
-    } finally {
-      setSaving(false);
-    }
-  }, [selected, draft, saving, bumpWorkspaceVersion]);
-
-  if (media) {
-    const kind = workspaceMediaKind(media.path) ?? "video";
-    const src = `/api/sandbox/files/raw?path=${encodeURIComponent(media.path)}&v=${media.size}`;
-    return (
-      <div className="flex h-full flex-col">
-        <div className="flex items-center gap-2 border-b px-3 py-2">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            onClick={() => setMedia(null)}
-            aria-label="Back to workspace files"
-          >
-            <ArrowLeft className="size-4" aria-hidden />
-          </Button>
-          <WorkspaceMediaIcon kind={kind} className="size-4 shrink-0" />
-          <p className="min-w-0 truncate font-mono text-sm">{media.path}</p>
-          <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
-            {formatBytes(media.size)}
-          </span>
-        </div>
-        <ScrollArea className="min-h-0 flex-1">
-          <div className="flex min-h-full items-center justify-center p-3">
-            {kind === "video" ? (
-              <video
-                key={src}
-                src={src}
-                controls
-                playsInline
-                preload="metadata"
-                className="max-h-[70dvh] w-full rounded-lg bg-black"
-                aria-label={`Video preview ${media.path}`}
-              />
-            ) : kind === "audio" ? (
-              <div className="w-full max-w-md rounded-lg border bg-card p-6">
-                <div className="mb-4 flex items-center justify-center gap-3">
-                  <Music className="size-8 text-primary" aria-hidden />
-                  <p className="truncate text-sm font-medium">{media.path.split("/").pop()}</p>
-                </div>
-                <audio key={src} src={src} controls className="w-full" aria-label={`Audio preview ${media.path}`} />
-              </div>
-            ) : (
-              <img
-                key={src}
-                src={src}
-                alt={media.path}
-                className="max-h-[70dvh] w-full rounded-lg object-contain"
-              />
-            )}
-          </div>
-        </ScrollArea>
-      </div>
-    );
-  }
-
-  if (selected) {
-    return (
-      <div className="flex h-full flex-col">
-        <div className="flex items-center gap-2 border-b px-3 py-2">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            onClick={() => {
-              setSelected(null);
-              setContent(null);
-              setEditing(false);
-              setDraft(null);
-            }}
-            aria-label="Back to workspace files"
-          >
-            <ArrowLeft className="size-4" aria-hidden />
-          </Button>
-          <p className="min-w-0 truncate font-mono text-sm">{selected.path}</p>
-          <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
-            {formatBytes(selected.size)}
-          </span>
-          {!editing ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 shrink-0 gap-1.5"
-              onClick={() => {
-                setDraft(content ?? "");
-                setEditing(true);
-              }}
-              disabled={truncated}
-              aria-label={`Edit ${selected.path}`}
-            >
-              <Pencil className="size-3.5" aria-hidden />
-              Edit
-            </Button>
-          ) : (
-            <>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 shrink-0"
-                onClick={() => {
-                  setEditing(false);
-                  setDraft(null);
-                }}
-                disabled={saving}
-                aria-label="Cancel editing"
-              >
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                className="h-7 shrink-0 gap-1.5"
-                onClick={() => void saveEdit()}
-                disabled={saving || draft === null}
-                aria-label="Save file"
-              >
-                {saving ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Save className="size-3.5" aria-hidden />}
-                Save
-              </Button>
-            </>
-          )}
-        </div>
-        {loadingFile ? (
-          <div className="flex flex-1 items-center justify-center">
-            <Loader2 className="size-5 animate-spin text-primary" aria-hidden />
-          </div>
-        ) : editing && draft !== null ? (
-          <Textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            className="min-h-0 flex-1 resize-none rounded-none border-0 font-mono text-xs leading-relaxed focus-visible:ring-0"
-            spellCheck={false}
-            aria-label={`Editing ${selected.path}`}
-          />
-        ) : (
-          <pre className="min-h-0 flex-1 overflow-auto p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
-            {content || "(empty file)"}
-          </pre>
-        )}
-        {truncated && (
-          <p className="border-t px-3 py-1.5 text-[11px] text-muted-foreground">
-            Content was truncated by the server — too large to edit here.
-          </p>
-        )}
-      </div>
-    );
-  }
-
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2 border-b px-3 py-2">
+    <div className="flex h-full flex-col bg-[#0a0a0b]">
+      <div className="flex items-center gap-2 border-b border-[#26262a] px-3 py-2">
+        <SquareTerminal className="size-4 text-[#e0763c]" aria-hidden />
+        <span className="text-sm font-semibold text-[#ececee]">Terminal</span>
+        {vmStatus && (
+          <span
+            className={cn(
+              "rounded-full border px-2 py-0.5 text-[10px] font-medium tracking-wide",
+              vmStatus.mode === "cloud"
+                ? "border-[#e0763c]/40 bg-[#e0763c]/10 text-[#e0763c]"
+                : "border-emerald-500/30 bg-emerald-500/10 text-emerald-500",
+            )}
+          >
+            {vmStatus.mode === "cloud" ? "cloud VM" : "native engine"}
+          </span>
+        )}
+        {running && (
+          <span className="flex items-center gap-1 text-[10px] tracking-widest text-amber-500">
+            <Loader2 className="size-3 animate-spin" aria-hidden />
+            BUSY
+          </span>
+        )}
+        <span className="ml-auto hidden text-[10px] text-[#6b6b73] sm:inline">
+          Ctrl+C cancel · Ctrl+L clear · Up/Down history
+        </span>
         <Button
           size="sm"
           variant="ghost"
-          className="h-8 gap-1.5"
-          onClick={() => void loadFiles()}
-          disabled={loading}
-          aria-label="Refresh workspace files"
+          className="h-7 shrink-0 text-xs text-[#9d9da4] hover:text-[#ececee]"
+          onClick={() => termRef.current?.clear()}
+          aria-label="Clear terminal buffer"
         >
-          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} aria-hidden />
-          Refresh
+          Clear
         </Button>
-        {hasHtml && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 gap-1.5"
-            onClick={() => setHostingOpen(true)}
-            aria-label="Host workspace as live site"
-          >
-            <Globe className="size-3.5" aria-hidden />
-            Host site
-          </Button>
-        )}
-        <span className="ml-auto text-[11px] text-muted-foreground">
-          {files ? `${files.length} file${files.length === 1 ? "" : "s"}` : ""}
-        </span>
       </div>
-
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="p-3">
-          {loading && !files ? (
-            <div className="flex justify-center py-8">
-              <Loader2 className="size-5 animate-spin text-primary" aria-hidden />
-            </div>
-          ) : files && files.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-              <FolderOpen className="size-8 text-muted-foreground" aria-hidden />
-              <p className="text-sm font-medium">Workspace is empty</p>
-              <p className="max-w-60 text-xs text-muted-foreground">
-                Files created by the agent&rsquo;s code live in a persistent
-                sandbox workspace. They survive across runs — ask the agent to
-                write a file and it will show up here.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-1">
-              {files?.map((f) => (
-                <div
-                  key={f.path}
-                  className="group flex items-center gap-1"
-                >
-                  <button
-                    type="button"
-                    onClick={() => void openFile(f)}
-                    className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    aria-label={`Open ${f.path}`}
-                  >
-                    {workspaceMediaKind(f.path) ? (
-                      <WorkspaceMediaIcon kind={workspaceMediaKind(f.path)!} className="size-3.5 shrink-0" />
-                    ) : (
-                      <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                    )}
-                    <span className="min-w-0 flex-1 truncate font-mono text-xs">{f.path}</span>
-                    <span className="shrink-0 text-[11px] text-muted-foreground">
-                      {formatBytes(f.size)}
-                    </span>
-                  </button>
-                  {f.path.toLowerCase().endsWith(".html") && (
-                    <button
-                      type="button"
-                      onClick={() => setTab("preview")}
-                      className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:text-primary focus-visible:opacity-100 group-hover:opacity-100"
-                      aria-label={`Preview ${f.path}`}
-                    >
-                      <Play className="size-3.5" aria-hidden />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </ScrollArea>
-
-      <HostingDialog open={hostingOpen} onOpenChange={setHostingOpen} />
+      <div
+        ref={containerRef}
+        className="min-h-0 flex-1 bg-[#0d0d0f]"
+        onClick={() => termRef.current?.focus()}
+        role="textbox"
+        aria-label="VM interactive terminal — commands run on your virtual machine"
+        aria-multiline="true"
+      />
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Preview tab (live iframe of workspace HTML)
+// Preview tab (live iframe of the VM workspace index.html)
 // ---------------------------------------------------------------------------
 
 interface PreviewDevice {
@@ -1133,76 +2238,65 @@ const PREVIEW_DEVICES: PreviewDevice[] = [
 
 function PreviewTab() {
   const workspaceVersion = useUiStore((s) => s.workspaceVersion);
-  const [files, setFiles] = useState<WorkspaceFile[] | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [entries, setEntries] = useState<VmFileEntry[] | null>(null);
   const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
   const [reloadKey, setReloadKey] = useState(0);
   const [frameLoading, setFrameLoading] = useState(true);
 
-  const loadFiles = useCallback(async () => {
+  const loadTree = useCallback(async () => {
     try {
-      const res = await fetch("/api/sandbox/files", { cache: "no-store" });
-      if (!res.ok) throw new Error("Could not list workspace files");
-      const data = (await res.json()) as { files: WorkspaceFile[] };
-      setFiles(data.files);
-      setSelected((cur) => {
-        if (cur && data.files.some((f) => f.path === cur)) return cur;
-        const html =
-          data.files.find((f) => f.path.toLowerCase() === "index.html") ??
-          data.files.find((f) => f.path.toLowerCase().endsWith(".html"));
-        return html?.path ?? null;
+      const res = await fetch("/api/vm/files?tree=1", {
+        cache: "no-store",
+        headers: authHeaders(),
       });
+      if (!res.ok) throw new Error("Could not list VM files");
+      const data = (await res.json()) as VmTreeResponse;
+      setEntries(Array.isArray(data.tree) ? data.tree : []);
     } catch {
-      setFiles([]);
+      setEntries([]);
     }
   }, []);
 
   useEffect(() => {
-    void loadFiles();
-  }, [loadFiles, workspaceVersion]);
+    void loadTree();
+  }, [loadTree, workspaceVersion]);
 
-  const htmlFiles = useMemo(
-    () => (files ?? []).filter((f) => f.path.toLowerCase().endsWith(".html")),
-    [files],
+  const hasIndex = useMemo(
+    () => (entries ?? []).some((e) => !e.isDir && e.path.toLowerCase() === "index.html"),
+    [entries],
   );
-  const activePath = selected ?? htmlFiles[0]?.path ?? null;
   const deviceDef = PREVIEW_DEVICES.find((d) => d.id === device) ?? PREVIEW_DEVICES[0];
 
-  if (!activePath) {
+  if (entries === null) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
-        <Globe className="size-8 text-muted-foreground" aria-hidden />
-        <p className="text-sm font-medium">Nothing to preview yet</p>
-        <p className="max-w-60 text-xs text-muted-foreground">
-          Ask the agent to build a web page — index.html files it writes in the
-          workspace appear here with a live preview.
+      <div className="flex h-full items-center justify-center bg-[#0a0a0b]">
+        <Loader2 className="size-5 animate-spin text-[#e0763c]" aria-hidden />
+      </div>
+    );
+  }
+
+  if (!hasIndex) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-2 bg-[#0a0a0b] p-6 text-center">
+        <Globe className="size-8 text-[#6b6b73]" aria-hidden />
+        <p className="text-sm font-medium text-[#ececee]">Nothing to preview yet</p>
+        <p className="max-w-80 text-xs text-[#9d9da4]">
+          No index.html in your VM workspace yet — ask the agent to build a site, then preview
+          it live here.
         </p>
       </div>
     );
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-1.5 border-b px-2 py-1.5">
-        {/* entry file selector */}
-        <select
-          value={activePath}
-          onChange={(e) => {
-            setSelected(e.target.value);
-            setFrameLoading(true);
-          }}
-          aria-label="Preview entry file"
-          className="h-8 min-w-0 max-w-[45%] truncate rounded-md border bg-muted px-2 font-mono text-xs"
-        >
-          {htmlFiles.map((f) => (
-            <option key={f.path} value={f.path}>
-              {f.path}
-            </option>
-          ))}
-        </select>
+    <div className="flex h-full flex-col bg-[#0a0a0b]">
+      <div className="flex items-center gap-1.5 border-b border-[#26262a] px-2 py-1.5">
+        <span className="flex h-7 min-w-0 items-center gap-1.5 rounded-md border border-[#26262a] bg-[#141416] px-2 font-mono text-xs text-[#ececee]">
+          <Globe className="size-3.5 shrink-0 text-[#e0763c]" aria-hidden />
+          <span className="truncate">index.html</span>
+        </span>
 
-        {/* device toggle */}
-        <div className="ml-auto flex items-center gap-1 rounded-lg bg-muted p-0.5">
+        <div className="ml-auto flex items-center gap-1 rounded-lg bg-[#141416] p-0.5">
           {PREVIEW_DEVICES.map((d) => {
             const Icon = d.icon;
             return (
@@ -1215,8 +2309,8 @@ function PreviewTab() {
                 className={cn(
                   "flex size-7 items-center justify-center rounded-md transition-colors",
                   device === d.id
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground",
+                    ? "bg-[#26262a] text-[#ececee]"
+                    : "text-[#9d9da4] hover:text-[#ececee]",
                 )}
               >
                 <Icon className="size-3.5" aria-hidden />
@@ -1228,7 +2322,7 @@ function PreviewTab() {
         <Button
           size="icon"
           variant="ghost"
-          className="size-7"
+          className="size-7 text-[#9d9da4] hover:text-[#ececee]"
           onClick={() => {
             setReloadKey((k) => k + 1);
             setFrameLoading(true);
@@ -1238,37 +2332,37 @@ function PreviewTab() {
           <RefreshCw className="size-3.5" aria-hidden />
         </Button>
         <a
-          href={`/api/sandbox/preview?path=${encodeURIComponent(activePath)}`}
+          href={vmServeUrl("index.html")}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-primary"
-          aria-label="Open preview in new tab"
+          className="flex size-7 items-center justify-center rounded-md text-[#9d9da4] transition-colors hover:text-[#ececee]"
+          aria-label="Open preview in a new tab"
         >
           <ExternalLink className="size-3.5" aria-hidden />
         </a>
       </div>
 
-      <div className="relative min-h-0 flex-1 overflow-auto bg-[repeating-conic-gradient(#1a1a1a_0%_25%,#111_0%_50%)] bg-[length:16px_16px] p-2">
+      <div className="relative min-h-0 flex-1 overflow-auto bg-[#0d0d0f] bg-[repeating-conic-gradient(#17171a_0%_25%,#0d0d0f_0%_50%)] bg-[length:16px_16px] p-2">
         <motion.div
-          key={`${activePath}-${device}`}
+          key={`${device}`}
           initial={{ opacity: 0, scale: 0.98 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.25, ease: "easeOut" }}
           className="mx-auto h-full"
           style={{ width: deviceDef.width, maxWidth: "100%" }}
         >
-          <div className="relative h-full min-h-[320px] overflow-hidden rounded-lg border bg-white shadow-lg">
+          <div className="relative h-full min-h-[320px] overflow-hidden rounded-lg border border-[#26262a] bg-white shadow-lg">
             {frameLoading && (
-              <div className="absolute inset-0 flex items-center justify-center bg-card">
-                <Loader2 className="size-5 animate-spin text-primary" aria-hidden />
+              <div className="absolute inset-0 flex items-center justify-center bg-[#141416]">
+                <Loader2 className="size-5 animate-spin text-[#e0763c]" aria-hidden />
               </div>
             )}
             <iframe
               key={reloadKey}
-              src={`/api/sandbox/preview?path=${encodeURIComponent(activePath)}`}
-              title="Workspace preview"
+              src={vmServeUrl("index.html")}
+              title="VM workspace preview"
               className="h-full w-full"
-              sandbox="allow-scripts allow-forms allow-popups allow-modals"
+              sandbox="allow-scripts allow-forms allow-modals allow-popups"
               onLoad={() => setFrameLoading(false)}
             />
           </div>
@@ -1279,7 +2373,7 @@ function PreviewTab() {
 }
 
 // ---------------------------------------------------------------------------
-// Ports tab (agent-run dev servers, live preview)
+// Ports tab (agent-run dev servers, live preview) — native engine only
 // ---------------------------------------------------------------------------
 
 interface DevServerRow {
@@ -1405,7 +2499,7 @@ function WorkspaceHostCard() {
   );
 }
 
-function PortsTab() {
+function PortsTabNative() {
   const [servers, setServers] = useState<DevServerRow[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [openPort, setOpenPort] = useState<number | null>(null);
@@ -1579,66 +2673,96 @@ function PortsTab() {
   );
 }
 
+function PortsTab() {
+  const { status, resolved } = useVmStatus();
+
+  if (!resolved) {
+    return (
+      <div className="flex h-full items-center justify-center bg-[#0a0a0b]">
+        <Loader2 className="size-5 animate-spin text-[#e0763c]" aria-hidden />
+      </div>
+    );
+  }
+
+  if (status?.mode !== "native") {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-2 bg-[#0a0a0b] p-6 text-center">
+        <Cloud className="size-8 text-[#6b6b73]" aria-hidden />
+        <p className="text-sm font-medium text-[#ececee]">Ports are not available here</p>
+        <p className="max-w-80 text-xs text-[#9d9da4]">
+          Live ports run on the desktop engine — this deployment uses the cloud VM.
+        </p>
+      </div>
+    );
+  }
+
+  return <PortsTabNative />;
+}
+
 // ---------------------------------------------------------------------------
 // Panel shell
 // ---------------------------------------------------------------------------
+
+const TAB_TRIGGER_CLASSES =
+  "h-10 min-w-0 flex-1 gap-1 rounded-none border-0 border-b-2 border-transparent bg-transparent px-2 text-[11px] font-medium text-[#9d9da4] shadow-none transition-colors hover:text-[#ececee] dark:text-[#9d9da4] dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-[#ececee] dark:data-[state=active]:border-[#e0763c] data-[state=active]:border-[#e0763c] data-[state=active]:bg-transparent data-[state=active]:text-[#ececee] data-[state=active]:shadow-none";
 
 export function ArtifactPanel({ attachments }: { attachments: AttachmentRef[] }) {
   const activeTab = useUiStore((s) => s.activeArtifactTab);
   const setTab = useUiStore((s) => s.setArtifactTab);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-card">
+    <div className="flex h-full min-h-0 flex-col bg-[#0a0a0b] text-[#ececee]">
       <Tabs
         value={activeTab}
         onValueChange={(v) => setTab(v as ArtifactTab)}
         className="flex h-full min-h-0 flex-col gap-0"
       >
-        <div className="border-b px-3 pt-2.5">
-          <TabsList className="w-full">
-            <TabsTrigger value="computer" className="min-w-0 flex-1 gap-1 px-1 text-[11px]" title="Android Agent Computer">
+        <div className="shrink-0 border-b border-[#26262a] px-1.5">
+          <TabsList className="h-10 w-full justify-start gap-0.5 rounded-none border-0 bg-transparent p-0">
+            <TabsTrigger value="computer" className={TAB_TRIGGER_CLASSES} title="Android Agent Computer">
               <Monitor className="size-3.5 shrink-0" aria-hidden />
               <span className="truncate">Screen</span>
             </TabsTrigger>
-            <TabsTrigger value="files" className="min-w-0 flex-1 gap-1 px-1.5 text-[11px]">
+            <TabsTrigger value="files" className={TAB_TRIGGER_CLASSES} title="VM workspace files">
               <Archive className="size-3.5 shrink-0" aria-hidden />
               <span className="truncate">Files</span>
             </TabsTrigger>
-            <TabsTrigger value="preview" className="min-w-0 flex-1 gap-1 px-1.5 text-[11px]">
-              <Globe className="size-3.5 shrink-0" aria-hidden />
-              <span className="truncate">Preview</span>
+            <TabsTrigger value="terminal" className={TAB_TRIGGER_CLASSES} title="Live VM terminal">
+              <SquareTerminal className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">Terminal</span>
             </TabsTrigger>
-            <TabsTrigger value="ports" className="min-w-0 flex-1 gap-1 px-1.5 text-[11px]">
-              <Waypoints className="size-3.5 shrink-0" aria-hidden />
-              <span className="truncate">Ports</span>
-            </TabsTrigger>
-            <TabsTrigger value="console" className="min-w-0 flex-1 gap-1 px-1.5 text-[11px]">
+            <TabsTrigger value="console" className={TAB_TRIGGER_CLASSES} title="Sandbox console">
               <Terminal className="size-3.5 shrink-0" aria-hidden />
               <span className="truncate">Console</span>
             </TabsTrigger>
-            <TabsTrigger value="workspace" className="min-w-0 flex-1 gap-1 px-1.5 text-[11px]">
-              <FolderOpen className="size-3.5 shrink-0" aria-hidden />
-              <span className="truncate">Workspace</span>
+            <TabsTrigger value="preview" className={TAB_TRIGGER_CLASSES} title="Live site preview">
+              <Globe className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">Preview</span>
+            </TabsTrigger>
+            <TabsTrigger value="ports" className={TAB_TRIGGER_CLASSES} title="Dev server ports">
+              <Waypoints className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">Ports</span>
             </TabsTrigger>
           </TabsList>
         </div>
-        <TabsContent value="computer" className="min-h-0 flex-1 mt-0">
+        <TabsContent value="computer" className="mt-0 min-h-0 flex-1">
           <ComputerTab />
         </TabsContent>
-        <TabsContent value="files" className="min-h-0 flex-1 mt-0">
+        {/* forceMount keeps editor state alive while other tabs are open */}
+        <TabsContent value="files" forceMount className="mt-0 min-h-0 flex-1">
           <FilesTab attachments={attachments} />
         </TabsContent>
-        <TabsContent value="preview" className="min-h-0 flex-1 mt-0">
-          <PreviewTab />
+        <TabsContent value="terminal" className="mt-0 min-h-0 flex-1">
+          <TerminalTab />
         </TabsContent>
-        <TabsContent value="ports" className="min-h-0 flex-1 mt-0">
-          <PortsTab />
-        </TabsContent>
-        <TabsContent value="console" className="min-h-0 flex-1 mt-0">
+        <TabsContent value="console" className="mt-0 min-h-0 flex-1">
           <ConsoleTab />
         </TabsContent>
-        <TabsContent value="workspace" className="min-h-0 flex-1 mt-0">
-          <WorkspaceTab />
+        <TabsContent value="preview" className="mt-0 min-h-0 flex-1">
+          <PreviewTab />
+        </TabsContent>
+        <TabsContent value="ports" className="mt-0 min-h-0 flex-1">
+          <PortsTab />
         </TabsContent>
       </Tabs>
     </div>

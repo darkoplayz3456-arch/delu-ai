@@ -14,7 +14,7 @@ import {
   ArrowUp,
   BrainCircuit,
   Check,
-  ChevronsUpDown,
+  ChevronDown,
   FileText,
   Film,
   FolderOpen,
@@ -25,6 +25,7 @@ import {
   MonitorDown,
   Plug,
   Plus,
+  Puzzle,
   Square,
   Terminal,
   Volume2,
@@ -32,12 +33,10 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -48,7 +47,13 @@ import {
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { authHeaders } from "@/lib/auth-token";
-import { BUILTIN_MODELS, MODEL_LABELS, NVIDIA_MODELS, PROVIDER_LABELS, PROVIDER_MODELS } from "@/lib/models";
+import {
+  BUILTIN_MODELS,
+  MODEL_LABELS,
+  PROVIDER_BASE_URLS,
+  PROVIDER_LABELS,
+  PROVIDER_MODELS,
+} from "@/lib/models";
 import {
   AUTO_SPEAK_KEY,
   initVoiceSpeak,
@@ -56,14 +61,24 @@ import {
   stopSpeaking,
 } from "@/components/agent/voice-speak";
 import { useSettingsStore, useUiStore } from "@/lib/store";
-import type { AttachmentRef, CustomProvider } from "@/lib/types";
+import type { AttachmentRef, CustomProvider, ProviderId } from "@/lib/types";
 import { GlowRing, springSnappy } from "@/lib/motion";
 import { EngineStatus } from "@/components/agent/EngineStatus";
 
-// Motion-enhanced shadcn Button: renders the same <Button> (all props,
-// handlers, disabled logic and aria attributes unchanged) while adding
-// framer-motion gesture props (whileHover / whileTap / animate).
-const MotionButton = motion.create(Button);
+// ---------------------------------------------------------------------------
+// Shared palette (app design language) — kept as tiny constants so every pill
+// and row stays consistent without sprinkling raw hex strings everywhere.
+// ---------------------------------------------------------------------------
+
+const TEXT = "text-[#ececee]";
+const TEXT_SECONDARY = "text-[#9d9da4]";
+const TEXT_MUTED = "text-[#6e6e76]";
+const SURFACE_ELEVATED = "bg-[#1a1a1d]";
+const BORDER_SUBTLE = "border-[#26262a]";
+const HOVER_SURFACE = "hover:bg-[#1a1a1d]";
+
+/** Motion-enhanced native button with framer-motion gesture props. */
+const MotionButton = motion.create("button");
 
 interface PendingAttachment {
   localId: string;
@@ -76,9 +91,83 @@ function makeLocalId(): string {
 }
 
 // ---------------------------------------------------------------------------
-// Model chip ("GLM-4.6 Max ▾" inside the composer) — real SDK models + Deep
-// Think mode toggle + bring-your-own-key models from Settings.
+// Model pill ("Nemotron 3.5 Super ▾") — PhysiX Cloud built-ins + BYOK models
+// (OpenRouter / Groq / DeepSeek) + the user's own custom providers.
 // ---------------------------------------------------------------------------
+
+function Badge({ children }: { children: string }) {
+  return (
+    <span
+      className={cn(
+        "shrink-0 rounded-full bg-[#26262a] px-1.5 py-px text-[10px] font-medium leading-4",
+        TEXT_SECONDARY,
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+function ModelRow({
+  active,
+  label,
+  blurb,
+  badges,
+  dimmed,
+  onSelect,
+}: {
+  active: boolean;
+  label: string;
+  blurb?: string;
+  badges?: string[];
+  dimmed?: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <DropdownMenuItem
+      onClick={onSelect}
+      className={cn(
+        "gap-2.5 rounded-xl px-2 py-2 outline-none transition-colors focus:bg-[#232327] focus:text-[#ececee]",
+        dimmed && "opacity-50",
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "mt-1.5 size-2 shrink-0 rounded-full",
+          active ? "bg-[#e0763c]" : "bg-[#333338]",
+        )}
+      />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <span className={cn("truncate text-[13px] font-medium", TEXT)}>{label}</span>
+          {(badges ?? []).map((b) => (
+            <Badge key={b}>{b}</Badge>
+          ))}
+        </span>
+        {blurb && (
+          <span className={cn("truncate text-[11px] leading-snug", TEXT_MUTED)}>
+            {blurb}
+          </span>
+        )}
+      </span>
+      {active && <Check className="size-4 shrink-0 text-[#ececee]" aria-hidden />}
+    </DropdownMenuItem>
+  );
+}
+
+function SectionHeader({ title, hint }: { title: string; hint?: string }) {
+  return (
+    <div className="flex items-center justify-between gap-2 px-2 pb-1 pt-2">
+      <span className={cn("text-[11px] font-semibold uppercase tracking-wide", TEXT_MUTED)}>
+        {title}
+      </span>
+      {hint && <span className={cn("text-[10px]", TEXT_MUTED)}>{hint}</span>}
+    </div>
+  );
+}
+
+const BYOK_ORDER: ProviderId[] = ["openrouter", "groq", "deepseek"];
 
 export function ModelPicker({ compact = false }: { compact?: boolean }) {
   const settings = useSettingsStore((s) => s.settings);
@@ -86,15 +175,19 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
   const customProviders = useSettingsStore((s) => s.customProviders);
   const deepThink = settings.deepThink ?? true;
 
-  // Models from a BYOK provider configured in Settings (OpenAI, Claude, etc.).
-  const byokProvider = settings.provider !== "zai" ? settings.provider : null;
-  const byokModels = byokProvider ? (PROVIDER_MODELS[byokProvider] ?? []) : [];
   const activeLabel =
     MODEL_LABELS[settings.model] ??
-    (settings.model ? settings.model.replace(/^(z-ai|openai|anthropic|deepseek)\//, "") : "GLM-4.6");
+    (settings.model ? settings.model.split("/").pop() || settings.model : "Nemotron 3.5 Super");
+  const isBuiltIn = settings.provider === "nvidia";
 
-  const pick = (model: string) => setSettings({ model });
-  const pickNvidia = (model: string) => setSettings({ provider: "nvidia", model });
+  /** A BYOK provider is "connected" only when it is the active provider with a key saved. */
+  const providerHasKey = (p: ProviderId) =>
+    settings.provider === p && settings.apiKey.trim().length > 0;
+
+  const pickBuiltIn = (model: string) =>
+    setSettings({ provider: "nvidia", model, baseUrl: PROVIDER_BASE_URLS.nvidia });
+  const pickByok = (p: ProviderId, model: string) =>
+    setSettings({ provider: p, model, baseUrl: PROVIDER_BASE_URLS[p] });
   const pickCustom = (p: CustomProvider, model: string) =>
     setSettings({ provider: "custom", baseUrl: p.baseUrl, apiKey: p.apiKey, model });
   const activeCustom = customProviders.find(
@@ -104,225 +197,228 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
+        <button
+          type="button"
           className={cn(
-            "h-9 gap-1.5 rounded-xl px-2 text-muted-foreground hover:bg-accent hover:text-foreground",
-            compact && "h-8 px-2",
+            "flex h-8 max-w-[240px] items-center gap-2 rounded-full px-2.5 outline-none transition-colors",
+            HOVER_SURFACE,
+            "focus-visible:bg-[#1a1a1d]",
           )}
           aria-label="Switch model"
         >
-          <span className="truncate text-[14px] font-medium text-foreground">{activeLabel}</span>
-          {deepThink && <span className="text-[13px] text-muted-foreground">Max</span>}
-          <ChevronsUpDown className="size-3.5 shrink-0 opacity-60" aria-hidden />
-        </Button>
+          <span
+            aria-hidden
+            className={cn(
+              "size-2 shrink-0 rounded-full",
+              isBuiltIn ? "bg-[#e0763c]" : "bg-[#9d9da4]",
+            )}
+          />
+          <span className={cn("truncate text-[13px] font-medium", TEXT)}>{activeLabel}</span>
+          {isBuiltIn && (
+            <span
+              className={cn(
+                "shrink-0 rounded-full bg-[#26262a] px-2 text-[11px] font-medium leading-5",
+                TEXT_SECONDARY,
+              )}
+            >
+              Free
+            </span>
+          )}
+          <ChevronDown className={cn("size-3.5 shrink-0", TEXT_MUTED)} aria-hidden />
+        </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-80">
-        <DropdownMenuLabel className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          Model — included, no key
-        </DropdownMenuLabel>
-        <div className="px-2 pb-1.5">
-          <EngineStatus compact />
+
+      <DropdownMenuContent
+        align="start"
+        side="top"
+        sideOffset={10}
+        className={cn(
+          "w-[380px] rounded-2xl border p-1.5 shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)]",
+          BORDER_SUBTLE,
+          SURFACE_ELEVATED,
+        )}
+      >
+        {/* Live engine status — self-animated, portal-safe */}
+        <div className="px-1.5 pb-1.5 pt-1">
+          <EngineStatus />
         </div>
-        <div className="oc-scroll max-h-72 overflow-y-auto">
-          {BUILTIN_MODELS.map((m) => {
-            const active = (settings.model || "glm-4.6") === m.id;
+
+        <div className="oc-scroll max-h-80 overflow-y-auto">
+          {/* PhysiX Cloud — the free built-in engine */}
+          <SectionHeader title={PROVIDER_LABELS.nvidia} hint="Included free" />
+          {BUILTIN_MODELS.map((m) => (
+            <ModelRow
+              key={m.id}
+              active={isBuiltIn && (settings.model || "") === m.id}
+              label={m.label}
+              blurb={m.blurb}
+              badges={m.badges}
+              onSelect={() => pickBuiltIn(m.id)}
+            />
+          ))}
+
+          {/* Bring-your-own-key providers */}
+          {BYOK_ORDER.map((p) => {
+            const models = PROVIDER_MODELS[p] ?? [];
+            if (models.length === 0) return null;
+            const connected = providerHasKey(p);
             return (
-              <DropdownMenuItem
-                key={m.id}
-                onClick={() => pick(m.id)}
-                className="justify-between gap-2"
-              >
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="flex items-center gap-1.5 text-sm font-medium">
-                    {m.label}
-                    {m.badges.map((b) => (
-                      <span
-                        key={b}
-                        className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide text-primary"
-                      >
-                        {b}
-                      </span>
-                    ))}
-                  </span>
-                  <span className="text-[11px] leading-snug text-muted-foreground">
-                    {m.blurb}
-                  </span>
-                </span>
-                {active && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
-              </DropdownMenuItem>
+              <div key={p}>
+                <DropdownMenuSeparator className="bg-[#26262a]" />
+                <SectionHeader
+                  title={PROVIDER_LABELS[p]}
+                  hint={connected ? "Connected" : "Key required"}
+                />
+                {models.map((id) => (
+                  <ModelRow
+                    key={id}
+                    active={settings.provider === p && settings.model === id}
+                    label={MODEL_LABELS[id] ?? id}
+                    blurb={connected ? undefined : "Connect your API key in Settings"}
+                    dimmed={!connected}
+                    onSelect={() => pickByok(p, id)}
+                  />
+                ))}
+              </div>
             );
           })}
+
+          {/* Custom providers the user connected themselves */}
+          {customProviders.length > 0 && (
+            <div>
+              <DropdownMenuSeparator className="bg-[#26262a]" />
+              <SectionHeader title="Your providers" />
+              {customProviders.map((p) => (
+                <div key={p.id}>
+                  <p className={cn("px-2 pb-0.5 pt-1.5 text-[11px] font-semibold", TEXT_SECONDARY)}>
+                    {p.label}
+                  </p>
+                  {p.models.map((id) => (
+                    <ModelRow
+                      key={`${p.id}-${id}`}
+                      active={activeCustom?.id === p.id && settings.model === id}
+                      label={id}
+                      onSelect={() => pickCustom(p, id)}
+                    />
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
-        {settings.provider !== "nvidia" && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              NVIDIA NIM — included, no key
-            </DropdownMenuLabel>
-            <div className="oc-scroll max-h-56 overflow-y-auto">
-              {NVIDIA_MODELS.map((m) => {
-                const active = settings.model === m.id;
-                return (
-                  <DropdownMenuItem
-                    key={m.id}
-                    onClick={() => pickNvidia(m.id)}
-                    className="justify-between gap-2"
-                  >
-                    <span className="flex min-w-0 flex-col gap-0.5">
-                      <span className="flex items-center gap-1.5 text-sm font-medium">
-                        {m.label}
-                        {m.badges.map((b) => (
-                          <span
-                            key={b}
-                            className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide text-emerald-500"
-                          >
-                            {b}
-                          </span>
-                        ))}
-                      </span>
-                      <span className="text-[11px] leading-snug text-muted-foreground">
-                        {m.blurb}
-                      </span>
-                    </span>
-                    {active && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
-                  </DropdownMenuItem>
-                );
-              })}
-            </div>
-          </>
-        )}
-
-        {byokModels.length > 0 && byokProvider && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              {byokProvider === "nvidia"
-                ? "NVIDIA NIM — included, no key"
-                : `${PROVIDER_LABELS[byokProvider]} — your key`}
-            </DropdownMenuLabel>
-            {byokModels.map((id) => {
-              const active = settings.model === id;
-              return (
-                <DropdownMenuItem
-                  key={id}
-                  onClick={() => pick(id)}
-                  className="justify-between gap-2"
-                >
-                  <span className="truncate text-sm font-medium">
-                    {MODEL_LABELS[id] ?? id}
-                  </span>
-                  {active && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
-                </DropdownMenuItem>
-              );
-            })}
-          </>
-        )}
-
-        {customProviders.length > 0 && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              Your providers
-            </DropdownMenuLabel>
-            {customProviders.map((p) => (
-              <div key={p.id}>
-                <p className="px-2 pt-1.5 text-[11px] font-semibold text-foreground/80">
-                  {p.label}
-                </p>
-                {p.models.map((id) => {
-                  const active = activeCustom?.id === p.id && settings.model === id;
-                  return (
-                    <DropdownMenuItem
-                      key={`${p.id}-${id}`}
-                      onClick={() => pickCustom(p, id)}
-                      className="justify-between gap-2"
-                    >
-                      <span className="truncate text-sm font-medium">{id}</span>
-                      {active && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
-                    </DropdownMenuItem>
-                  );
-                })}
-              </div>
-            ))}
-          </>
-        )}
-
-        <DropdownMenuSeparator />
+        {/* Deep Think quick toggle — always visible under the list */}
+        <DropdownMenuSeparator className="bg-[#26262a]" />
         <DropdownMenuItem
           onClick={() => setSettings({ deepThink: !deepThink })}
-          className="justify-between gap-2"
+          className="gap-2.5 rounded-xl px-2 py-2 focus:bg-[#232327] focus:text-[#ececee]"
         >
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="flex items-center gap-1.5 text-sm font-medium">
-              <BrainCircuit className="size-4 shrink-0 text-primary" aria-hidden />
-              Deep Think {deepThink ? "(on)" : "(off)"}
-            </span>
-            <span className="text-[11px] leading-snug text-muted-foreground">
-              Streams its full Thought Process, reasons before every step, self-heals
-              errors and verifies its work.
+          <BrainCircuit className={cn("size-4 shrink-0", TEXT_SECONDARY)} aria-hidden />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className={cn("text-[13px] font-medium", TEXT)}>Deep Think</span>
+            <span className={cn("truncate text-[11px] leading-snug", TEXT_MUTED)}>
+              Streams its reasoning, plans every step and verifies its work
             </span>
           </span>
-          {deepThink && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
+          <span
+            className={cn(
+              "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+              deepThink ? "bg-[#ececee] text-black" : cn("bg-[#26262a]", TEXT_SECONDARY),
+            )}
+          >
+            {deepThink ? "On" : "Off"}
+          </span>
         </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-[11px] font-normal leading-snug text-muted-foreground">
-          Model freedom: GLM + NVIDIA NIM included by default — add an OpenAI,
-          Anthropic, OpenRouter, Groq or DeepSeek key in Settings, or connect your
-          own provider (any OpenAI-compatible URL) under Settings → Your providers.
-        </DropdownMenuLabel>
+        <p className={cn("px-2 pb-1 pt-1.5 text-[11px] leading-snug", TEXT_MUTED)}>
+          Cloud models are free and need no key — add your own provider keys in
+          Settings for more models.
+        </p>
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Plugins popover — the agent's MCP-style toolbelt
+// Plugins popover — the agent's built-in toolbelt (all keyless)
 // ---------------------------------------------------------------------------
 
 const PLUGINS: { icon: typeof Globe; name: string; desc: string }[] = [
-  { icon: Globe, name: "Web Search", desc: "Live research with 2026 recency filters" },
+  { icon: Globe, name: "Web Search", desc: "Live research with recency filters" },
   { icon: FileText, name: "Page Reader", desc: "Reads any web page in full" },
   { icon: Terminal, name: "Code Sandbox", desc: "JavaScript + Python + persistent files" },
   { icon: Archive, name: "Package Installer", desc: "npm and pip installs" },
-  { icon: Plug, name: "Shell & SDKs", desc: "git, curl, toolchains — 10 min runs" },
+  { icon: Plug, name: "Shell & toolchains", desc: "git, curl, compilers — 10 min runs" },
   { icon: ImageIcon, name: "Image Generation", desc: "AI art saved into the workspace" },
   { icon: MonitorDown, name: "App Packaging", desc: "Windows .exe builds, APK pipelines" },
-  { icon: FolderOpen, name: "Files & ZIP", desc: "Real project files, ZIP export (Pro)" },
+  { icon: FolderOpen, name: "Files & ZIP", desc: "Real project files, ZIP export" },
 ];
+
+function ComposerPill({
+  onClick,
+  children,
+  ariaLabel,
+}: {
+  onClick?: () => void;
+  children: React.ReactNode;
+  ariaLabel: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[13px] transition-colors outline-none",
+        TEXT_SECONDARY,
+        HOVER_SURFACE,
+        "hover:text-[#ececee] focus-visible:bg-[#1a1a1d]",
+      )}
+      aria-label={ariaLabel}
+    >
+      {children}
+    </button>
+  );
+}
 
 function PluginsButton() {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-8 gap-1.5 rounded-full px-2.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
-          aria-label="Agent plugins and tools"
-        >
-          <Plug className="size-4" aria-hidden />
+        <ComposerPill ariaLabel="Agent plugins and tools">
+          <Puzzle className="size-4" aria-hidden />
           Plugins
-        </Button>
+        </ComposerPill>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 p-2">
-        <p className="px-2 pb-1.5 pt-1 text-xs font-medium text-muted-foreground">
+      <PopoverContent
+        align="start"
+        side="top"
+        sideOffset={10}
+        className={cn("w-80 rounded-2xl border p-2 shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)]", BORDER_SUBTLE, SURFACE_ELEVATED)}
+      >
+        <p className={cn("px-2 pb-1.5 pt-1 text-xs font-medium", TEXT_SECONDARY)}>
           Built-in tools — Android Agent uses these automatically
         </p>
         <div className="grid gap-0.5">
           {PLUGINS.map((p) => {
             const Icon = p.icon;
             return (
-              <div key={p.name} className="flex items-start gap-2.5 rounded-lg px-2 py-1.5 hover:bg-accent/60">
-                <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+              <div
+                key={p.name}
+                className="flex items-start gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-[#232327]"
+              >
+                <span
+                  className={cn(
+                    "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-[#26262a]",
+                    TEXT_SECONDARY,
+                  )}
+                >
                   <Icon className="size-3.5" aria-hidden />
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-[13px] font-medium leading-tight">{p.name}</span>
-                  <span className="block truncate text-[11px] text-muted-foreground">{p.desc}</span>
+                  <span className={cn("block text-[13px] font-medium leading-tight", TEXT)}>
+                    {p.name}
+                  </span>
+                  <span className={cn("block truncate text-[11px]", TEXT_MUTED)}>{p.desc}</span>
                 </span>
               </div>
             );
@@ -334,7 +430,244 @@ function PluginsButton() {
 }
 
 // ---------------------------------------------------------------------------
-// Voice input (Jarvis mode) — MediaRecorder + /api/voice/transcribe
+// Project picker — choose the project new chats land in. The selection is
+// mirrored into sessionStorage ('activeProjectId') and broadcast via the
+// 'project-changed' window event so the runtime can attach new conversations
+// to the project (POST /api/conversations { projectId }).
+// ---------------------------------------------------------------------------
+
+interface ProjectRow {
+  id: string;
+  name: string;
+  color: string | null;
+  conversations: number;
+}
+
+const ACTIVE_PROJECT_ID_KEY = "activeProjectId";
+const ACTIVE_PROJECT_NAME_KEY = "activeProjectName";
+
+function readActiveProject(): ProjectRow | null {
+  try {
+    const id = window.sessionStorage.getItem(ACTIVE_PROJECT_ID_KEY);
+    const name = window.sessionStorage.getItem(ACTIVE_PROJECT_NAME_KEY);
+    return id && name ? { id, name, color: null, conversations: 0 } : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistActiveProject(project: ProjectRow | null) {
+  try {
+    if (project) {
+      window.sessionStorage.setItem(ACTIVE_PROJECT_ID_KEY, project.id);
+      window.sessionStorage.setItem(ACTIVE_PROJECT_NAME_KEY, project.name);
+    } else {
+      window.sessionStorage.removeItem(ACTIVE_PROJECT_ID_KEY);
+      window.sessionStorage.removeItem(ACTIVE_PROJECT_NAME_KEY);
+    }
+  } catch {
+    /* storage unavailable */
+  }
+  window.dispatchEvent(
+    new CustomEvent("project-changed", {
+      detail: project ? { projectId: project.id, name: project.name } : { projectId: null, name: null },
+    }),
+  );
+}
+
+function ProjectPickerButton() {
+  const [open, setOpen] = useState(false);
+  const [projects, setProjects] = useState<ProjectRow[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [selected, setSelected] = useState<ProjectRow | null>(null);
+
+  useEffect(() => {
+    setSelected(readActiveProject());
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/projects", { cache: "no-store", headers: authHeaders() });
+      if (!res.ok) throw new Error(`Could not load projects (HTTP ${res.status})`);
+      const data = (await res.json()) as { projects?: ProjectRow[] };
+      setProjects(Array.isArray(data.projects) ? data.projects : []);
+    } catch (err) {
+      setProjects([]);
+      toast.error(err instanceof Error ? err.message : "Could not load projects");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const choose = (project: ProjectRow | null) => {
+    setSelected(project);
+    persistActiveProject(project);
+    setOpen(false);
+  };
+
+  const createProject = async () => {
+    const name = newName.trim();
+    if (!name) {
+      toast.error("Give the project a name first");
+      return;
+    }
+    setCreating(true);
+    try {
+      const res = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ name }),
+      });
+      const data = (await res.json().catch(() => null)) as
+        | { project?: { id: string; name: string }; error?: string }
+        | null;
+      if (!res.ok || !data?.project) {
+        throw new Error(data?.error || `Could not create project (HTTP ${res.status})`);
+      }
+      const created: ProjectRow = { id: data.project.id, name: data.project.name, color: null, conversations: 0 };
+      setProjects((prev) => (prev ? [created, ...prev] : [created]));
+      setNewName("");
+      choose(created);
+      toast.success(`Project "${created.name}" created — new chats land here`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not create project");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(v) => {
+        setOpen(v);
+        if (v) {
+          setSelected(readActiveProject());
+          void load();
+        }
+      }}
+    >
+      <PopoverTrigger asChild>
+        <ComposerPill ariaLabel="Choose project">
+          <FolderOpen className="size-4" aria-hidden />
+          <span className="max-w-[140px] truncate">
+            {selected ? selected.name : "Choose project"}
+          </span>
+        </ComposerPill>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        side="top"
+        sideOffset={10}
+        className={cn("w-80 rounded-2xl border p-2 shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)]", BORDER_SUBTLE, SURFACE_ELEVATED)}
+      >
+        <p className={cn("px-2 pb-1.5 pt-1 text-xs font-medium", TEXT_SECONDARY)}>
+          Chats in a project share its instructions and workspace
+        </p>
+
+        <div className="oc-scroll max-h-56 overflow-y-auto">
+          {loading && !projects ? (
+            <div className="flex items-center justify-center gap-2 py-4">
+              <Loader2 className={cn("size-4 animate-spin", TEXT_MUTED)} aria-hidden />
+              <span className={cn("text-xs", TEXT_MUTED)}>Loading projects…</span>
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => choose(null)}
+                className={cn(
+                  "flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left transition-colors hover:bg-[#232327]",
+                  !selected ? "bg-[#232327]" : "",
+                )}
+              >
+                <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-md bg-[#26262a]", TEXT_MUTED)}>
+                  <X className="size-3.5" aria-hidden />
+                </span>
+                <span className={cn("min-w-0 flex-1 truncate text-[13px]", TEXT)}>No project</span>
+                {!selected && <Check className="size-4 shrink-0 text-[#ececee]" aria-hidden />}
+              </button>
+              {(projects ?? []).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => choose(p)}
+                  className={cn(
+                    "flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left transition-colors hover:bg-[#232327]",
+                    selected?.id === p.id ? "bg-[#232327]" : "",
+                  )}
+                >
+                  <span
+                    aria-hidden
+                    className="size-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: p.color ?? "#333338" }}
+                  />
+                  <span className={cn("min-w-0 flex-1 truncate text-[13px]", TEXT)}>{p.name}</span>
+                  <span className={cn("shrink-0 text-[11px]", TEXT_MUTED)}>
+                    {p.conversations} {p.conversations === 1 ? "chat" : "chats"}
+                  </span>
+                  {selected?.id === p.id && (
+                    <Check className="size-4 shrink-0 text-[#ececee]" aria-hidden />
+                  )}
+                </button>
+              ))}
+              {projects && projects.length === 0 && (
+                <p className={cn("px-2 py-2 text-[11px]", TEXT_MUTED)}>
+                  No projects yet — create one below.
+                </p>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Inline create — name only */}
+        <div className="mt-1.5 border-t border-[#26262a] pt-2">
+          <div className="flex items-center gap-1.5">
+            <input
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void createProject();
+                }
+              }}
+              placeholder="New project name"
+              aria-label="New project name"
+              className={cn(
+                "h-8 min-w-0 flex-1 rounded-full border bg-[#141416] px-3 text-[13px] outline-none transition-colors placeholder:text-[#6e6e76] focus:border-[#333338]",
+                BORDER_SUBTLE,
+                TEXT,
+              )}
+            />
+            <button
+              type="button"
+              onClick={() => void createProject()}
+              disabled={creating || !newName.trim()}
+              className={cn(
+                "flex h-8 shrink-0 items-center gap-1 rounded-full bg-[#ececee] px-3 text-[13px] font-medium text-black transition-colors hover:bg-white disabled:bg-[#26262a] disabled:text-[#6e6e76]",
+              )}
+              aria-label="Create project"
+            >
+              {creating ? (
+                <Loader2 className="size-3.5 animate-spin" aria-hidden />
+              ) : (
+                <Plus className="size-3.5" aria-hidden />
+              )}
+              Create
+            </button>
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Voice input — MediaRecorder + /api/voice/transcribe
 // ---------------------------------------------------------------------------
 
 const MIN_RECORD_MS = 400;
@@ -697,11 +1030,14 @@ export function ChatInput({
   return (
     <div className={cn("w-full", variant === "chat" && "shrink-0 px-3 pb-3 sm:px-6 sm:pb-4")}>
       <div className="mx-auto w-full max-w-3xl">
-        <GlowRing active={isStreaming} className="rounded-3xl">
+        <GlowRing active={isStreaming} className="rounded-[24px]">
         <div
           className={cn(
-            "glow-composer group relative rounded-3xl border bg-card transition-colors",
-            dragging && "border-primary bg-primary/5",
+            "group relative rounded-[24px] border bg-[#17171a] shadow-[0_8px_32px_-12px_rgba(0,0,0,0.6)] transition-all duration-200",
+            BORDER_SUBTLE,
+            "hover:border-[#333338] focus-within:border-[#333338]",
+            "focus-within:shadow-[0_0_0_1px_rgba(224,118,60,0.22),0_8px_32px_-12px_rgba(0,0,0,0.6)]",
+            dragging && "border-[#333338] bg-[#1a1a1d]",
           )}
           onDragOver={(e) => {
             e.preventDefault();
@@ -716,37 +1052,26 @@ export function ChatInput({
             if (e.dataTransfer.files?.length) void uploadFiles(e.dataTransfer.files);
           }}
         >
-          {/* focus glow — pulses in whenever the composer is focused */}
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 rounded-3xl oc-glow-overlay oc-glow-border opacity-0 transition-opacity group-focus-within:opacity-100"
-          />
-
           {dragging && (
-            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-3xl border-2 border-dashed border-primary bg-background/80 text-sm font-medium text-primary">
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[24px] border-2 border-dashed border-[#333338] bg-[#17171a]/90 text-sm font-medium text-[#ececee]">
               Drop files to attach
             </div>
           )}
 
-          {/* top action row */}
-          <div className="flex items-center gap-1 px-3 pt-2.5">
+          {/* top action row — projects, plugins … voice, attach */}
+          <div className="flex items-center gap-1 px-3 pt-3">
+            <ProjectPickerButton />
             <PluginsButton />
+            <div className="min-w-0 flex-1" />
             <button
               type="button"
-              onClick={() => toast("Projects are coming soon — for now every chat has its own workspace.")}
-              className="hidden h-8 items-center gap-1.5 rounded-full px-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:flex"
-              aria-label="Choose project"
-            >
-              <FolderOpen className="size-4" aria-hidden />
-              Choose project
-            </button>
-            <div className="min-w-0 flex-1" />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
               onClick={toggleAutoSpeak}
+              className={cn(
+                "flex size-8 shrink-0 items-center justify-center rounded-full transition-colors outline-none",
+                TEXT_SECONDARY,
+                HOVER_SURFACE,
+                "hover:text-[#ececee]",
+              )}
               aria-label={
                 autoSpeak
                   ? "Mute Android Agent voice replies"
@@ -759,7 +1084,21 @@ export function ChatInput({
               ) : (
                 <VolumeX className="size-4" aria-hidden />
               )}
-            </Button>
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isStreaming}
+              className={cn(
+                "flex size-8 shrink-0 items-center justify-center rounded-full transition-colors outline-none disabled:opacity-50",
+                TEXT_SECONDARY,
+                HOVER_SURFACE,
+                "hover:text-[#ececee]",
+              )}
+              aria-label="Attach files"
+            >
+              <Plus className="size-[18px]" aria-hidden />
+            </button>
           </div>
 
           {/* attachment chips */}
@@ -776,48 +1115,48 @@ export function ChatInput({
                   return (
                     <span
                       key={a.localId}
-                      className="anim-pop group relative flex h-14 items-center gap-2 rounded-lg border bg-muted pl-2 pr-7"
+                      className="group relative flex h-14 items-center gap-2 rounded-xl border border-[#26262a] bg-[#1a1a1d] pl-2 pr-7"
                     >
                       {att?.kind === "image" ? (
                         <img
                           src={`/api/files/${att.fileId}/raw`}
                           alt={att.name}
-                          className="size-11 rounded-md object-cover"
+                          className="size-11 rounded-lg object-cover"
                         />
                       ) : att?.kind === "video" ? (
-                        <span className="flex size-11 items-center justify-center rounded-md bg-background">
-                          <Film className="size-5 text-muted-foreground" aria-hidden />
+                        <span className="flex size-11 items-center justify-center rounded-lg bg-[#0d0d0f]">
+                          <Film className="size-5 text-[#9d9da4]" aria-hidden />
                         </span>
                       ) : att?.kind === "zip" ? (
-                        <span className="flex size-11 items-center justify-center rounded-md bg-background">
-                          <Archive className="size-5 text-muted-foreground" aria-hidden />
+                        <span className="flex size-11 items-center justify-center rounded-lg bg-[#0d0d0f]">
+                          <Archive className="size-5 text-[#9d9da4]" aria-hidden />
                         </span>
                       ) : (
-                        <span className="flex size-11 items-center justify-center rounded-md bg-background">
-                          <FileText className="size-5 text-muted-foreground" aria-hidden />
+                        <span className="flex size-11 items-center justify-center rounded-lg bg-[#0d0d0f]">
+                          <FileText className="size-5 text-[#9d9da4]" aria-hidden />
                         </span>
                       )}
                       <span className="flex min-w-0 flex-col">
-                        <span className="max-w-32 truncate text-xs font-medium">
+                        <span className="max-w-32 truncate text-xs font-medium text-[#ececee]">
                           {att?.name ?? "Uploading…"}
                         </span>
                         {a.uploading ? (
-                          <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                          <span className="flex items-center gap-1 text-[11px] text-[#9d9da4]">
                             <Loader2 className="size-3 animate-spin" aria-hidden />
                             uploading
                           </span>
                         ) : att?.kind === "zip" && att.entries ? (
-                          <span className="text-[11px] text-muted-foreground">
+                          <span className="text-[11px] text-[#9d9da4]">
                             {att.entries.length} entries
                           </span>
                         ) : (
-                          <span className="text-[11px] text-muted-foreground">attached</span>
+                          <span className="text-[11px] text-[#9d9da4]">attached</span>
                         )}
                       </span>
                       <button
                         type="button"
                         onClick={() => removeAttachment(a.localId)}
-                        className="absolute right-1 top-1 flex size-5 items-center justify-center rounded-full bg-background/80 text-muted-foreground transition-colors hover:text-foreground"
+                        className="absolute right-1 top-1 flex size-5 items-center justify-center rounded-full bg-[#26262a] text-[#9d9da4] transition-colors hover:text-[#ececee]"
                         aria-label={`Remove ${att?.name ?? "attachment"}`}
                       >
                         <X className="size-3" aria-hidden />
@@ -842,12 +1181,16 @@ export function ChatInput({
             rows={1}
             placeholder="Send a Message"
             aria-label="Send a message"
-            className="max-h-48 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] leading-relaxed placeholder:text-muted-foreground/70 focus-visible:outline-none"
+            className="max-h-48 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] leading-relaxed text-[#ececee] placeholder:text-[#6e6e76] focus-visible:outline-none"
             onClick={adjustHeight}
           />
 
-          {/* bottom action row */}
-          <div className="flex items-center gap-1 px-2.5 pb-2.5 pt-1">
+          {/* bottom action row — model, console, voice, send */}
+          <div className="flex items-center gap-1 px-3 pb-3 pt-1">
+            <ModelPicker compact />
+
+            <div className="min-w-0 flex-1" />
+
             <input
               ref={fileInputRef}
               type="file"
@@ -860,42 +1203,30 @@ export function ChatInput({
               aria-hidden
               tabIndex={-1}
             />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isStreaming}
-              aria-label="Attach files"
-            >
-              <Plus className="size-5" aria-hidden />
-            </Button>
 
-            <div className="min-w-0 flex-1" />
-
-            {/* z.ai-style `</>` button — jumps straight to the live console */}
-            <Button
+            {/* Live console jump */}
+            <button
               type="button"
-              variant="ghost"
-              size="icon"
-              className="size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
               onClick={() => {
                 useUiStore.getState().setArtifactTab("console");
                 useUiStore.getState().setArtifactPanelOpen(true);
               }}
+              className={cn(
+                "flex size-9 shrink-0 items-center justify-center rounded-full transition-colors outline-none",
+                TEXT_SECONDARY,
+                HOVER_SURFACE,
+                "hover:text-[#ececee]",
+              )}
               aria-label="Open live console"
             >
-              <Terminal className="size-5" aria-hidden />
-            </Button>
+              <Terminal className="size-[18px]" aria-hidden />
+            </button>
 
             {recording ? (
-              <Button
+              <button
                 type="button"
-                variant="ghost"
-                size="icon"
-                className="size-9 shrink-0 rounded-full text-red-500 hover:bg-red-500/10 hover:text-red-400"
                 onClick={stopRecording}
+                className="flex size-9 shrink-0 items-center justify-center rounded-full text-red-500 transition-colors hover:bg-red-500/10 hover:text-red-400 outline-none"
                 aria-label="Stop voice capture"
               >
                 <span className="relative flex size-4 items-center justify-center">
@@ -905,55 +1236,54 @@ export function ChatInput({
                   />
                   <Square className="relative size-3 fill-current" aria-hidden />
                 </span>
-              </Button>
+              </button>
             ) : (
-              <Button
+              <button
                 type="button"
-                variant="ghost"
-                size="icon"
-                className="size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
                 onClick={() => void startRecording()}
                 disabled={transcribing}
+                className={cn(
+                  "flex size-9 shrink-0 items-center justify-center rounded-full transition-colors outline-none",
+                  TEXT_SECONDARY,
+                  HOVER_SURFACE,
+                  "hover:text-[#ececee] disabled:opacity-50",
+                )}
                 aria-label={transcribing ? "Transcribing voice" : "Speak to Android Agent"}
               >
                 {transcribing ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden />
                 ) : (
-                  <Mic className="size-5" aria-hidden />
+                  <Mic className="size-[18px]" aria-hidden />
                 )}
-              </Button>
+              </button>
             )}
-
-            <ModelPicker compact />
 
             {isStreaming ? (
               <MotionButton
                 type="button"
-                size="icon"
-                className="size-9 shrink-0 rounded-full bg-white text-black shadow-md hover:bg-white/90"
                 onClick={onStop}
                 aria-label="Stop generating"
+                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#ececee] text-black shadow-md transition-colors hover:bg-white"
                 animate={{ scale: [1, 1.05, 1] }}
                 transition={{ duration: 1.4, repeat: Infinity }}
               >
-                <Square className="size-3.5 fill-current" aria-hidden />
+                <Square className="size-4 fill-current" aria-hidden />
               </MotionButton>
             ) : (
               <MotionButton
                 type="button"
-                size="icon"
-                className="size-9 shrink-0 rounded-full bg-white text-black shadow-md hover:bg-white/90 disabled:bg-white/40 disabled:text-black/60"
                 onClick={doSend}
                 disabled={!canSend}
                 aria-label="Send message"
+                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#ececee] text-black shadow-md transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-[#e0763c]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#17171a] disabled:bg-[#26262a] disabled:text-[#6e6e76] disabled:shadow-none"
                 whileHover={{ scale: 1.06 }}
                 whileTap={{ scale: 0.9 }}
                 transition={springSnappy}
               >
                 {anyUploading ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                  <Loader2 className="size-[18px] animate-spin" aria-hidden />
                 ) : (
-                  <ArrowUp className="size-4" aria-hidden />
+                  <ArrowUp className="size-[18px]" aria-hidden />
                 )}
               </MotionButton>
             )}
@@ -961,7 +1291,7 @@ export function ChatInput({
         </div>
         </GlowRing>
 
-        <p className="mt-2 text-center text-[11px] text-muted-foreground">
+        <p className={cn("mt-2 text-center text-[11px]", TEXT_MUTED)}>
           Android Agent plans, researches the live web, visits and reads sites, runs
           commands in its VM and builds APK · EXE · JAR — then hosts the result.
         </p>
