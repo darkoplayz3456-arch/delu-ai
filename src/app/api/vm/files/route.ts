@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const used = await vmUsedBytes(user.id);
   const count = await vmFileCount(user.id);
-  const quotaBytes = 500 * 1024 * 1024;
+  const quotaBytes = 2 * 1024 * 1024 * 1024; // 2 GB — matches VM_QUOTA_BYTES
 
   if (sp.get('tree')) {
     const rows = await vmAllRows(user.id);

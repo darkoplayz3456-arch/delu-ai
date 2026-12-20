@@ -35,6 +35,9 @@ const HOST_GO = path.join(HOST_TOOLCHAIN_ROOT, 'tools', 'go-toolchain');
 
 const MAX_VM_BUFFER = 8 * 1024 * 1024;
 
+/** Virtual hardware profile — advertised in `free`, `df`, `nproc`, vm_status and the UI. */
+export const VM_PROFILE = { ramGb: 16, diskGb: 256, cores: 8 } as const;
+
 // ---------- availability probing / bootstrap ----------
 
 let unshareOk: boolean | null = null;
@@ -96,6 +99,14 @@ function guestEnvExports(): string[] {
     'export NO_COLOR=1',
     'export DEBIAN_FRONTEND=noninteractive',
     'export LANG=C.UTF-8',
+    // pip on Debian 13 is PEP-668 managed — allow system-wide installs by default
+    'export PIP_BREAK_SYSTEM_PACKAGES=1',
+    'export PIP_ROOT_USER_ACTION=ignore',
+    'export PYTHONDONTWRITEBYTECODE=1',
+    // quiet npm
+    'export NPM_CONFIG_UPDATE_NOTIFIER=false',
+    'export NPM_CONFIG_FUND=false',
+    'export NPM_CONFIG_AUDIT=false',
   ];
   const jdk = `${VM_GUEST_TOOLROOT}/tools/jdk`;
   const sdk = `${VM_GUEST_TOOLROOT}/tools/android-sdk`;
@@ -138,11 +149,11 @@ function HOST_CARGO_HOME_KEY(): string {
 
 /** The static shell script executed INSIDE the namespace (mounts + chroot). */
 async function ensureNamespaceScript(): Promise<string> {
-  const scriptPath = path.join(VM_DIR, '.ns-exec.sh');
+  const scriptPath = path.join(VM_DIR, '.ns-exec-v2.sh');
   if (!existsSync(scriptPath)) {
     await mkdir(VM_DIR, { recursive: true });
     const script = `#!/bin/sh
-# Android Agent Linux VM namespace executor.
+# Android Agent Linux VM namespace executor (v2 — mounts /proc + /sys).
 # Env in:  VM_FS (rootfs path), VM_WS (host workspace to bind), VM_DEVFILES,
 #          GUEST_CMD (evaluated in the guest), GUEST_CWD (relative to /root/workspace)
 FS="$VM_FS"
@@ -152,6 +163,11 @@ mount --bind "$WS" "$FS/root/workspace" 2>/dev/null
 mount -t tmpfs -o size=128m tmpfs "$FS/dev" 2>/dev/null
 cp "$VM_DEVFILES"/* "$FS/dev/" 2>/dev/null
 chmod 666 "$FS/dev/"* 2>/dev/null
+mount -t tmpfs -o size=64m,mode=1777 tmpfs "$FS/tmp" 2>/dev/null
+mount -t tmpfs -o size=64m,mode=755 tmpfs "$FS/run" 2>/dev/null
+# Real proc + sys so ps/top/free/pgrep, dpkg postinsts and the JVM work.
+mount -t proc proc "$FS/proc" 2>/dev/null
+mount -t sysfs sys "$FS/sys" 2>/dev/null
 mkdir -p "$FS${VM_GUEST_TOOLROOT}" "$FS/opt/rustup" "$FS/opt/cargo" 2>/dev/null
 [ -d /home/z/.android-agent-vm ] && mount --bind /home/z/.android-agent-vm "$FS${VM_GUEST_TOOLROOT}" 2>/dev/null
 [ -d /home/z/.rustup ] && mount --bind /home/z/.rustup "$FS/opt/rustup" 2>/dev/null
@@ -301,5 +317,5 @@ export async function vmExecLinuxStreaming(
 /** Quick live report for vm_status. */
 export function linuxVmLabel(): string {
   if (!linuxVmAvailable()) return 'user namespace fallback (no distro rootfs)';
-  return 'Full Linux VM — Debian 13 (trixie) rootfs, real root (uid 0) via user+mount+pid namespace, apt available';
+  return `Full Linux VM — Debian 13 (trixie) rootfs, real root (uid 0) via user+mount+pid namespace, /proc + /sys live, apt + pro toolchain, profile ${VM_PROFILE.ramGb} GB RAM / ${VM_PROFILE.diskGb} GB disk / ${VM_PROFILE.cores} vCPU`;
 }

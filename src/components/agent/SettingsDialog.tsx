@@ -1273,11 +1273,11 @@ function LocalComputerCard() {
       {/* Downloads + instructions */}
       <div className="space-y-2 rounded-xl border border-[#26262a] bg-[#141416] p-2.5">
         <p className={cn("text-xs font-medium", TEXT)}>
-          1. Download the Android Agent Connector for your OS
+          1. Download the Android Agent Connector script (universal — Windows / macOS / Linux)
         </p>
         <div className="flex flex-wrap gap-1.5">
           <a
-            href="/downloads/Android-Agent-Connector-Setup.exe"
+            href="/downloads/android-agent-connector.mjs"
             download
             className={cn(
               "inline-flex h-7 items-center gap-1.5 rounded-full border border-[#26262a] bg-transparent px-2.5 text-xs font-medium transition-colors hover:border-[#333338] hover:text-[#ececee]",
@@ -1285,35 +1285,13 @@ function LocalComputerCard() {
             )}
           >
             <Download className="size-3.5" aria-hidden />
-            Windows (exe)
-          </a>
-          <a
-            href="/downloads/android-agent-connector-macos"
-            download
-            className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded-full border border-[#26262a] bg-transparent px-2.5 text-xs font-medium transition-colors hover:border-[#333338] hover:text-[#ececee]",
-              TEXT_SECONDARY,
-            )}
-          >
-            <Download className="size-3.5" aria-hidden />
-            macOS
-          </a>
-          <a
-            href="/downloads/android-agent-connector-linux"
-            download
-            className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded-full border border-[#26262a] bg-transparent px-2.5 text-xs font-medium transition-colors hover:border-[#333338] hover:text-[#ececee]",
-              TEXT_SECONDARY,
-            )}
-          >
-            <Download className="size-3.5" aria-hidden />
-            Linux
+            Connector script (.mjs)
           </a>
         </div>
         <p className={cn("text-xs leading-relaxed", TEXT_MUTED)}>
-          2. Run it and paste your token (or download the pre-configured{" "}
-          <span className="font-mono text-[11px]">script</span> next to a token above — then just{" "}
-          <span className="font-mono text-[11px]">node script.mjs</span> with Node 22+). The
+          2. Run it with Node 22+ (<span className="font-mono text-[11px]">node android-agent-connector.mjs</span>) — or download the
+          pre-configured <span className="font-mono text-[11px]">script</span> next to a token above and just run{" "}
+          <span className="font-mono text-[11px]">node script.mjs</span>. The
           connector connects instantly and shows{" "}
           <span className="text-emerald-400">Connected</span> here. Ctrl+C to stop access any time;
           revoke a token to cut a lost device off.

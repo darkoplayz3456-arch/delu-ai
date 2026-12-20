@@ -10,10 +10,10 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 /**
- * Live VM diagnostics — virtualization mode (native engine vs cloud VM),
- * profile specs (16 GB RAM / 50 GB disk), persistent workspace usage and the
- * installed toolchains. The Files/Terminal panels use `mode` to decide which
- * features to show.
+ * Live VM diagnostics — virtualization mode (full Linux VM vs cloud VM),
+ * profile specs (16 GB RAM / 256 GB disk / 8 vCPU), persistent workspace usage
+ * and the installed toolchains. The Files/Terminal panels use `mode` to decide
+ * which features to show.
  */
 export async function GET(req: NextRequest) {
   const status = await vmStatus();
@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     ...status,
     mode: native ? 'native' : 'cloud',
-    profile: { ramGb: 16, diskGb: 50, cores: 8 },
-    vm: { usedBytes: used, files, quotaBytes: 500 * 1024 * 1024 },
+    profile: { ramGb: 16, diskGb: 256, cores: 8 },
+    vm: { usedBytes: used, files, quotaBytes: 2 * 1024 * 1024 * 1024 },
   });
 }

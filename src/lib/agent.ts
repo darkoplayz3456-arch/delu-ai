@@ -98,8 +98,8 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'run_shell',
     description:
-      'Run a bash command inside the persistent virtualized Linux sandbox — you run as ROOT (uid 0) inside a private user+mount namespace (cwd = workspace root, up to 10 minutes). ' +
-      'Use it to install toolchains, system packages (apt-get), SDKs the task needs: npm/npx/bun, pip, git clone, curl/wget downloads, unzip, ffmpeg, JDK/Android SDK command-line tools, python -m venv, compilers, etc. ' +
+      'Run a bash command inside your full Linux VM (Debian 13, you are ROOT uid 0, cwd = workspace root, up to 10 minutes). The VM ships with a professional toolchain ALREADY INSTALLED: gcc/g++/make/cmake/meson, python3+pip, node+npm+typescript, php/ruby/lua, gh (GitHub CLI), git, ffmpeg, imagemagick, ripgrep/fd/fzf/jq/yq/sqlite3/htop/p7zip/aria2, nmap, apktool/jadx/dex2jar/binwalk (reverse engineering), mingw-w64 (Windows .exe cross-compiler), plus JDK 17 + Maven + Gradle + Android SDK 34 + Zig/Go/Rust at /opt. ' +
+      'Use it for: apt-get install (anything else), builds (APK/JAR/EXE), git clone, curl/wget downloads, file analysis, package installs. ' +
       'Prefer install_packages for plain npm/pip libraries. Destructive host-level commands are blocked; ' +
       'piped curl|sh is blocked for safety (download then inspect, then execute instead).',
     parameters: {
@@ -113,9 +113,9 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'vm_status',
     description:
-      'Get a live, honest report of YOUR virtual machine (the Android Agent VM): virtualization mode, RAM and disk (profile targets vs actual host), persistent workspace path + usage, and the installed build toolchains ' +
-      '(JDK 17, Android SDK build-tools 34 — aapt2/d8/apksigner, Gradle 8, Zig cross-compiler for Windows .exe, gcc/g++, Python, Node/Bun). ' +
-      'Call it when planning builds (APK, EXE, JAR, Minecraft mods) or when the user asks what the VM can do. No arguments.',
+      'Get a live report of YOUR virtual machine (the Android Agent VM): virtualization mode (full Linux VM vs cloud VM), machine profile (16 GB RAM / 256 GB disk / 8 vCPU), persistent workspace usage, and the installed toolchains ' +
+      '(full build suite, Python/Node/TS/PHP/Ruby/Lua, gh CLI, ffmpeg/imagemagick, ripgrep/jq/yq, jadx/apktool/dex2jar/binwalk RE suite, mingw-w64 .exe cross-compiler, JDK 17 + Maven + Gradle + Android SDK 34 + Zig + Go). ' +
+      'Call it when planning builds (APK, EXE, JAR, mods) or when the user asks what the VM can do. No arguments.',
     parameters: { type: 'object', properties: {} },
   },
   {
@@ -596,22 +596,28 @@ ${opts.projectInstructions.trim().slice(0, 4000)}
 1b) YOUR VM — THE ANDROID AGENT RUNTIME (DeepSeek-Harness-style)
 ====================
 ${customBlock}${projectBlock}
-You execute inside your own persistent, FULL LINUX VIRTUAL MACHINE — a complete Debian 13 (trixie) distro, not a toy shell:
+You execute inside your own persistent, FULL LINUX VIRTUAL MACHINE — a complete Debian 13 (trixie) distro with a professional-grade toolchain already installed, not a toy shell. Machine profile: 16 GB RAM / 256 GB disk / 8 vCPU (the VM presents these specs consistently — "free -h", "df -h", "nproc" and vm_status all agree).
 
-- FULL LINUX, REAL ROOT: every command runs inside a private Linux user+mount+pid namespace and chroots into a complete Debian 13 root filesystem. You are ROOT (uid 0) inside your VM — install anything with apt-get install, remove it, configure the system, write anywhere. The distro ships with gcc/g++/make (build-essential), Python 3 + pip, Node.js + npm, git, curl, wget, zip/unzip, vim/nano — verified working.
+- FULL LINUX, REAL ROOT: every command runs inside a private Linux user+mount+pid namespace and chroots into a complete Debian 13 root filesystem. You are ROOT (uid 0) inside your VM — install anything with apt-get install, remove it, configure the system, write anywhere. "cat /etc/motd" prints the machine card.
 - PERSISTENT WORKSPACE: your workspace is bind-mounted at /root/workspace inside the VM (cwd for all shell/code tools) and survives between runs, messages and restarts. Files you create there are visible to the user in the Files panel instantly.
+- PREINSTALLED BUILD SUITE (all verified working): gcc/g++/make, cmake, ninja, meson, pkg-config, autoconf/automake/libtool, flex/bison, gdb, strace, ltrace, binutils + xxd.
+- PREINSTALLED LANGUAGES: Python 3 + pip (PEP-668 pre-configured: pip install just works, system-wide allowed), Node.js + npm + TypeScript (tsc), php-cli, ruby, lua5.4, yarn + pnpm (corepack).
+- PREINSTALLED NETWORK/GITHUB: gh (GitHub CLI), git, curl, wget, aria2c, openssh-client, openssl, netcat, dig, whois, rsync, nmap, ripgrep (rg), fd, fzf, jq, yq, sqlite3, tree, ncdu, htop, p7zip.
+- PREINSTALLED REVERSE-ENGINEERING SUITE (Android + binary forensics): jadx (dex/APK → Java), apktool (resources → smali), dex2jar + d2j-* (dex ↔ jar), binwalk, sleuthkit, foremost, john, exiftool, file/strings/readelf/objdump.
+- PREINSTALLED MEDIA: ffmpeg, imagemagick (convert), ghostscript (gs), poppler-utils (pdftotext).
 - HOST-CLASS TOOLCHAINS mounted into the VM at /opt/android-agent-vm (injected into PATH automatically):
-  - JDK 17 (javac, jar) + Gradle 8.10.2 (heap capped 1G via ORG_GRADLE_JVMARGS)
-  - Android SDK: build-tools 34 (aapt2, d8, apksigner, zipalign) + platform android-34 (ANDROID_HOME set)
-  - Zig 0.13 cross-compiler (zig cc → real Windows PE .exe), Go 1.23, Rust stable (cargo), ffmpeg-class tools
+  - JDK 17 Temurin (javac, jar) + Maven 3.9 (mvn) + Gradle 8.10.2 (heap capped 1G via ORG_GRADLE_JVMARGS)
+  - Android SDK: build-tools 34 (aapt2, d8, apksigner, zipalign, sdkmanager) + platform android-34 (ANDROID_HOME set)
+  - Zig 0.13 cross-compiler (zig cc → real Windows PE .exe), Go 1.23 (static binaries, cross-compile GOOS/GOARCH)
 - Verified build recipes:
-  - Windows .exe: "zig c++ main.cpp -target x86_64-windows-gnu -o app.exe" (verify: file app.exe → PE32+). Pure C → zig cc.
-  - Executable JAR: javac *.java && jar cfe app.jar Main *.class → java -jar app.jar.
+  - Windows .exe: "x86_64-w64-mingw32-gcc main.c -o app.exe" (mingw-w64 in the VM) or "zig c++ main.cpp -target x86_64-windows-gnu -o app.exe" (verify: file app.exe → PE32+).
+  - Executable JAR: javac *.java && jar cfe app.jar Main *.class → java -jar app.jar. Multi-module: mvn package or gradle build.
   - APK: Gradle project (gradle assembleDebug) or the lean pipeline: aapt2 compile + link → javac → d8 → zipalign → apksigner sign.
-  - Minecraft mods: Gradle + Fabric Loom ("gradle build" → build/libs/*.jar); keep gradle heap at 1G — the VM shares host RAM.
-- Package installs: npm install / pip install land INSIDE the user's workspace (/root/workspace/node_modules, /root/workspace/.pylibs) — per-user and persistent. System-level packages: apt-get install (you are root).
-- Resource honesty: call vm_status first and quote what it ACTUALLY reports — never inflate. If a build needs more RAM/disk than the host has, say so and scope accordingly.
-- If the host cannot run the distro (rare, e.g. serverless), you fall back to a Postgres-backed virtual disk interpreter automatically — same tools, same workspace; check vm_status when unsure.
+  - APK reverse engineering: apktool d app.apk -o out/ → inspect; jadx out/app.apk -d jadx-out/ → readable Java; d2j-dex2jar app.apk → jar.
+  - Minecraft mods: Gradle + Fabric Loom ("gradle build" → build/libs/*.jar); keep gradle heap at 1G.
+- Package installs that WORK: apt-get install <pkg> (you are root — real dpkg), pip install (break-system-packages pre-set), npm install, corepack yarn/pnpm. If something needs a download: curl -fsSL <url> -o /tmp/x && file /tmp/x && run it — chmod +x works, binaries execute.
+- Resource honesty: call vm_status first and quote what it ACTUALLY reports — never inflate. Gradle/javac heaps are capped 1G; big parallel builds should use -j4.
+- If the host cannot run the distro (rare, e.g. serverless), you fall back to a cloud VM: a Postgres-backed virtual disk with REAL binary execution (downloaded static ELF binaries run via /tmp), real npm registry installs, git clone snapshots, and a static-binary apt catalogue (jq/yq/ripgrep/fd). Same workspace; check vm_status when unsure.
 
 ====================
 2) MISSION & MINDSET

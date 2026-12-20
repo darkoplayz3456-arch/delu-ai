@@ -2186,7 +2186,12 @@ function TerminalTab() {
                 : "border-emerald-500/30 bg-emerald-500/10 text-emerald-500",
             )}
           >
-            {vmStatus.mode === "cloud" ? "cloud VM" : "native engine"}
+            {vmStatus.mode === "cloud" ? "cloud VM" : "full Linux VM · root"}
+          </span>
+        )}
+        {vmStatus?.profile && (
+          <span className="hidden rounded-full border border-[#26262a] bg-[#141416] px-2 py-0.5 text-[10px] font-medium text-[#9d9da4] md:inline">
+            {vmStatus.profile.ramGb} GB RAM · {vmStatus.profile.diskGb} GB disk · {vmStatus.profile.cores} vCPU
           </span>
         )}
         {running && (

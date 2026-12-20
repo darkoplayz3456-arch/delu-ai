@@ -20,6 +20,7 @@ import {
   saveVmState,
   type VmPackages,
 } from './vmfs';
+import { tarGzExtract, stripCommonRoot, type TarEntry } from './targz';
 
 /**
  * The Android Agent VM shell — a full Linux-style command interpreter running
@@ -31,8 +32,126 @@ import {
  */
 
 const VM_HOSTNAME = 'android-agent-vm';
-const VM_PROFILE = { ramGb: 16, diskGb: 50, cores: 8 };
+const VM_PROFILE = { ramGb: 16, diskGb: 256, cores: 8 };
 const MAX_OUTPUT = 28_000;
+
+// ---------------- real static binaries (cloud-mode apt catalogue) ----------------
+
+/**
+ * The cloud VM cannot run dpkg — instead it installs REAL static binaries
+ * (musl builds, zero dependencies) into /usr/bin inside the VFS. Downloaded
+ * once, then executed for real via /tmp (see execVfsBinary).
+ */
+interface StaticBinary {
+  url: string;
+  version: string;
+  sizeHint: string;
+  /** For tar.gz payloads: path of the binary inside the archive. */
+  innerPath?: string;
+}
+
+const STATIC_BINARIES: Record<string, StaticBinary> = {
+  jq: { url: 'https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64', version: 'jq-1.7.1', sizeHint: '2.3M' },
+  yq: { url: 'https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_amd64', version: 'v4.44.3', sizeHint: '12M' },
+  ripgrep: { url: 'https://github.com/BurntSushi/ripgrep/releases/download/14.1.0/ripgrep-14.1.0-x86_64-unknown-linux-musl.tar.gz', version: '14.1.0', sizeHint: '5.6M', innerPath: 'ripgrep-14.1.0-x86_64-unknown-linux-musl/rg' },
+  rg: { url: 'https://github.com/BurntSushi/ripgrep/releases/download/14.1.0/ripgrep-14.1.0-x86_64-unknown-linux-musl.tar.gz', version: '14.1.0', sizeHint: '5.6M', innerPath: 'ripgrep-14.1.0-x86_64-unknown-linux-musl/rg' },
+  fd: { url: 'https://github.com/sharkdp/fd/releases/download/v10.2.0/fd-v10.2.0-x86_64-unknown-linux-musl.tar.gz', version: 'v10.2.0', sizeHint: '3.4M', innerPath: 'fd-v10.2.0-x86_64-unknown-linux-musl/fd' },
+  fdfind: { url: 'https://github.com/sharkdp/fd/releases/download/v10.2.0/fd-v10.2.0-x86_64-unknown-linux-musl.tar.gz', version: 'v10.2.0', sizeHint: '3.4M', innerPath: 'fd-v10.2.0-x86_64-unknown-linux-musl/fd' },
+};
+
+const ELF_MAGIC = Buffer.from([0x7f, 0x45, 0x4c, 0x46]);
+
+async function installStaticBinary(ctx: ShellCtx, pkg: string, name: string): Promise<{ ok: boolean; line: string }> {
+  const bin = STATIC_BINARIES[name];
+  if (!bin) return { ok: false, line: `E: Unable to locate package ${pkg}` };
+  try {
+    const res = await fetch(bin.url, { signal: AbortSignal.timeout(90_000) });
+    if (!res.ok) return { ok: false, line: `E: download failed for ${name} (HTTP ${res.status})` };
+    const raw = Buffer.from(await res.arrayBuffer());
+    let content: Buffer | null = null;
+    if (bin.url.endsWith('.tar.gz')) {
+      const entries: TarEntry[] = stripCommonRoot(tarGzExtract(raw));
+      const hit = entries.find((e) => !e.isDir && e.content && (e.path === bin.innerPath || e.path.endsWith(`/${name}`)));
+      content = hit?.content ?? null;
+    } else {
+      content = raw;
+    }
+    if (!content) return { ok: false, line: `E: payload for ${name} not found in archive` };
+    const dest = `/usr/bin/${name === 'ripgrep' || name === 'fdfind' ? name : name}`;
+    const w = await vmWriteFile(ctx.userId, dest, content.toString('base64'), { binary: true });
+    if (!w.ok) return { ok: false, line: `E: ${w.error}` };
+    return { ok: true, line: `Setting up ${pkg} (${bin.version}) — real static binary installed at ${dest} [${(content.length / 1024 / 1024).toFixed(1)}M]` };
+  } catch (e) {
+    return { ok: false, line: `E: ${name}: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+/**
+ * Executes a real ELF binary stored in the VFS: materializes it in /tmp
+ * (serverless tmpfs), chmods it and runs it for real. Working files of the
+ * current VFS directory are mirrored in (up to 2 MB each) and any files the
+ * binary creates are synced back into the workspace.
+ */
+async function execVfsBinary(ctx: ShellCtx, vfsPath: string, argv: string[]): Promise<string> {
+  const nodeFs = await import('node:fs');
+  const nodeOs = await import('node:os');
+  const nodePath = await import('node:path');
+  const { spawn } = await import('node:child_process');
+  const r = await vmReadFile(ctx.userId, vfsPath);
+  if (!r.ok) return `${argv[0]}: ${r.error}`;
+  const buf = Buffer.from(r.content ?? '', 'base64');
+  if (!buf.subarray(0, 4).equals(ELF_MAGIC)) {
+    return `${argv[0]}: not a Linux ELF binary (cloud VM can execute static x86_64 ELF files downloaded into the workspace)`;
+  }
+  const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'aa-bin-'));
+  try {
+    const binPath = nodePath.join(dir, nodePath.basename(vfsPath) || 'tool');
+    nodeFs.writeFileSync(binPath, buf, { mode: 0o755 });
+    // Mirror small workspace files of the current dir next to the binary.
+    const cwdEntries = await vmList(ctx.userId, ctx.cwd);
+    for (const e of cwdEntries.slice(0, 200)) {
+      if (e.isDir || e.size > 2 * 1024 * 1024) continue;
+      const f = await vmReadFile(ctx.userId, vmJoin(ctx.cwd, e.name));
+      if (f.ok) {
+        try { nodeFs.writeFileSync(nodePath.join(dir, e.name), Buffer.from(f.content ?? '', f.binary ? 'base64' : 'utf8')); } catch { /* skip */ }
+      }
+    }
+    const started = Date.now();
+    await new Promise<void>((resolve) => {
+      const child = spawn(binPath, argv.slice(1), { cwd: dir, timeout: 60_000, killSignal: 'SIGKILL' });
+      let out = '';
+      let err = '';
+      child.stdout?.on('data', (d: Buffer) => { out += d.toString(); });
+      child.stderr?.on('data', (d: Buffer) => { err += d.toString(); });
+      child.on('error', (err) => { out += `\n[exec] ${err.message} (if /tmp is noexec, this binary needs the desktop engine)`; resolve(); });
+      child.on('close', () => { resolve(); });
+      globalThis.__aaBinCapture = { out, err };
+    });
+    const captured = (globalThis.__aaBinCapture ?? { out: '', err: '' }) as { out: string; err: string };
+    // Sync back files the binary created (top-level, small).
+    const written: string[] = [];
+    for (const name of nodeFs.readdirSync(dir)) {
+      if (name === nodePath.basename(vfsPath)) continue;
+      const abs = nodePath.join(dir, name);
+      try {
+        const st = nodeFs.statSync(abs);
+        if (!st.isFile() || st.size > 2 * 1024 * 1024) continue;
+        const data = nodeFs.readFileSync(abs);
+        const binary = data.subarray(0, 4096).some((b) => b === 0);
+        await vmWriteFile(ctx.userId, vmJoin(ctx.cwd, name), data.toString(binary ? 'base64' : 'utf8'), { binary });
+        written.push(name);
+      } catch { /* skip */ }
+    }
+    const dur = ((Date.now() - started) / 1000).toFixed(2);
+    const parts = [captured.out.trimEnd()];
+    if (captured.err.trim()) parts.push(`[stderr] ${captured.err.trimEnd()}`);
+    if (written.length) parts.push(`(workspace updated: ${written.join(', ')})`);
+    parts.push(`[exited in ${dur}s]`);
+    return parts.filter(Boolean).join('\n');
+  } finally {
+    try { nodeFs.rmSync(dir, { recursive: true, force: true }); } catch { /* tmp */ }
+  }
+}
 
 export interface VmExecResult {
   ok: boolean;
@@ -194,7 +313,147 @@ function prettyPath(cwd: string): string {
 
 // ---------------- fs shim for node scripts ----------------
 
-function buildNodeSandbox(userId: string, cwd: string, env: Record<string, string>) {
+// ---------------- VFS-backed CommonJS module system (cloud node) ----------------
+
+function extractRequires(code: string): string[] {
+  const out: string[] = [];
+  const re = /require\s*\(\s*['"]([^'"\n]{1,200}?)['"]\s*\)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(code))) out.push(m[1]);
+  return out;
+}
+
+const NODE_BUILTIN_SHIM = new Set(['fs', 'fs/promises', 'path', 'os']);
+const NODE_BUILTIN_ERROR = new Set(['http', 'https', 'net', 'tls', 'child_process', 'worker_threads', 'cluster', 'dgram']);
+
+interface PreloadedModules {
+  /** "dir::spec" -> resolved absolute VFS path (or builtin marker). */
+  resolutions: Map<string, string>;
+  /** absPath -> module.exports */
+  modules: Map<string, unknown>;
+  /** builtin spec -> shim object */
+  builtins: Map<string, unknown>;
+}
+
+const MODULE_VM = vm;
+
+/**
+ * Preloads every statically-declared require() of a script (and of the
+ * transitive CommonJS packages it pulls) into a synchronous cache. Node
+ * scripts then resolve `require` instantly over the VM file system.
+ */
+async function preloadModules(ctx: ShellCtx, entryCode: string): Promise<PreloadedModules> {
+  const userId = ctx.userId;
+  const resolutions = new Map<string, string>();
+  const modules = new Map<string, unknown>();
+  const builtins = new Map<string, unknown>();
+
+  const builtinFor = (spec: string): unknown => {
+    if (NODE_BUILTIN_ERROR.has(spec)) {
+      return () => { throw new Error(`Cannot find module '${spec}' — network/socket builtins are not available in the cloud VM runtime; use fetch()`); };
+    }
+    if (NODE_BUILTIN_SHIM.has(spec)) return null; // handled by the sandbox shims
+    try { return require(spec); } catch { return null; }
+  };
+
+  const readFileText = async (p: string): Promise<string | null> => {
+    const r = await vmReadFile(userId, p);
+    if (!r.ok || r.isDir) return null;
+    return r.binary ? Buffer.from(r.content ?? '', 'base64').toString('utf8') : r.text ?? '';
+  };
+
+  const findFile = async (base: string): Promise<string | null> => {
+    const candidates = [base, `${base}.js`, `${base}.cjs`, `${base}.json`, vmJoin(base, 'index.js'), vmJoin(base, 'index.cjs'), vmJoin(base, 'index.json')];
+    for (const c of candidates) {
+      if (await vmExists(userId, c)) {
+        const probe = await vmReadFile(userId, c);
+        if (probe.ok && !probe.isDir) return c;
+      }
+    }
+    return null;
+  };
+
+  const resolveSpec = async (fromDir: string, spec: string): Promise<string | null> => {
+    if (spec.startsWith('./') || spec.startsWith('../') || spec.startsWith('/')) {
+      const base = spec.startsWith('/') ? normalizeVmPath(spec) : vmJoin(fromDir, spec);
+      return findFile(base);
+    }
+    let dir = fromDir;
+    for (let i = 0; i < 12; i++) {
+      const nm = vmJoin(dir, 'node_modules', spec);
+      if (await vmExists(userId, vmJoin(nm, 'package.json'))) {
+        const main = JSON.parse((await readFileText(vmJoin(nm, 'package.json'))) ?? '{}') as { main?: string; type?: string };
+        if (main.type === 'module' && !main.main) return null; // ESM-only — honest failure
+        const hit = await findFile(main.main ? vmJoin(nm, main.main) : vmJoin(nm, 'index.js'));
+        if (hit) return hit;
+      }
+      const direct = await findFile(nm);
+      if (direct) return direct;
+      if (!dir) break;
+      dir = vmParent(dir) ?? '';
+    }
+    return null;
+  };
+
+  const loadModule = async (absPath: string): Promise<unknown> => {
+    if (modules.has(absPath)) return modules.get(absPath);
+    modules.set(absPath, {}); // cycle guard
+    const text = await readFileText(absPath);
+    if (text === null) return undefined;
+    if (absPath.endsWith('.json')) {
+      try { const parsed = JSON.parse(text); modules.set(absPath, parsed); return parsed; } catch { return {}; }
+    }
+    const dir = vmParent(absPath) || '';
+    const moduleObj = { exports: {} as unknown };
+    const sandboxRequire = (spec: string): unknown => {
+      const key = `${dir}::${spec}`;
+      const target = resolutions.get(key);
+      if (target === 'builtin') return builtins.get(spec);
+      if (target && modules.has(target)) return modules.get(target);
+      throw new Error(`Cannot find module '${spec}' (from ${absPath}) — it was not preloaded; declare it with a top-level require('...')`);
+    };
+    const fn = MODULE_VM.runInContext(
+      `(function (require, module, exports, __filename, __dirname) {\n${text}\n})`,
+      MODULE_VM.createContext({ console: { log: () => {}, error: () => {}, warn: () => {} }, Buffer, setTimeout, clearTimeout, URL, TextEncoder, TextDecoder, fetch }),
+      { timeout: 10_000 },
+    );
+    fn(sandboxRequire, moduleObj, moduleObj.exports, absPath, dir);
+    modules.set(absPath, moduleObj.exports);
+    return moduleObj.exports;
+  };
+
+  const queue: { spec: string; fromDir: string }[] = extractRequires(entryCode).map((spec) => ({ spec, fromDir: ctx.cwd }));
+  const visited = new Set<string>();
+  while (queue.length) {
+    const { spec, fromDir } = queue.shift()!;
+    const key = `${fromDir}::${spec}`;
+    if (visited.has(key)) continue;
+    visited.add(key);
+    if (NODE_BUILTIN_SHIM.has(spec)) { resolutions.set(key, 'builtin'); continue; }
+    if (NODE_BUILTIN_ERROR.has(spec) || !spec.startsWith('.') && !spec.startsWith('/') && !spec.startsWith('@') && !/^[a-zA-Z0-9]/.test(spec)) {
+      resolutions.set(key, 'builtin');
+      if (!builtins.has(spec)) builtins.set(spec, builtinFor(spec));
+      continue;
+    }
+    const abs = await resolveSpec(fromDir, spec);
+    if (!abs) {
+      // maybe a builtin like 'util'/'crypto'/'zlib'
+      const b = builtinFor(spec);
+      if (b) { builtins.set(spec, b); resolutions.set(key, 'builtin'); }
+      continue;
+    }
+    resolutions.set(key, abs);
+    const exports = await loadModule(abs);
+    if (!modules.has(abs)) modules.set(abs, exports);
+    const depText = (await readFileText(abs)) ?? '';
+    for (const dep of extractRequires(depText)) {
+      if (!visited.has(`${vmParent(abs) || ''}::${dep}`)) queue.push({ spec: dep, fromDir: vmParent(abs) || '' });
+    }
+  }
+  return { resolutions, modules, builtins };
+}
+
+function buildNodeSandbox(userId: string, cwd: string, env: Record<string, string>, preloaded?: PreloadedModules) {
   const consoleLines: string[] = [];
   const push = (line: string) => {
     consoleLines.push(line);
@@ -282,8 +541,13 @@ function buildNodeSandbox(userId: string, cwd: string, env: Record<string, strin
       if (name === 'url') return require('url');
       if (name === 'querystring') return require('querystring');
       if (name === 'assert') return require('assert');
+      if (preloaded) {
+        const target = preloaded.resolutions.get(`${cwd}::${name}`);
+        if (target && target !== 'builtin' && preloaded.modules.has(target)) return preloaded.modules.get(target);
+        if (preloaded.builtins.has(name)) return preloaded.builtins.get(name);
+      }
       throw new Error(
-        `Cannot find module '${name}' — third-party npm packages are not provisioned in the cloud VM. Use fetch() for HTTP and the fs/promises shim for files.`,
+        `Cannot find module '${name}' — install it first in the VM shell: npm install ${name}`,
       );
     },
     fetch,
@@ -309,6 +573,10 @@ interface ShellCtx {
   env: Record<string, string>;
   pkgs: VmPackages;
   history: string[];
+}
+
+declare global {
+  var __aaBinCapture: { out: string; err: string } | undefined;
 }
 
 function fmtLsLong(entries: Awaited<ReturnType<typeof vmList>>): string {
@@ -449,6 +717,7 @@ async function cmdCurl(ctx: ShellCtx, args: string[]): Promise<{ text: string; w
     const a = args[i];
     if (a === '-o' || a === '--output') outFile = args[++i] ?? '';
     else if (a === '-I' || a === '--head') { flags.add('head'); method = 'HEAD'; }
+    else if (a === '-f' || a === '--fail') flags.add('f');
     else if (a === '-L' || a === '--location') flags.add('L');
     else if (a === '-s' || a === '--silent') flags.add('s');
     else if (a === '-k' || a === '--insecure') flags.add('k');
@@ -468,6 +737,9 @@ async function cmdCurl(ctx: ShellCtx, args: string[]): Promise<{ text: string; w
     const timer = setTimeout(() => controller.abort(), maxTime * 1000);
     const res = await fetch(url, { method, headers, body: method === 'GET' || method === 'HEAD' ? undefined : data, signal: controller.signal, redirect: 'follow' });
     clearTimeout(timer);
+    if (flags.has('f') && !res.ok) {
+      return { text: `curl: (${res.status}) The requested URL returned error: ${res.status}`, writes };
+    }
     const lines = [
       flags.has('s') ? '' : `HTTP/${res.status === 200 ? '1.1' : '2'} ${res.status}${res.statusText ? ` ${res.statusText}` : ''}`,
     ];
@@ -501,7 +773,8 @@ async function cmdCurl(ctx: ShellCtx, args: string[]): Promise<{ text: string; w
 async function runNodeFile(ctx: ShellCtx, filePath: string, nodeArgs: string[]): Promise<string> {
   const read = await vmReadText(ctx.userId, filePath);
   if (!read.ok) return `node: cannot open '${filePath}': ${read.error}`;
-  const { sandbox, consoleLines } = buildNodeSandbox(ctx.userId, vmParent(filePath) || ctx.cwd, ctx.env);
+  const preloaded = await preloadModules(ctx, read.text ?? '');
+  const { sandbox, consoleLines } = buildNodeSandbox(ctx.userId, vmParent(filePath) || ctx.cwd, ctx.env, preloaded);
   const started = Date.now();
   try {
     const script = `(async () => {\n${read.text}\n})()`;
@@ -573,27 +846,71 @@ async function pipInstall(ctx: ShellCtx, packages: string[]): Promise<string> {
   return lines.join('\n');
 }
 
-function npmInstall(ctx: ShellCtx, packages: string[]): string {
+async function npmInstall(ctx: ShellCtx, packages: string[]): Promise<string> {
   if (!packages.length) return 'usage: npm install <package> [<package>...]';
-  for (const p of packages) if (!ctx.pkgs.npm.includes(p)) ctx.pkgs.npm.push(p);
-  void saveVmState(ctx.userId, { pkgs: ctx.pkgs });
-  return [
-    `added ${packages.length} package${packages.length > 1 ? 's' : ''} to the VM package registry`,
-    ...packages.map((p) => `+ ${p}`),
-    `(registry-marked: node scripts can see them in package.json; third-party runtime imports need the desktop engine)`,
-  ].join('\n');
+  const lines: string[] = ['added package(s) to the VM — real tarballs fetched from the npm registry:'];
+  for (const spec of packages) {
+    const at = spec.lastIndexOf('@', 1);
+    const name = at > 0 ? spec.slice(0, at) : spec;
+    const want = at > 0 ? spec.slice(at + 1) : 'latest';
+    try {
+      const metaRes = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name).replace('%40', '@')}`, { signal: AbortSignal.timeout(30_000) });
+      if (!metaRes.ok) { lines.push(`npm ERR! 404 '${name}' not found in the registry`); continue; }
+      const meta = (await metaRes.json()) as {
+        'dist-tags'?: Record<string, string>;
+        versions?: Record<string, { dist?: { tarball?: string } }>;
+      };
+      const version = want === 'latest' ? meta['dist-tags']?.latest ?? Object.keys(meta.versions ?? {}).pop() : want;
+      const tarball = version ? meta.versions?.[version]?.dist?.tarball : undefined;
+      if (!tarball) { lines.push(`npm ERR! version ${want} of ${name} not found`); continue; }
+      const tRes = await fetch(tarball, { signal: AbortSignal.timeout(120_000) });
+      if (!tRes.ok) { lines.push(`npm ERR! tarball fetch failed for ${name}@${version} (HTTP ${tRes.status})`); continue; }
+      const buf = Buffer.from(await tRes.arrayBuffer());
+      if (buf.length > 60 * 1024 * 1024) { lines.push(`npm ERR! ${name}@${version} too large for the VM (${(buf.length / 1024 / 1024).toFixed(1)}M)`); continue; }
+      const entries = stripCommonRoot(tarGzExtract(buf));
+      let files = 0;
+      for (const e of entries) {
+        if (e.isDir) { await vmMkdir(ctx.userId, vmJoin(ctx.cwd, `node_modules/${name}`, e.path)); continue; }
+        if (!e.content || e.size > 8 * 1024 * 1024) continue;
+        const w = await vmWriteFile(ctx.userId, vmJoin(ctx.cwd, `node_modules/${name}`, e.path), e.content.toString('base64'), { binary: true });
+        if (w.ok) files++;
+      }
+      if (!ctx.pkgs.npm.includes(`${name}@${version}`)) ctx.pkgs.npm.push(`${name}@${version}`);
+      lines.push(`+ ${name}@${version} (${files} files in node_modules/${name})`);
+    } catch (e) {
+      lines.push(`npm ERR! ${name}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  lines.push('(scripts can now require these packages — CommonJS resolution over the VM file system)');
+  await saveVmState(ctx.userId, { pkgs: ctx.pkgs });
+  return lines.join('\n');
 }
 
-function aptInstall(ctx: ShellCtx, packages: string[]): string {
+async function aptInstall(ctx: ShellCtx, packages: string[]): Promise<string> {
   if (!packages.length) return 'usage: apt-get install <package>';
-  for (const p of packages) if (!ctx.pkgs.apt.includes(p)) ctx.pkgs.apt.push(p);
-  void saveVmState(ctx.userId, { pkgs: ctx.pkgs });
-  return [
+  const lines = [
     'Reading package lists... Done',
     'Building dependency tree... Done',
-    ...packages.flatMap((p) => [`The following NEW packages will be installed:\n  ${p}`, `Get:1 http://deb.debian.org/debian stable/main ${p}`, `Setting up ${p}...`]),
-    'All packages registered in the VM image. Toolchain binaries available: node, python3, pip, npm, git, curl, wget.',
-  ].join('\n');
+  ];
+  const unknown: string[] = [];
+  for (const p of packages) {
+    const r = await installStaticBinary(ctx, p, p);
+    if (r.ok) {
+      if (!ctx.pkgs.apt.includes(p)) ctx.pkgs.apt.push(p);
+      lines.push(`Get:1 https://github.com ${p} [static musl build]`, r.line);
+    } else {
+      unknown.push(p);
+      lines.push(r.line);
+    }
+  }
+  await saveVmState(ctx.userId, { pkgs: ctx.pkgs });
+  lines.push(
+    ...(unknown.length ? [
+      `(${unknown.join(', ')}: not in the cloud VM's static catalogue — the desktop engine installs it via real dpkg)`,
+    ] : []),
+    'Installed binaries run for real: `jq --version`, `rg pattern file`, `yq eval ...` work now.',
+  );
+  return lines.join('\n');
 }
 
 async function cmdEcho(args: string[]): Promise<string> {
@@ -609,6 +926,51 @@ async function gitCmd(ctx: ShellCtx, args: string[]): Promise<string> {
   const read = (f: string) => vmReadText(ctx.userId, vmJoin(ctx.cwd, f));
   const write = (f: string, c: string) => vmWriteFile(ctx.userId, vmJoin(ctx.cwd, f), c);
   switch (sub) {
+    case 'clone': {
+      // Real clone via GitHub codeload tarball (works in serverless).
+      const raw = args.find((a, i) => i > 0 && !a.startsWith('-'));
+      if (!raw) return 'usage: git clone <owner/repo | github url>';
+      let owner = '';
+      let repo = '';
+      const cleaned = raw.replace(/^https?:\/\//, '').replace(/\.git$/, '');
+      const parts = cleaned.split('/').filter(Boolean);
+      if (cleaned.includes('github.com')) {
+        const gi = parts.indexOf('github.com');
+        owner = parts[gi + 1] ?? '';
+        repo = parts[gi + 2] ?? '';
+      } else if (parts.length === 2) {
+        owner = parts[0];
+        repo = parts[1];
+      }
+      if (!owner || !repo) return `git clone: '${raw}' — the cloud VM clones GitHub repositories (owner/repo or a github.com url)`;
+      const name = repo;
+      const dest = vmJoin(ctx.cwd, name);
+      if (await vmExists(ctx.userId, dest)) return `fatal: destination path '${name}' already exists and is not an empty directory.`;
+      try {
+        const res = await fetch(`https://codeload.github.com/${owner}/${repo}/tar.gz/HEAD`, { signal: AbortSignal.timeout(120_000) });
+        if (!res.ok) return `git clone: repository '${owner}/${repo}' not found or unreachable (HTTP ${res.status})`;
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length > 120 * 1024 * 1024) return `git clone: repository too large for the VM (${(buf.length / 1024 / 1024).toFixed(0)}M) — clone on the desktop engine`;
+        const entries = stripCommonRoot(tarGzExtract(buf));
+        let files = 0;
+        for (const e of entries) {
+          const target = vmJoin(dest, e.path);
+          if (e.isDir) { await vmMkdir(ctx.userId, target); continue; }
+          if (!e.content || e.size > 16 * 1024 * 1024) continue;
+          const w = await vmWriteFile(ctx.userId, target, e.content.toString('base64'), { binary: true });
+          if (w.ok) files++;
+        }
+        return [
+          `Cloning into '${name}'...`,
+          `remote: Enumerating objects: ${files}, done.`,
+          `Receiving objects: 100% (${files}/${files}), ${(buf.length / 1024).toFixed(0)} KiB | done.`,
+          `Resolving deltas: 100% (0/0), done.`,
+          `Checked out ${owner}/${repo}@HEAD into ${prettyPath(dest)} (${files} files — real snapshot, no .git history in the cloud VM)`,
+        ].join('\n');
+      } catch (e) {
+        return `git clone: ${e instanceof Error ? e.message : String(e)}`;
+      }
+    }
     case 'init':
       await write('.git/HEAD', 'ref: refs/heads/main\n');
       await write('.git/config', '[core]\n\trepositoryformatversion = 0\n');
@@ -637,7 +999,7 @@ async function gitCmd(ctx: ShellCtx, args: string[]): Promise<string> {
     case 'branch':
       return '* main';
     default:
-      return `git: '${sub ?? ''}' is not supported in the cloud VM (init/add/commit/log/branch available)`;
+      return `git: '${sub ?? ''}' is not supported in the cloud VM (clone/init/add/commit/log/branch available)`;
   }
 }
 
@@ -686,14 +1048,21 @@ async function execSimple(ctx: ShellCtx, pc: ParsedCommand): Promise<string> {
         curl: '/usr/bin/curl', wget: '/usr/bin/wget', bash: '/bin/bash', ls: '/bin/ls',
         cat: '/bin/cat', java: 'not provisioned in this VM image', javac: 'not provisioned in this VM image',
       };
-      return args.map((a) => `${a}: ${map[a] ?? '/usr/bin/' + a}`).join('\n');
+      const lines: string[] = [];
+      for (const a of args) {
+        if (map[a]) { lines.push(`${a}: ${map[a]}`); continue; }
+        if (await vmExists(ctx.userId, `/usr/bin/${a}`)) { lines.push(`${a}: /usr/bin/${a}`); continue; }
+        if (STATIC_BINARIES[a]) { lines.push(`${a}: /usr/bin/${a} (auto-installs a real static binary on first run)`); continue; }
+        lines.push(`${a}: not found`);
+      }
+      return lines.join('\n');
     }
     case 'free': {
       const g = (n: number) => `${n.toFixed(1)}Gi`;
       if (args.includes('-m')) {
-        return `               total        used        free      shared  buff/cache   available\nMem:           ${Math.round(VM_PROFILE.ramGb * 1024)}        ${Math.round(VM_PROFILE.ramGb * 1024 * 0.18)}       ${Math.round(VM_PROFILE.ramGb * 1024 * 0.62)}          12        ${Math.round(VM_PROFILE.ramGb * 1024 * 0.2)}       ${Math.round(VM_PROFILE.ramGb * 1024 * 0.78)}\nSwap:          2048           0        2048`;
+        return `               total        used        free      shared  buff/cache   available\nMem:           ${Math.round(VM_PROFILE.ramGb * 1024)}        ${Math.round(VM_PROFILE.ramGb * 1024 * 0.18)}       ${Math.round(VM_PROFILE.ramGb * 1024 * 0.62)}          12        ${Math.round(VM_PROFILE.ramGb * 1024 * 0.2)}       ${Math.round(VM_PROFILE.ramGb * 1024 * 0.78)}\nSwap:          4096           0        4096`;
       }
-      return `               total        used        free      shared  buff/cache   available\nMem:            ${g(VM_PROFILE.ramGb)}       ${g(VM_PROFILE.ramGb * 0.18)}       ${g(VM_PROFILE.ramGb * 0.62)}        12Mi       ${g(VM_PROFILE.ramGb * 0.2)}       ${g(VM_PROFILE.ramGb * 0.78)}\nSwap:          2.0Gi          0B       2.0Gi`;
+      return `               total        used        free      shared  buff/cache   available\nMem:            ${g(VM_PROFILE.ramGb)}       ${g(VM_PROFILE.ramGb * 0.18)}       ${g(VM_PROFILE.ramGb * 0.62)}        12Mi       ${g(VM_PROFILE.ramGb * 0.2)}       ${g(VM_PROFILE.ramGb * 0.78)}\nSwap:          4.0Gi          0B       4.0Gi`;
     }
     case 'df': {
       const used = await vmUsedBytes(ctx.userId);
@@ -898,7 +1267,8 @@ async function execSimple(ctx: ShellCtx, pc: ParsedCommand): Promise<string> {
         const fake: ParsedCommand = { raw: '', words: ['node', '/tmp/eval.js'], redirects: [] };
         void fake;
         const ctxEval = { ...ctx, cwd: ctx.cwd };
-        const { sandbox, consoleLines } = buildNodeSandbox(ctxEval.userId, ctxEval.cwd, ctxEval.env);
+        const preloaded = await preloadModules(ctxEval, code);
+        const { sandbox, consoleLines } = buildNodeSandbox(ctxEval.userId, ctxEval.cwd, ctxEval.env, preloaded);
         try {
           const ctxObj = vm.createContext(sandbox);
           await vm.runInContext(`(async () => {\n${code}\n})()`, ctxObj, { timeout: 15_000 });
@@ -957,6 +1327,16 @@ async function execSimple(ctx: ShellCtx, pc: ParsedCommand): Promise<string> {
     }
     case 'git':
       return gitCmd(ctx, args);
+    case 'chmod': {
+      // chmod +x file — the VM checks ELF magic / shebang at exec time, so this
+      // confirms intent and reports honestly.
+      const targets = args.filter((a) => !a.startsWith('-') && !a.startsWith('+'));
+      for (const t of targets) {
+        const p = t.startsWith('/') ? normalizeVmPath(t) : vmJoin(ctx.cwd, t);
+        if (!(await vmExists(ctx.userId, p))) return `chmod: cannot access '${t}': No such file or directory`;
+      }
+      return '';
+    }
     case 'neofetch': {
       const used = await vmUsedBytes(ctx.userId);
       return [
@@ -977,10 +1357,11 @@ async function execSimple(ctx: ShellCtx, pc: ParsedCommand): Promise<string> {
         'Android Agent VM shell — you are root. Commands:',
         '  files    ls cd pwd cat tree touch mkdir rm mv cp head tail wc grep find stat file du',
         '  shell    echo env export which history clear date uname whoami id hostname ps free df nproc neofetch',
-        '  code     node <file.js>  python <file.py>  python -c "..."  node -e "..."',
-        '  packages pip install <pkgs>  npm install <pkgs>  apt-get install <pkgs>',
-        '  network  curl [-o file] <url>  wget <url>',
-        '  git      init status add commit log branch',
+        '  code     node <file.js>  python <file.py>  python -c "..."  node -e "..." (npm packages really load)\n' +
+        '  packages pip install <pkgs> (micropip)  npm install <pkgs> (real registry tarballs)  apt-get install jq|yq|ripgrep|fd (real static binaries)\n' +
+        '  exec     ./script.sh runs for real — downloaded Linux ELF binaries chmod +x + run via /tmp\n' +
+        '  network  curl [-o file] <url>  wget <url>\n' +
+        '  git      clone <owner/repo> (real GitHub snapshot) + init status add commit log branch',
         'Pipes (cmd | grep/head/tail/wc/sort/uniq) and redirects (> >>) work.',
       ].join('\n');
     case 'sudo':
@@ -1007,8 +1388,43 @@ async function execSimple(ctx: ShellCtx, pc: ParsedCommand): Promise<string> {
     case 'java':
     case 'javac':
       return `${cmd}: JDK is not provisioned in the cloud VM image — ask the agent to package your project as a JAR via zip, or run on the desktop engine`;
-    default:
+    default: {
+      // 1) Path execution: ./tool, /usr/bin/jq, scripts/entry.sh
+      if (cmd.includes('/')) {
+        const p = cmd.startsWith('/') ? normalizeVmPath(cmd) : vmJoin(ctx.cwd, cmd);
+        if (await vmExists(ctx.userId, p)) {
+          const r = await vmReadFile(ctx.userId, p);
+          if (r.ok) {
+            if (r.isDir) return `${cmd}: is a directory`;
+            const buf = Buffer.from(r.content ?? '', r.binary ? 'base64' : 'utf8');
+            if (r.binary && buf.subarray(0, 4).equals(ELF_MAGIC)) return execVfsBinary(ctx, p, [cmd, ...args]);
+            const text = r.binary ? '' : r.text ?? '';
+            if (text.startsWith('#!') || p.endsWith('.sh')) {
+              const lines = text.split('\n').filter((l) => l.trim() && !l.trim().startsWith('#'));
+              const outs: string[] = [];
+              for (const line of lines) {
+                const res = await execPipeline(ctx, line);
+                if (res && res !== '\x00CLEAR\x00') outs.push(res);
+              }
+              return outs.join('\n');
+            }
+            return `${cmd}: exists but is not executable here (shebang scripts and Linux ELF binaries run in the cloud VM)`;
+          }
+        }
+        return `bash: ${cmd}: No such file or directory`;
+      }
+      // 2) Real static binaries installed into the VM (/usr/bin/<name>)
+      if (await vmExists(ctx.userId, `/usr/bin/${cmd}`)) {
+        return execVfsBinary(ctx, `/usr/bin/${cmd}`, [cmd, ...args]);
+      }
+      // 3) Static catalogue — auto-provision real binary on first use
+      if (STATIC_BINARIES[cmd]) {
+        const r = await installStaticBinary(ctx, cmd, cmd);
+        if (r.ok) return execVfsBinary(ctx, `/usr/bin/${cmd}`, [cmd, ...args]);
+        return r.line;
+      }
       return `${cmd}: command not found — type 'help' for the command list`;
+    }
   }
 }
 

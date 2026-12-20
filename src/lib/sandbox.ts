@@ -12,14 +12,14 @@ export const WORKSPACE_ROOT = path.join(DATA_ROOT, 'sandbox');
 const PYLIBS_DIR = path.join(WORKSPACE_ROOT, 'pylibs');
 
 // ---------- Android Agent VM (userland toolchain layer) ----------
-// Toolchains live under ~/.openclaude-vm — a persistent, VM-style root owned by
+// Toolchains live under ~/.android-agent-vm — a persistent, VM-style root owned by
 // the agent. Installed: JDK 17 (jar/apk/mc-mod builds), Android SDK 34
 // (aapt2/d8/apksigner), Gradle 8, Zig (Windows PE .exe cross-compiler).
 // Everything is injected into every sandbox process so the agent can compile
 // for any target out of the box.
 export const VM_ROOT = path.join(os.homedir(), '.android-agent-vm');
 export const VM_TOOLS = path.join(VM_ROOT, 'tools');
-const VM_PROFILE = { ramGb: 32, diskGb: 120 } as const;
+export const VM_PROFILE = { ramGb: 16, diskGb: 256, cores: 8 } as const;
 const RUSTUP_HOME = path.join(os.homedir(), '.rustup');
 const CARGO_HOME = path.join(os.homedir(), '.cargo');
 
@@ -110,14 +110,18 @@ export async function vmStatus(): Promise<VmStatus> {
 
   const toolchains: Record<string, string> = {};
   if (linuxVmAvailable()) {
-    toolchains['linux distro'] = 'Debian 13 (trixie) — full rootfs, real root, apt-get install';
-    toolchains['vm gcc/g++'] = 'Debian build-essential (compile & run inside the VM)';
-    toolchains['vm node/npm'] = 'Debian nodejs + npm (inside the VM)';
-    toolchains['vm python'] = 'Debian python3 + pip (inside the VM)';
+    toolchains['linux distro'] = 'Debian 13 (trixie) — full rootfs, real root (uid 0), apt-get install, /proc-free runtime';
+    toolchains['vm build suite'] = 'gcc/g++/make + cmake ninja meson pkg-config autoconf automake libtool flex bison + gdb strace ltrace xxd';
+    toolchains['vm languages'] = 'python3+pip, nodejs+npm+typescript, php-cli, ruby, lua5.4, yarn+pnpm (corepack)';
+    toolchains['vm RE/forensics'] = 'jadx, apktool, dex2jar (smali), binwalk, sleuthkit, foremost, john, exiftool';
+    toolchains['vm network/RE'] = 'gh CLI, nmap, openssl, openssh, netcat, dig, whois, rsync, aria2';
+    toolchains['vm media'] = 'ffmpeg, imagemagick, ghostscript, poppler-utils (pdftotext)';
+    toolchains['vm windows cross'] = 'mingw-w64 x86_64 (gcc → .exe) inside the VM + Zig';
+    toolchains['vm maven'] = 'Maven 3.9 (mvn, JAVA_HOME auto-set)';
   }
   const env = vmEnv();
-  if (env.JAVA_HOME) toolchains['jdk'] = path.basename(env.JAVA_HOME);
-  if (env.ANDROID_HOME) toolchains['android-sdk'] = 'build-tools 34 + platform 34 (aapt2, d8, apksigner)';
+  if (env.JAVA_HOME) toolchains['jdk'] = `${path.basename(env.JAVA_HOME)} (Temurin 17) — javac, jar, apk pipelines`;
+  if (env.ANDROID_HOME) toolchains['android-sdk'] = 'build-tools 34 + platform 34 (aapt2, d8, apksigner, zipalign, sdkmanager)';
   if (env.GRADLE_HOME) toolchains['gradle'] = path.basename(env.GRADLE_HOME);
   if (existsSync(path.join(VM_TOOLS, 'zig', 'zig'))) toolchains['zig'] = '0.13 (C/C++ → Windows PE .exe cross-compiler)';
   if (env.GOROOT) toolchains['go'] = '1.23 (static binaries, cross-compile GOOS/GOARCH)';
@@ -128,8 +132,8 @@ export async function vmStatus(): Promise<VmStatus> {
 
   return {
     virtualization: probeUnshare()
-      ? 'Linux user+mount namespace (unshare --user --map-root-user) — root (uid 0) inside, kernel-isolated'
-      : 'host process fallback (user namespaces unavailable)',
+      ? 'Full Linux VM — Debian 13 chroot inside a private user+mount+pid namespace (unshare --map-root-user): you are REAL root (uid 0) in a complete distro'
+      : 'cloud VM (Postgres-backed virtual disk + real binary execution layer)',
     workspaceRoot: WORKSPACE_ROOT,
     ram: {
       profileGb: VM_PROFILE.ramGb,

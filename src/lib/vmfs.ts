@@ -7,7 +7,7 @@ import { db } from './db';
  * root: "src/app.js", "images/hero.png". The root itself is "".
  */
 
-export const VM_QUOTA_BYTES = 500 * 1024 * 1024; // 500 MB per user VM
+export const VM_QUOTA_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB per user VM
 export const VM_MAX_FILE_BYTES = 32 * 1024 * 1024; // 32 MB per file
 
 export interface VmFileMeta {
@@ -103,7 +103,7 @@ export async function vmWriteFile(
     const existing = await db.vmFile.findUnique({ where: { userId_path: { userId, path } } });
     const delta = size - (existing?.size ?? 0);
     if (used + delta > VM_QUOTA_BYTES) {
-      return { ok: false, error: `VM disk quota exceeded (500 MB) — remove some files with rm first` };
+      return { ok: false, error: `VM disk quota exceeded (2 GB) — remove some files with rm first` };
     }
     await ensureDirRows(userId, path);
     const mime = opts.mime ?? guessMime(path, binary);
