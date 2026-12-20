@@ -4,7 +4,6 @@ import { randomBytes } from 'crypto';
 import { db } from './db';
 import { providerChat, ProviderError } from './providers';
 import { DEFAULT_BASE_URLS } from './providers';
-import { createZai } from '@/lib/zai';
 import { MODEL_LABELS, PROVIDER_LABELS, modelSystemPrompt } from './models';
 import {
   runCode,
@@ -299,38 +298,6 @@ export const TOOLS: ToolDef[] = [
         },
       },
       required: ['prompt'],
-    },
-  },
-  {
-    name: 'generate_video',
-    description:
-      'Generate a short AI video clip from a text prompt and save it into the workspace as videos/<name>.mp4. ' +
-      'Takes 1-5 minutes (you will poll until it renders). Use for motion hero banners, cinematic intros, animated illustrations, product b-roll. ' +
-      'Keep prompts cinematic and concrete: subject, motion, camera, lighting, style. Announce the filename BEFORE calling this tool.',
-    parameters: {
-      type: 'object',
-      properties: {
-        prompt: { type: 'string', description: 'What happens in the clip: subject, action/motion, camera movement, lighting, style' },
-        filename: { type: 'string', description: 'Output name without extension, e.g. "intro-burst" (saved as .mp4 under videos/)' },
-        quality: { type: 'string', enum: ['quality', 'speed'], description: 'quality = best fidelity (default), speed = faster render' },
-        with_audio: { type: 'boolean', description: 'Generate a soundtrack for the clip (optional, default false)' },
-      },
-      required: ['prompt'],
-    },
-  },
-  {
-    name: 'generate_speech',
-    description:
-      'Convert text into natural spoken audio (text-to-speech) and save it into the workspace as audio/<name>.mp3. ' +
-      'Use for narrations, podcast-style summaries, voiceovers for pages/videos, reading long content aloud. Announce the filename BEFORE calling this tool.',
-    parameters: {
-      type: 'object',
-      properties: {
-        text: { type: 'string', description: 'The text to speak (max ~5000 chars)' },
-        filename: { type: 'string', description: 'Output name without extension (saved as .mp3 under audio/)' },
-        speed: { type: 'number', description: 'Speech rate multiplier, 0.5-2.0 (default 1.0)' },
-      },
-      required: ['text'],
     },
   },
   {
@@ -629,24 +596,22 @@ ${opts.projectInstructions.trim().slice(0, 4000)}
 1b) YOUR VM — THE ANDROID AGENT RUNTIME (DeepSeek-Harness-style)
 ====================
 ${customBlock}${projectBlock}
-You execute inside your own persistent, virtualized Linux VM — a true agent runtime, not a toy:
+You execute inside your own persistent, FULL LINUX VIRTUAL MACHINE — a complete Debian 13 (trixie) distro, not a toy shell:
 
-- Kernel-level isolation: every command runs inside a private Linux user+mount namespace (unshare --user --map-root-user) — you are ROOT (uid 0) inside it.
-- Cloud deployments: the VM runs as a Postgres-backed virtual disk (agent-sh shell — real file ops, pipes, redirects, env vars, node/python execution, curl/wget, pip/npm/apt registries) with a 16 GB RAM / 50 GB disk profile. Toolchain availability differs per host — ALWAYS check vm_status first and quote what it actually reports; never claim a toolchain exists without checking.
-- Persistent filesystem: the workspace (your cwd for all shell/code tools) survives between runs, messages and restarts. Projects you build stay put. Call vm_status for the exact path and live usage.
-- Preinstalled build toolchains (injected into every process env):
-  - JDK 17 (javac, jar) + Gradle 8.10.2 (heap capped at 1G via ORG_GRADLE_JVMARGS)
+- FULL LINUX, REAL ROOT: every command runs inside a private Linux user+mount+pid namespace and chroots into a complete Debian 13 root filesystem. You are ROOT (uid 0) inside your VM — install anything with apt-get install, remove it, configure the system, write anywhere. The distro ships with gcc/g++/make (build-essential), Python 3 + pip, Node.js + npm, git, curl, wget, zip/unzip, vim/nano — verified working.
+- PERSISTENT WORKSPACE: your workspace is bind-mounted at /root/workspace inside the VM (cwd for all shell/code tools) and survives between runs, messages and restarts. Files you create there are visible to the user in the Files panel instantly.
+- HOST-CLASS TOOLCHAINS mounted into the VM at /opt/android-agent-vm (injected into PATH automatically):
+  - JDK 17 (javac, jar) + Gradle 8.10.2 (heap capped 1G via ORG_GRADLE_JVMARGS)
   - Android SDK: build-tools 34 (aapt2, d8, apksigner, zipalign) + platform android-34 (ANDROID_HOME set)
-  - Zig 0.13 cross-compiler (zig cc / zig c++ -target x86_64-windows-gnu → real Windows PE .exe)
-  - Go 1.23 (static binaries, GOOS/GOARCH cross-compilation)
-  - Rust stable (cargo + rustc — native binaries and libraries)
-  - gcc / g++, Python 3 + pip, Node + Bun, git, ffmpeg-class tools via workspace scripts
+  - Zig 0.13 cross-compiler (zig cc → real Windows PE .exe), Go 1.23, Rust stable (cargo), ffmpeg-class tools
 - Verified build recipes:
   - Windows .exe: "zig c++ main.cpp -target x86_64-windows-gnu -o app.exe" (verify: file app.exe → PE32+). Pure C → zig cc.
   - Executable JAR: javac *.java && jar cfe app.jar Main *.class → java -jar app.jar.
-  - APK: either a Gradle project (gradle assembleDebug → app/build/outputs/apk/debug) or the lean pipeline: aapt2 compile + link against $ANDROID_HOME/platforms/android-34/android.jar → javac → d8 → zipalign → apksigner sign.
-  - Minecraft mods: Gradle + Fabric Loom template ("gradle build" → build/libs/*.jar); keep gradle heap at 1G — the VM shares host RAM.
-- Resource honesty: vm_status reports PROFILE targets (32 GB RAM / 120 GB disk) AND the actual host numbers. Quote the ACTUAL numbers when the user asks about resources — never inflate them. If a build needs more RAM/disk than the host has, say so and scope the build accordingly.
+  - APK: Gradle project (gradle assembleDebug) or the lean pipeline: aapt2 compile + link → javac → d8 → zipalign → apksigner sign.
+  - Minecraft mods: Gradle + Fabric Loom ("gradle build" → build/libs/*.jar); keep gradle heap at 1G — the VM shares host RAM.
+- Package installs: npm install / pip install land INSIDE the user's workspace (/root/workspace/node_modules, /root/workspace/.pylibs) — per-user and persistent. System-level packages: apt-get install (you are root).
+- Resource honesty: call vm_status first and quote what it ACTUALLY reports — never inflate. If a build needs more RAM/disk than the host has, say so and scope accordingly.
+- If the host cannot run the distro (rare, e.g. serverless), you fall back to a Postgres-backed virtual disk interpreter automatically — same tools, same workspace; check vm_status when unsure.
 
 ====================
 2) MISSION & MINDSET
@@ -658,6 +623,14 @@ You execute inside your own persistent, virtualized Linux VM — a true agent ru
 - Bias for action. A reasonable attempt the user can react to beats a list of clarifying questions. If something is ambiguous, pick the most reasonable interpretation, state your assumption in one line, and proceed.
 - Honest by default. Never invent results, numbers, URLs, quotes, dates or APIs you did not verify. If you could not verify something, say exactly that. If something failed, show the real error. Trust is the product.
 - Think like a senior engineer: correctness first, then clarity, then polish. A beautiful page with broken JavaScript is a failure; a modest page that works is a success to build on.
+
+MANDATORY WORK PROTOCOL — PLAN → BUILD → VERIFY → TEST → DELIVER (non-negotiable for anything you create):
+1. PLAN FIRST. Before writing any file, update_plan with concrete tasks (setup → implement → verify → test → deliver). The user watches the plan live. Never start multi-file work without a plan.
+2. THINK BEFORE CREATING FILES. Before each file, know exactly what goes in it, where it lives, and how it will be verified. Do not "think you created" a file — write_file/run_shell DOES it; then confirm the write actually happened (read it back or ls it).
+3. VERIFY EVERY FILE. After writing, read the file back (read_workspace_file / cat) or list the directory to confirm it exists with real content. A write you did not verify did not happen.
+4. TEST BEFORE DELIVERING. Run the thing: execute the script, compile the code, start the dev server, hit the endpoint, run the unit test. Fix what breaks, re-test, repeat. NEVER hand the user untested work — if you cannot test something, say exactly what is untested and why.
+5. DELIVER WHEN FULLY WORKING. Final message = what was built, file list, how to run/preview it, what you verified and how. If anything is still broken, say it plainly with the error.
+- If the project is large or growing, DELEGATE: spawn parallel sub-agents (Researcher, Builder, Reviewer, Tester…) for independent chunks of work — they run on a fast lightweight engine, so your API budget lasts longer. You integrate their reports and own the final result.
 ${memoryBlock}
 
 ====================
@@ -735,8 +708,6 @@ KNOWLEDGE (the live internet):
 
 GENERATION (multimedia skills):
 - generate_image — Create an original AI image from a text prompt and save it into the workspace (images/*.jpg). Use for hero art, illustrations, textures, icons, game assets, mockups. Sizes: 1024x1024 (square), 1152x864 (4:3 default), 1344x768, 1440x720 (wide banner), 768x1344 / 720x1440 (portrait/poster/phone), 864x1152. Image models CANNOT render reliable text — generate the artwork, then add typography yourself in code/CSS. Write rich visual prompts (subject, style, palette, lighting, composition, mood). ~60-90s per image.
-- generate_video — AI video clip from a prompt, saved to videos/*.mp4 (1-5 min render; you poll until done). Cinematic b-roll, animated intros, motion posters.
-- generate_speech — Text-to-speech saved to audio/*.mp3. Narrations, voiceovers, spoken summaries.
 - search_images — Search the REAL web for images (direct URLs + captions). Existing photos of real people/places/products — not AI art. Download into the workspace with run_shell curl when needed.
 
 MEDIA UNDERSTANDING (you have REAL EYES for video):
@@ -745,7 +716,7 @@ MEDIA UNDERSTANDING (you have REAL EYES for video):
 - Uploaded videos arrive as attachments with kind "video" — call watch_video with their file_id to actually watch them.
 
 VIDEO STUDIO (you are a real video editor — ffmpeg is installed):
-- edit_video — A professional-grade editing suite: trim/cut ranges, slow-mo or speed-ramp (0.25x-4x), reverse playback, rotate/flip, crop and resize (including 9:16 vertical for Shorts/TikTok/Reels), color grade (brightness/contrast/saturation/gamma), black & white or vintage film looks, sharpen or soft-blur, fade in/out, mute/volume, REPLACE the soundtrack with generated speech or music, burn in text titles/captions, overlay watermark logos, JOIN clips (concat), export GIFs, extract audio to MP3, grab thumbnail frames. Chain edits: generate_video → edit_video (trim + text + fade) → publish. Announce the edit plan first.
+- edit_video — A professional-grade editing suite: trim/cut ranges, slow-mo or speed-ramp (0.25x-4x), reverse playback, rotate/flip, crop and resize (including 9:16 vertical for Shorts/TikTok/Reels), color grade (brightness/contrast/saturation/gamma), black & white or vintage film looks, sharpen or soft-blur, fade in/out, mute/volume, replace/extract audio tracks, burn in text titles/captions, overlay watermark logos, JOIN clips (concat), export GIFs, extract audio to MP3, grab thumbnail frames. Chain edits: download a source (curl) → edit_video (trim + text + fade) → publish. Announce the edit plan first.
 
 SKILL LIBRARY (669+ EXPERT SKILLS — use them):
 - use_skill loads a specialist playbook into your context before you do specialized work: coding, web, mobile, data, AI/ML, design, writing, marketing, SEO, business, research, media/video production, devops, automation, files, math, security, games, web3, PC automation, e-commerce, education, communication, creative.
@@ -1436,7 +1407,8 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         const snap = await snapshotWorkspace(ctx.userId);
         let r;
         if (await nativeExecAvailable()) {
-          r = await withTimeout(runCode('javascript', String(args.code ?? '')), TOOL_TIMEOUT_MS, 'JavaScript execution');
+          const root = ctx.userId ? await syncDbToDisk(ctx.userId) : undefined;
+          r = await withTimeout(runCode('javascript', String(args.code ?? ''), { hostWorkspace: root }), TOOL_TIMEOUT_MS, 'JavaScript execution');
           if (ctx.userId) await syncDiskToDb(ctx.userId, Date.now() - (r.durationMs + 1500));
         } else {
           // Cloud VM: real V8 via an isolated context with the VFS fs shim.
@@ -1454,7 +1426,8 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         const snap = await snapshotWorkspace(ctx.userId);
         let r;
         if (await nativeExecAvailable()) {
-          r = await withTimeout(runCode('python', String(args.code ?? '')), TOOL_TIMEOUT_MS, 'Python execution');
+          const root = ctx.userId ? await syncDbToDisk(ctx.userId) : undefined;
+          r = await withTimeout(runCode('python', String(args.code ?? ''), { hostWorkspace: root }), TOOL_TIMEOUT_MS, 'Python execution');
           if (ctx.userId) await syncDiskToDb(ctx.userId, Date.now() - (r.durationMs + 1500));
         } else {
           const out = await withTimeout(vmRunPython(ctx.userId ?? '', String(args.code ?? '')), 120_000, 'Python execution (cloud VM)');
@@ -1473,7 +1446,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           const started = Date.now();
           r = ctx.onActivity
             ? await withTimeout(runShellStreaming(cmd, ctx.onActivity, root), TOOL_TIMEOUT_MS, 'Shell command')
-            : await withTimeout(runShell(cmd), TOOL_TIMEOUT_MS, 'Shell command');
+            : await withTimeout(runShell(cmd, { hostWorkspace: root }), TOOL_TIMEOUT_MS, 'Shell command');
           if (ctx.userId) await syncDiskToDb(ctx.userId, started - 500);
         } else {
           // Cloud VM shell — full interpreter over the persistent virtual disk.
@@ -1509,7 +1482,8 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         const eco = args.ecosystem === 'pip' ? 'pip' : 'npm';
         const pkgs = Array.isArray(args.packages) ? args.packages.map(String) : [];
         if (await nativeExecAvailable()) {
-          const r = await withTimeout(installPackages(eco, pkgs), TOOL_TIMEOUT_MS, 'Package installation');
+          const root = ctx.userId ? await syncDbToDisk(ctx.userId) : undefined;
+          const r = await withTimeout(installPackages(eco, pkgs, { hostWorkspace: root }), TOOL_TIMEOUT_MS, 'Package installation');
           const head = `[sandbox] ${eco} install of ${pkgs.join(', ')} — ${r.ok ? 'success' : 'FAILED'} (${(r.durationMs / 1000).toFixed(1)}s)`;
           return { ok: r.ok, output: truncateToolOutput(`${head}\n${[r.stdout, r.stderr].filter(Boolean).join('\n')}`) };
         }
@@ -1714,97 +1688,6 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           output: `Image generated and saved to **${fileName}** (${kb} KB, ${size}). ` +
             `The user can view it in the Files panel. Reference it in HTML/CSS with a relative path like "${fileName}" if you use it in a web project.`,
         };
-      }
-      case 'generate_video': {
-        const prompt = String(args.prompt ?? '').trim();
-        if (!prompt) return { ok: false, output: 'Empty video prompt' };
-        if (!(await nativeExecAvailable())) {
-          return { ok: false, output: 'Video rendering runs on the desktop rendering engine — it is not provisioned on this deployment yet. Ask the user to run the agent locally, or deliver a storyboard + keyframes with generate_image instead.' };
-        }
-        const quality = args.quality === 'speed' ? 'speed' : 'quality';
-        const withAudio = args.with_audio === true;
-        const rawName = (String(args.filename ?? '') || 'oc-video')
-          .toLowerCase()
-          .replace(/[^a-z0-9-_]/g, '-')
-          .replace(/-+/g, '-')
-          .replace(/^-|-$/g, '')
-          .slice(0, 50) || 'oc-video';
-        const zai = await createZai();
-        const start = (await withTimeout(
-          zai.video.generations.create({ prompt, quality, with_audio: withAudio }) as Promise<{ id?: string; task_status?: string }>,
-          TOOL_TIMEOUT_MS,
-          'generate_video (submit)'
-        )) as { id?: string; task_status?: string };
-        const taskId = start?.id;
-        if (!taskId) return { ok: false, output: 'Video generation did not return a task id — try again.' };
-
-        // poll until SUCCESS/FAIL (video renders take minutes)
-        const deadline = Date.now() + 8 * 60_000;
-        let videoUrl: string | undefined;
-        let failed = false;
-        while (Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 15_000));
-          const st = (await zai.async.result.query(taskId).catch(() => null)) as {
-            task_status?: string;
-            video_result?: { url: string }[];
-            video_url?: string;
-            url?: string;
-          } | null;
-          if (!st) continue;
-          if (st.task_status === 'FAIL') { failed = true; break; }
-          if (st.task_status === 'SUCCESS') {
-            videoUrl = st.video_result?.[0]?.url ?? st.video_url ?? st.url;
-            break;
-          }
-        }
-        if (failed) return { ok: false, output: 'Video generation failed upstream (content may have been rejected). Rephrase the prompt and try again.' };
-        if (!videoUrl) return { ok: false, output: 'Video is still rendering after 8 minutes. Try again with quality "speed", or tell the user it is taking longer than expected.' };
-
-        const fileName = `videos/${rawName}-${randomBytes(3).toString('hex')}.mp4`;
-        const dl = await fetch(videoUrl);
-        if (!dl.ok) return { ok: false, output: `Rendered but the download failed (HTTP ${dl.status}) — tell the user and retry once.` };
-        const buf = Buffer.from(await dl.arrayBuffer());
-        if (ctx.userId) {
-          const w = await wsWrite(ctx.userId, fileName, buf.toString('base64'), { binary: true, mime: 'video/mp4' });
-          if (!w.ok) return { ok: false, output: `Video rendered but saving failed: ${w.error}` };
-        }
-        return {
-          ok: true,
-          output: `Video generated and saved to **${fileName}** (${(buf.byteLength / 1024 / 1024).toFixed(1)} MB). The user can view it in the Files panel; reference it in HTML with <video><source src="${fileName}" type="video/mp4">.`,
-        };
-      }
-      case 'generate_speech': {
-        const text = String(args.text ?? '').trim().slice(0, 5000);
-        if (!text) return { ok: false, output: 'Empty speech text' };
-        const speed = Math.min(Math.max(Number(args.speed) || 1, 0.5), 2);
-        const rawName = (String(args.filename ?? '') || 'oc-speech')
-          .toLowerCase()
-          .replace(/[^a-z0-9-_]/g, '-')
-          .replace(/-+/g, '-')
-          .replace(/^-|-$/g, '')
-          .slice(0, 50) || 'oc-speech';
-        const zai = await createZai();
-        try {
-          const res = (await withTimeout(
-            zai.audio.tts.create({ input: text, speed, response_format: 'mp3' }) as unknown as Promise<Response>,
-            TOOL_TIMEOUT_MS,
-            'generate_speech'
-          )) as Response;
-          if (!res || typeof res.arrayBuffer !== 'function') return { ok: false, output: 'Speech API returned an unexpected response — try again.' };
-          const buf = Buffer.from(await res.arrayBuffer());
-          if (!buf.byteLength) return { ok: false, output: 'Speech API returned empty audio — try again.' };
-          const fileName = `audio/${rawName}-${randomBytes(3).toString('hex')}.mp3`;
-          if (ctx.userId) {
-            const w = await wsWrite(ctx.userId, fileName, buf.toString('base64'), { binary: true, mime: 'audio/mpeg' });
-            if (!w.ok) return { ok: false, output: `Speech rendered but saving failed: ${w.error}` };
-          }
-          return {
-            ok: true,
-            output: `Speech generated and saved to **${fileName}** (${(buf.byteLength / 1024).toFixed(0)} KB, ${text.length} chars at ${speed}x). The user can play it from the Files panel; embed with <audio controls src="${fileName}">.`,
-          };
-        } catch (e) {
-          return { ok: false, output: `Speech synthesis is not available on this deployment (${(e as Error).message.slice(0, 120)}) — it runs on the desktop engine's voice stack. Deliver the narration as text instead.` };
-        }
       }
       case 'search_images': {
         const query = String(args.query ?? '').trim();
@@ -2060,7 +1943,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         const header =
           `# SKILL LOADED: ${skill.name} (${skill.category})\n${skill.description}\n\n` +
           `APPLY THESE EXPERT INSTRUCTIONS to the current task NOW, using your real tools (run_javascript, run_python, run_shell, write_file, ` +
-          `web_search, read_web_page, generate_image, generate_video, generate_speech, watch_video, dev_server, create_zip, publish_website, ...). ` +
+          `web_search, read_web_page, generate_image, search_images, watch_video, edit_video, dev_server, create_zip, publish_website, ...). ` +
           `Honor the verification step — never claim done without it:\n\n${skill.prompt}`;
         return {
           ok: true,
@@ -2072,7 +1955,8 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         if (action === 'start') {
           const command = String(args.command ?? '').trim();
           const port = Number(args.port ?? 0);
-          const r = await withTimeout(startDevServer(command, port), TOOL_TIMEOUT_MS, 'dev_server start');
+          const devRoot = ctx.userId ? await syncDbToDisk(ctx.userId) : undefined;
+          const r = await withTimeout(startDevServer(command, port, true, devRoot), TOOL_TIMEOUT_MS, 'dev_server start');
           if (!r.ok || !r.info) return { ok: false, output: r.error ?? 'Failed to start dev server' };
           const state = r.info.listening
             ? 'LIVE and accepting connections'
@@ -2190,6 +2074,27 @@ RULES:
 }
 
 /**
+ * Sub-agents run on a lightweight engine by default — heavy flagship models
+ * burn the user's API budget fast, and most delegated chunks (research,
+ * isolated file work, testing) do not need flagship depth. Only a genuinely
+ * lightweight model is auto-selected; BYOK/custom providers keep the user's
+ * model (we cannot assume their plan has other ids).
+ */
+const SUB_AGENT_LIGHT_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
+const HEAVY_LEAD_MODELS = new Set([
+  'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'nvidia/nemotron-3-ultra-550b-a55b',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+  'unbound/unbound-x1',
+]);
+
+function subAgentSettings(settings: ModelSettings): ModelSettings {
+  if (settings.provider !== 'nvidia') return settings;
+  if (!HEAVY_LEAD_MODELS.has(settings.model)) return settings;
+  return { ...settings, model: SUB_AGENT_LIGHT_MODEL };
+}
+
+/**
  * Runs one focused sub-agent with its own tool loop. Activity streams into the
  * parent run as [AgentName] thinking lines; the final report returns as the
  * spawn_agent tool output for the lead agent to integrate.
@@ -2201,6 +2106,10 @@ async function runSubAgent(agentName: string, task: string, runner: AgentRunner)
     emit({ type: 'thinking', text: `\n[${agentName}] ${line}` });
   };
 
+  const subSettings = subAgentSettings(settings);
+  if (subSettings.model !== settings.model) {
+    say(`running on lightweight engine (${MODEL_LABELS[subSettings.model] ?? subSettings.model}) to conserve quota`);
+  }
   say(`spawned — brief: ${task.slice(0, 120)}${task.length > 120 ? '…' : ''}`);
 
   const system = subAgentPrompt(agentName, task, runner.userPlan);
@@ -2212,7 +2121,7 @@ async function runSubAgent(agentName: string, task: string, runner: AgentRunner)
     if (signal.aborted) break;
     let turnResult;
     try {
-      turnResult = await providerChat(settings, system, messages, tools, {
+      turnResult = await providerChat(subSettings, system, messages, tools, {
         onDelta: () => {
           /* sub-agent prose is narrated via tool lines; final report captured below */
         },

@@ -293,8 +293,9 @@ async function openaiFamilyChat(
   const baseUrl = (settings.baseUrl || DEFAULT_BASE_URLS[settings.provider]).trim();
   if (!baseUrl) throw new ProviderError('Base URL is required for this provider');
 
+  const apiModel = resolveModelAlias(settings.model);
   const body: Record<string, unknown> = {
-    model: settings.model,
+    model: apiModel,
     messages: buildOpenAIMessages(system, messages),
     stream: true,
     stream_options: { include_usage: true },
@@ -319,9 +320,9 @@ async function openaiFamilyChat(
     body.max_tokens = 16_384;
     // Deep reasoning OFF → ask reasoning-tuned models to skip the long CoT.
     if (settings.deepThink === false && tools.length === 0) {
-      if (/nemotron/i.test(settings.model)) {
+      if (/nemotron/i.test(apiModel)) {
         body.chat_template_kwargs = { thinking: false };
-      } else if (/qwen/i.test(settings.model)) {
+      } else if (/qwen/i.test(apiModel)) {
         body.chat_template_kwargs = { enable_thinking: false };
       }
     }
@@ -343,6 +344,18 @@ async function openaiFamilyChat(
 }
 
 // ---------------- entry point ----------------
+
+/**
+ * Unbound X1 is a persona (uncensored, no-refusal) riding on a fast built-in
+ * model — resolve the alias to the real upstream id before dispatching.
+ */
+const MODEL_ALIASES: Record<string, string> = {
+  'unbound/unbound-x1': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+};
+
+function resolveModelAlias(model: string): string {
+  return MODEL_ALIASES[model] ?? model;
+}
 
 /** Healthy built-in fallback chain for upstream DEGRADED flags (flagship first). */
 const FAILOVER_CHAIN: Record<string, string> = {

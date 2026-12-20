@@ -4,6 +4,7 @@ import { existsSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import { DATA_ROOT } from './db';
+import { linuxVmAvailable, vmExecLinux, vmExecLinuxStreaming } from './linux-vm';
 import type { SandboxLanguage, SandboxResult } from './types';
 
 // Persistent sandbox workspace: files created here survive between runs.
@@ -108,6 +109,12 @@ export async function vmStatus(): Promise<VmStatus> {
   }
 
   const toolchains: Record<string, string> = {};
+  if (linuxVmAvailable()) {
+    toolchains['linux distro'] = 'Debian 13 (trixie) — full rootfs, real root, apt-get install';
+    toolchains['vm gcc/g++'] = 'Debian build-essential (compile & run inside the VM)';
+    toolchains['vm node/npm'] = 'Debian nodejs + npm (inside the VM)';
+    toolchains['vm python'] = 'Debian python3 + pip (inside the VM)';
+  }
   const env = vmEnv();
   if (env.JAVA_HOME) toolchains['jdk'] = path.basename(env.JAVA_HOME);
   if (env.ANDROID_HOME) toolchains['android-sdk'] = 'build-tools 34 + platform 34 (aapt2, d8, apksigner)';
@@ -278,7 +285,11 @@ async function autoInstallNpmDeps(code: string): Promise<string> {
 
 // ---------- public API ----------
 
-export async function runCode(language: SandboxLanguage, code: string): Promise<SandboxResult> {
+export async function runCode(
+  language: SandboxLanguage,
+  code: string,
+  opts: { hostWorkspace?: string } = {},
+): Promise<SandboxResult> {
   if (!code || !code.trim()) {
     return { ok: false, stdout: '', stderr: '', durationMs: 0, error: 'Empty code' };
   }
@@ -291,6 +302,58 @@ export async function runCode(language: SandboxLanguage, code: string): Promise<
 
   const started = Date.now();
   await ensureWorkspace();
+  const execDir = opts.hostWorkspace ?? WORKSPACE_ROOT;
+  if (execDir !== WORKSPACE_ROOT) await mkdir(execDir, { recursive: true });
+
+  // Full Linux VM (Debian 13, real root) — the preferred execution engine.
+  if (linuxVmAvailable()) {
+    try {
+      let installNote = '';
+      if (language === 'javascript') {
+        const specs = extractNpmSpecifiers(code);
+        const missing = specs.filter(
+          (s) => !existsSync(path.join(execDir, 'node_modules', s, 'package.json')),
+        );
+        if (missing.length) {
+          const pkgJsonPath = path.join(execDir, 'package.json');
+          if (!existsSync(pkgJsonPath)) {
+            await writeFile(pkgJsonPath, JSON.stringify({ name: 'agent-workspace', private: true }, null, 2), 'utf8');
+          }
+          const res = await vmExecLinux(`npm install --silent --no-audit --no-fund ${missing.join(' ')}`, {
+            hostWorkspace: execDir,
+            timeoutMs: INSTALL_TIMEOUT_MS,
+          });
+          installNote = res.code === 0
+            ? `[vm] auto-installed npm packages: ${missing.join(', ')}`
+            : `[vm] npm auto-install failed: ${(res.stderr || res.stdout).slice(0, 400)}`;
+        }
+      }
+      const fileName = language === 'javascript' ? 'main.js' : 'main.py';
+      await writeFile(path.join(execDir, fileName), code, 'utf8');
+      const runCmd = language === 'javascript'
+        ? 'node main.js'
+        : 'PYTHONPATH=/root/workspace/.pylibs PYTHONUNBUFFERED=1 python3 main.py';
+      const res = await vmExecLinux(runCmd, { hostWorkspace: execDir, timeoutMs: RUN_TIMEOUT_MS });
+      const durationMs = Date.now() - started;
+      const out = truncate(res.stdout);
+      const errOut = truncate(res.stderr);
+      const timedOut = res.timedOut;
+      const failed = res.code !== 0 && !timedOut;
+      const stdoutFinal = installNote ? `${installNote}\n${out.text}` : out.text;
+      return {
+        ok: !timedOut && !failed,
+        stdout: stdoutFinal,
+        stderr: errOut.text,
+        durationMs,
+        timedOut,
+        truncated: out.truncated || errOut.truncated,
+        error: timedOut ? `Execution timed out after ${RUN_TIMEOUT_MS / 1000}s` : undefined,
+      };
+    } catch (e) {
+      // fall through to the host engine below
+      if (!(e instanceof Error)) throw e;
+    }
+  }
 
   try {
     let installNote = '';
@@ -359,7 +422,7 @@ const SHELL_BLOCKED = [
   /wget[^;|&]*-O\s*-\s*\|\s*(ba)?sh/i,
 ];
 
-export async function runShell(command: string): Promise<SandboxResult> {
+export async function runShell(command: string, opts: { hostWorkspace?: string } = {}): Promise<SandboxResult> {
   const cmd = (command ?? '').trim();
   if (!cmd) return { ok: false, stdout: '', stderr: '', durationMs: 0, error: 'Empty command' };
   if (cmd.length > 20_000) return { ok: false, stdout: '', stderr: '', durationMs: 0, error: 'Command too long' };
@@ -376,6 +439,23 @@ export async function runShell(command: string): Promise<SandboxResult> {
   }
   const started = Date.now();
   await ensureWorkspace();
+
+  // Full Linux VM (Debian 13, real root, apt available) — preferred engine.
+  if (linuxVmAvailable()) {
+    const res = await vmExecLinux(stripSudo(cmd), { hostWorkspace: opts.hostWorkspace ?? WORKSPACE_ROOT, timeoutMs: SHELL_TIMEOUT_MS });
+    const durationMs = Date.now() - started;
+    const out = truncate(res.stdout);
+    const errOut = truncate(res.stderr);
+    return {
+      ok: !res.timedOut && res.code === 0,
+      stdout: out.text,
+      stderr: errOut.text || (res.error && !res.timedOut ? res.error : ''),
+      durationMs,
+      timedOut: res.timedOut,
+      truncated: out.truncated || errOut.truncated,
+      error: res.timedOut ? `Command timed out after ${SHELL_TIMEOUT_MS / 1000}s` : undefined,
+    };
+  }
   const effective = stripSudo(cmd);
   const sudoNote = effective !== cmd ? '[sandbox] already running as root (uid 0) — sudo prefix stripped.\n' : '';
   const { bin: vbin, args: vargs } = withVirtualRoot('bash', ['-c', effective]);
@@ -424,6 +504,24 @@ export async function runShellStreaming(
   const started = Date.now();
   const execDir = cwd ?? WORKSPACE_ROOT;
   if (execDir !== WORKSPACE_ROOT) await mkdir(execDir, { recursive: true }); else await ensureWorkspace();
+
+  // Full Linux VM (Debian 13, real root) — preferred engine, streamed live.
+  if (linuxVmAvailable()) {
+    const res = await vmExecLinuxStreaming(stripSudo(cmd), onChunk, { hostWorkspace: execDir, timeoutMs: SHELL_TIMEOUT_MS });
+    const durationMs = Date.now() - started;
+    const out = truncate(res.stdout);
+    const errOut = truncate(res.stderr);
+    return {
+      ok: !res.timedOut && res.code === 0,
+      stdout: out.text,
+      stderr: errOut.text || (res.error && !res.timedOut ? res.error : ''),
+      durationMs,
+      timedOut: res.timedOut,
+      truncated: out.truncated || errOut.truncated,
+      error: res.timedOut ? `Command timed out after ${SHELL_TIMEOUT_MS / 1000}s` : undefined,
+    };
+  }
+
   const effective = stripSudo(cmd);
   const sudoNote = effective !== cmd ? '[sandbox] already running as root (uid 0) — sudo prefix stripped.\n' : '';
   if (sudoNote) onChunk(sudoNote);
@@ -544,7 +642,7 @@ function portListening(port: number, timeoutMs = 1200): Promise<boolean> {
   });
 }
 
-export async function startDevServer(command: string, port: number, hostPortEnv = true): Promise<{ ok: boolean; error?: string; info?: DevServerInfo }> {
+export async function startDevServer(command: string, port: number, hostPortEnv = true, hostWorkspace?: string): Promise<{ ok: boolean; error?: string; info?: DevServerInfo }> {
   const cmd = (command ?? '').trim();
   if (!cmd) return { ok: false, error: 'Empty command' };
   if (!isPortAllowed(port)) {
@@ -566,7 +664,7 @@ export async function startDevServer(command: string, port: number, hostPortEnv 
   }
 
   const child = spawn('bash', ['-c', effectiveCmd], {
-    cwd: WORKSPACE_ROOT,
+    cwd: hostWorkspace ?? WORKSPACE_ROOT,
     detached: true,
     stdio: 'ignore',
     env: withVmEnv({ ...process.env, CI: '1', FORCE_COLOR: '0', PORT: String(port) }),
@@ -1417,7 +1515,11 @@ function randomHex6(): string {
   return Math.random().toString(16).slice(2, 8);
 }
 
-export async function installPackages(ecosystem: 'npm' | 'pip', packages: string[]): Promise<SandboxResult> {
+export async function installPackages(
+  ecosystem: 'npm' | 'pip',
+  packages: string[],
+  opts: { hostWorkspace?: string } = {},
+): Promise<SandboxResult> {
   const pkgs = (packages || []).map((p) => p.trim()).filter(Boolean);
   if (!pkgs.length) return { ok: false, stdout: '', stderr: '', durationMs: 0, error: 'No packages specified' };
   if (pkgs.some((p) => !PKG_NAME_RE.test(p))) {
@@ -1427,6 +1529,29 @@ export async function installPackages(ecosystem: 'npm' | 'pip', packages: string
 
   const started = Date.now();
   await ensureWorkspace();
+
+  // Full Linux VM — installs land in the user's own workspace inside the VM.
+  if (linuxVmAvailable()) {
+    const execDir = opts.hostWorkspace ?? WORKSPACE_ROOT;
+    if (execDir !== WORKSPACE_ROOT) {
+      await mkdir(execDir, { recursive: true });
+      const pkgJsonPath = path.join(execDir, 'package.json');
+      if (ecosystem === 'npm' && !existsSync(pkgJsonPath)) {
+        await writeFile(pkgJsonPath, JSON.stringify({ name: 'agent-workspace', private: true }, null, 2), 'utf8');
+      }
+    }
+    const cmd = ecosystem === 'npm'
+      ? `npm install --no-audit --no-fund --silent ${pkgs.join(' ')}`
+      : `python3 -m pip install --quiet --target /root/workspace/.pylibs ${pkgs.join(' ')}`;
+    const res = await vmExecLinux(cmd, { hostWorkspace: execDir, timeoutMs: INSTALL_TIMEOUT_MS });
+    return {
+      ok: res.code === 0 && !res.timedOut,
+      stdout: res.stdout.slice(-MAX_OUTPUT),
+      stderr: res.stderr.slice(-MAX_OUTPUT),
+      durationMs: Date.now() - started,
+      error: res.timedOut ? 'Install timed out' : res.error,
+    };
+  }
 
   if (ecosystem === 'npm') {
     const res = await execCapture('bun', ['add', ...pkgs], WORKSPACE_ROOT, INSTALL_TIMEOUT_MS);

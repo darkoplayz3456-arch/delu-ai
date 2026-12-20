@@ -334,13 +334,23 @@ function ThoughtProcessBlock({
   live: boolean;
 }) {
   const [expanded, setExpanded] = useState(live);
-  // Auto-open while live reasoning starts; auto-collapse once the answer
-  // begins (live flips false). Uses the React "adjust state during render"
-  // pattern to avoid effect cascades.
+  // Anti-glitch: auto-open ONCE when live reasoning starts, and NEVER override
+  // the user's manual choice afterwards. The agent loop emits reasoning on
+  // every turn — without this guard the block would thrash open/closed all run.
+  // State-based tracking (not refs) so the render-phase sync stays lint-clean.
+  const [autoOpened, setAutoOpened] = useState(false);
+  const [userTouched, setUserTouched] = useState(false);
   const [prevLive, setPrevLive] = useState(live);
   if (live !== prevLive) {
     setPrevLive(live);
-    setExpanded(live);
+    if (live && !autoOpened && !userTouched) {
+      setAutoOpened(true);
+      setExpanded(true);
+    } else if (!live && !autoOpened && !userTouched) {
+      // Reasoning ended before ever being shown — keep collapsed.
+      setExpanded(false);
+    }
+    // If the user already touched the block, their choice wins.
   }
 
   if (!thinking.trim()) return null;
@@ -349,7 +359,10 @@ function ThoughtProcessBlock({
     <div className="min-w-0">
       <button
         type="button"
-        onClick={() => setExpanded((v) => !v)}
+        onClick={() => {
+          setUserTouched(true);
+          setExpanded((v) => !v);
+        }}
         className="flex max-w-full items-center gap-2 rounded-lg py-1.5 text-left text-[13.5px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-expanded={expanded}
         aria-label="Thought process — expand to see the reasoning"

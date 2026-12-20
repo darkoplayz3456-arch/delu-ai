@@ -59,3 +59,7 @@ db/uploads
 # runtime tool outputs
 tool-results
 upload/
+
+# local runtime logs
+vm-setup.log
+watchdog.log

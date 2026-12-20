@@ -38,7 +38,6 @@ import { runAgent } from '@/lib/agent';
 import type { RunState } from '@/lib/agent';
 import { findSkills, skillsByCategory, countSkills } from '@/lib/skills';
 import { getUsageSummary } from '@/lib/usage';
-import ZAI from 'z-ai-web-dev-sdk';
 import type {
   AttachmentRef,
   ChatStreamEvent,
@@ -1536,121 +1535,40 @@ async function usageGET(req: NextRequest) {
 
 /* ---------------------------------------------------------------------------
  * Merged handler: POST /api/voice/speak
+ * Voice output now runs fully client-side (Web Speech API) — this endpoint
+ * remains for older clients and answers with a graceful unsupported notice.
  * ------------------------------------------------------------------------- */
 async function voiceSpeakPOST(req: NextRequest) {
-  try {
-    const user = await getSessionUser(req);
-    if (!user) {
-      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-        status: 401,
-        headers: { 'content-type': 'application/json' },
-      });
-    }
-
-    const body = (await req.json().catch(() => null)) as
-      | { text?: string }
-      | null;
-    const text = (body?.text ?? '').toString().trim();
-    if (!text) {
-      return new Response(JSON.stringify({ error: 'Missing "text" field' }), {
-        status: 400,
-        headers: { 'content-type': 'application/json' },
-      });
-    }
-
-    // Cap the payload — TTS handles at most 4000 characters per request.
-    const clipped = text.slice(0, 4000);
-
-    const zai = await ZAI.create();
-    const res = (await zai.audio.tts.create({
-      input: clipped,
-      speed: 1,
-      response_format: 'mp3',
-    })) as unknown as Response;
-
-    const buf = Buffer.from(await (res as Response).arrayBuffer());
-    if (buf.length === 0) {
-      return new Response(JSON.stringify({ error: 'Empty audio from TTS' }), {
-        status: 502,
-        headers: { 'content-type': 'application/json' },
-      });
-    }
-
-    return new Response(buf as unknown as BodyInit, {
-      status: 200,
-      headers: {
-        'content-type': 'audio/mpeg',
-        'cache-control': 'no-store',
-      },
+  const user = await getSessionUser(req);
+  if (!user) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401,
+      headers: { 'content-type': 'application/json' },
     });
-  } catch (e) {
-    const err = e as Error;
-    return new Response(
-      JSON.stringify({ error: err.message || 'Speech synthesis failed' }),
-      {
-        status: 500,
-        headers: { 'content-type': 'application/json' },
-      },
-    );
   }
+  // Voice output runs fully client-side (Web Speech API) — graceful notice for old clients.
+  return new Response(
+    JSON.stringify({ error: 'Server speech synthesis is not provided on this deployment — the app speaks via the browser speech engine.' }),
+    { status: 501, headers: { 'content-type': 'application/json' } },
+  );
 }
 
 /* ---------------------------------------------------------------------------
  * Merged handler: POST /api/voice/transcribe
+ * Speech-to-text requires a provider key — gracefully unsupported without one.
  * ------------------------------------------------------------------------- */
 async function voiceTranscribePOST(req: NextRequest) {
-  try {
-    const user = await getSessionUser(req);
-    if (!user) {
-      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-        status: 401,
-        headers: { 'content-type': 'application/json' },
-      });
-    }
-
-    const form = await req.formData();
-    const file = form.get('audio') as File | null;
-    if (!file) {
-      return new Response(JSON.stringify({ error: 'Missing "audio" field' }), {
-        status: 400,
-        headers: { 'content-type': 'application/json' },
-      });
-    }
-
-    const buf = Buffer.from(await file.arrayBuffer());
-    if (buf.length === 0) {
-      return new Response(JSON.stringify({ error: 'Empty audio recording' }), {
-        status: 400,
-        headers: { 'content-type': 'application/json' },
-      });
-    }
-    const b64 = buf.toString('base64');
-
-    const zai = await ZAI.create();
-    const res = await zai.audio.asr.create({ file_base64: b64 });
-
-    // Defensive extraction — the SDK response shape may vary.
-    const payload = (res ?? {}) as {
-      text?: string;
-      data?: { text?: string };
-    };
-    const text =
-      (payload.text ?? payload.data?.text ?? '').toString().trim();
-
-    return new Response(JSON.stringify({ text }), {
-      status: 200,
+  const user = await getSessionUser(req);
+  if (!user) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401,
       headers: { 'content-type': 'application/json' },
     });
-  } catch (e) {
-    const err = e as Error;
-    return new Response(
-      JSON.stringify({ error: err.message || 'Transcription failed' }),
-      {
-        status: 500,
-        headers: { 'content-type': 'application/json' },
-      },
-    );
   }
+  return new Response(
+    JSON.stringify({ error: 'Voice transcription is not provided on this deployment — type your message instead.' }),
+    { status: 501, headers: { 'content-type': 'application/json' } },
+  );
 }
 
 /* ===========================================================================

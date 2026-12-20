@@ -8,20 +8,19 @@
  *
  * `initVoiceSpeak()` wires that event to `speak()` (only when auto-speak is
  * enabled) and is safe to call multiple times.
+ *
+ * TTS runs entirely in the browser via the Web Speech API — no server round
+ * trip, no API keys, works on every deployment.
  */
-
-import { authHeaders } from "@/lib/auth-token";
 
 export const AUTO_SPEAK_KEY = "delu-auto-speak";
 
-const MAX_TTS_CHARS = 4000;
 const SPEAK_EVENT = "delu-speak";
 
 interface SpeakEventDetail {
   text: string;
 }
 
-let currentAudio: HTMLAudioElement | null = null;
 let wired = false;
 
 /** Reads the persisted auto-speak preference. Defaults to off. */
@@ -36,41 +35,30 @@ export function isAutoSpeakEnabled(): boolean {
 
 /** Cancels any in-flight spoken audio. */
 export function stopSpeaking(): void {
-  if (currentAudio) {
-    try {
-      currentAudio.pause();
-      currentAudio.src = "";
-    } catch {
-      /* already released */
-    }
-    currentAudio = null;
+  if (typeof window === "undefined") return;
+  try {
+    window.speechSynthesis?.cancel();
+  } catch {
+    /* not available */
   }
 }
 
-/** Speaks the given text aloud via /api/voice/speak, cancelling previous playback. */
+/** Speaks the given text aloud via the browser speech engine. */
 export async function speak(text: string): Promise<void> {
-  const clipped = (text ?? "").trim().slice(0, MAX_TTS_CHARS);
-  if (!clipped) return;
+  const clipped = (text ?? "").trim().slice(0, 4000);
+  if (!clipped || typeof window === "undefined") return;
+  if (!("speechSynthesis" in window)) return;
 
   stopSpeaking();
   try {
-    const res = await fetch("/api/voice/speak", {
-      method: "POST",
-      headers: { "content-type": "application/json", ...authHeaders() },
-      body: JSON.stringify({ text: clipped }),
-    });
-    if (!res.ok) throw new Error(`Speech failed (HTTP ${res.status})`);
-
-    const blob = await res.blob();
-    // A newer speak() may have started while we were fetching.
-    stopSpeaking();
-    const audio = new Audio(URL.createObjectURL(blob));
-    currentAudio = audio;
-    audio.addEventListener("ended", () => {
-      if (currentAudio === audio) currentAudio = null;
-      URL.revokeObjectURL(audio.src);
-    });
-    await audio.play();
+    const utter = new SpeechSynthesisUtterance(clipped);
+    utter.rate = 1.05;
+    utter.pitch = 1;
+    // Pick a matching voice when one is available (prefer English).
+    const voices = window.speechSynthesis.getVoices();
+    const preferred = voices.find((v) => /en[-_]/i.test(v.lang)) ?? voices[0];
+    if (preferred) utter.voice = preferred;
+    window.speechSynthesis.speak(utter);
   } catch {
     // Speech is a background nicety — never surface an error UI for it.
   }
