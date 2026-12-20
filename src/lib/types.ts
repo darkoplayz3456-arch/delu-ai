@@ -3,6 +3,7 @@
 export type ProviderId =
   | 'zai'
   | 'zai_api'
+  | 'nvidia'
   | 'openai'
   | 'anthropic'
   | 'openrouter'
@@ -124,6 +125,7 @@ export type ChatStreamEvent =
   | { type: 'tool_delta'; id: string; chunk: string }
   | { type: 'tool_end'; id: string; ok: boolean; output: string }
   | { type: 'error'; message: string }
+  | { type: 'notice'; message: string }
   | { type: 'title'; title: string }
   | { type: 'usage'; messages: number; tokens: number }
   | { type: 'done'; usage?: ChatUsage };

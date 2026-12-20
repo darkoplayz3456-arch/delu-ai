@@ -410,6 +410,9 @@ export function useAgentRuntime() {
               onError: (message) => {
                 toast.error(message);
               },
+              onNotice: (message) => {
+                toast.message("Routing", { description: message, duration: 6000 });
+              },
               onTitle: (t) => {
                 setTitle(t);
                 void queryClient.invalidateQueries({ queryKey: ["conversations"] });

@@ -1,6 +1,7 @@
 import { execFile, execFileSync, spawn } from 'child_process';
 import { mkdir, writeFile, rm, stat, readdir, readFile } from 'fs/promises';
 import { existsSync } from 'fs';
+import os from 'os';
 import path from 'path';
 import { DATA_ROOT } from './db';
 import type { SandboxLanguage, SandboxResult } from './types';
@@ -8,6 +9,120 @@ import type { SandboxLanguage, SandboxResult } from './types';
 // Persistent sandbox workspace: files created here survive between runs.
 export const WORKSPACE_ROOT = path.join(DATA_ROOT, 'sandbox');
 const PYLIBS_DIR = path.join(WORKSPACE_ROOT, 'pylibs');
+
+// ---------- Open Claude VM (userland toolchain layer) ----------
+// Toolchains live under ~/.openclaude-vm — a persistent, VM-style root owned by
+// the agent. Installed: JDK 17 (jar/apk/mc-mod builds), Android SDK 34
+// (aapt2/d8/apksigner), Gradle 8, Zig (Windows PE .exe cross-compiler).
+// Everything is injected into every sandbox process so the agent can compile
+// for any target out of the box.
+export const VM_ROOT = path.join(os.homedir(), '.openclaude-vm');
+export const VM_TOOLS = path.join(VM_ROOT, 'tools');
+const VM_PROFILE = { ramGb: 16, diskGb: 50 } as const;
+
+let vmEnvCache: Record<string, string> | null = null;
+function vmEnv(): Record<string, string> {
+  if (vmEnvCache) return vmEnvCache;
+  const jdk = path.join(VM_TOOLS, 'jdk');
+  const sdk = path.join(VM_TOOLS, 'android-sdk');
+  const gradle = path.join(VM_TOOLS, 'gradle-8.10.2');
+  const zig = path.join(VM_TOOLS, 'zig');
+  const buildTools = path.join(sdk, 'build-tools', '34.0.0');
+  const extra: Record<string, string> = {};
+  if (existsSync(path.join(jdk, 'bin', 'javac'))) {
+    extra.JAVA_HOME = jdk;
+  }
+  if (existsSync(path.join(sdk, 'build-tools'))) {
+    extra.ANDROID_HOME = sdk;
+    extra.ANDROID_SDK_ROOT = sdk;
+  }
+  if (existsSync(path.join(gradle, 'bin', 'gradle'))) {
+    extra.GRADLE_HOME = gradle;
+    extra.ORG_GRADLE_JVMARGS = '-Xmx1g -XX:MaxMetaspaceSize=512m';
+  }
+  const additions = [
+    existsSync(jdk) ? path.join(jdk, 'bin') : '',
+    existsSync(buildTools) ? buildTools : '',
+    existsSync(gradle) ? path.join(gradle, 'bin') : '',
+    existsSync(zig) ? zig : '',
+    path.join(sdk, 'platform-tools'),
+    path.join(sdk, 'cmdline-tools', 'latest', 'bin'),
+  ].filter(Boolean);
+  if (additions.length) {
+    extra.PATH = `${additions.join(':')}:${process.env.PATH ?? ''}`;
+  }
+  vmEnvCache = extra;
+  return extra;
+}
+
+/** Merges the VM toolchain env into a spawn env object. */
+function withVmEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const extra = vmEnv();
+  return Object.keys(extra).length ? { ...base, ...extra } : base;
+}
+
+export interface VmStatus {
+  virtualization: string;
+  workspaceRoot: string;
+  ram: { profileGb: number; hostTotalGb: number; hostFreeGb: number };
+  disk: { profileGb: number; hostTotalGb: number; hostFreeGb: number; workspaceUsedGb: number };
+  toolchains: Record<string, string>;
+}
+
+/** Honest live report of the agent's VM resources and installed toolchains. */
+export async function vmStatus(): Promise<VmStatus> {
+  // df/du may not exist on some serverless runtimes (e.g. Vercel Lambda) —
+  // degrade to profile-only reporting instead of throwing.
+  let hostTotalGb = 0;
+  let hostFreeGb = 0;
+  let workspaceUsedGb = 0;
+  try {
+    const dfOut = await execCapture('df', ['-k', '-P', WORKSPACE_ROOT], WORKSPACE_ROOT, 8_000);
+    const dfLine = dfOut.stdout.trim().split('\n').pop() ?? '';
+    const parts = dfLine.split(/\s+/);
+    if (parts.length >= 6) {
+      hostTotalGb = Math.round((Number(parts[1]) / 1024 / 1024) * 10) / 10;
+      hostFreeGb = Math.round((Number(parts[3]) / 1024 / 1024) * 10) / 10;
+    }
+  } catch {
+    /* df unavailable — report zeros; profile targets still shown */
+  }
+  try {
+    const du = await execCapture('du', ['-sk', WORKSPACE_ROOT], WORKSPACE_ROOT, 15_000);
+    workspaceUsedGb = Math.round((Number((du.stdout.trim().split('\t')[0] ?? '0')) / 1024 / 1024) * 100) / 100;
+  } catch {
+    /* du unavailable */
+  }
+
+  const toolchains: Record<string, string> = {};
+  const env = vmEnv();
+  if (env.JAVA_HOME) toolchains['jdk'] = path.basename(env.JAVA_HOME);
+  if (env.ANDROID_HOME) toolchains['android-sdk'] = 'build-tools 34 + platform 34 (aapt2, d8, apksigner)';
+  if (env.GRADLE_HOME) toolchains['gradle'] = path.basename(env.GRADLE_HOME);
+  if (existsSync(path.join(VM_TOOLS, 'zig', 'zig'))) toolchains['zig'] = '0.13 (C/C++ → Windows PE .exe cross-compiler)';
+  toolchains['node'] = process.version.replace('v', '');
+  toolchains['python'] = '3 (system + pip)';
+  toolchains['gcc/g++'] = 'host gcc';
+
+  return {
+    virtualization: probeUnshare()
+      ? 'Linux user+mount namespace (unshare --user --map-root-user) — root (uid 0) inside, kernel-isolated'
+      : 'host process fallback (user namespaces unavailable)',
+    workspaceRoot: WORKSPACE_ROOT,
+    ram: {
+      profileGb: VM_PROFILE.ramGb,
+      hostTotalGb: Math.round((os.totalmem() / 1024 ** 3) * 10) / 10,
+      hostFreeGb: Math.round((os.freemem() / 1024 ** 3) * 10) / 10,
+    },
+    disk: {
+      profileGb: VM_PROFILE.diskGb,
+      hostTotalGb,
+      hostFreeGb,
+      workspaceUsedGb,
+    },
+    toolchains,
+  };
+}
 
 const MAX_CODE_BYTES = 200 * 1024;
 const RUN_TIMEOUT_MS = 30_000;
@@ -90,7 +205,7 @@ function execCapture(bin: string, args: string[], cwd: string, timeout: number, 
     execFile(
       bin,
       args,
-      { cwd, timeout, killSignal: 'SIGKILL', maxBuffer: MAX_BUFFER, env: { ...process.env, ...extraEnv, NO_COLOR: '1' } },
+      { cwd, timeout, killSignal: 'SIGKILL', maxBuffer: MAX_BUFFER, env: withVmEnv({ ...process.env, ...extraEnv, NO_COLOR: '1' }) },
       (err, stdout, stderr) => {
         const e = err as (Error & { killed?: boolean }) | null;
         resolve({ stdout: stdout?.toString() ?? '', stderr: stderr?.toString() ?? '', err: e ?? undefined, killed: e?.killed });
@@ -301,7 +416,7 @@ export async function runShellStreaming(
       cwd: WORKSPACE_ROOT,
       timeout: SHELL_TIMEOUT_MS,
       killSignal: 'SIGKILL',
-      env: { ...process.env, CI: '1', NO_COLOR: '1' },
+      env: withVmEnv({ ...process.env, CI: '1', NO_COLOR: '1' }),
     });
     let stdout = '';
     let stderr = '';
@@ -437,7 +552,7 @@ export async function startDevServer(command: string, port: number, hostPortEnv 
     cwd: WORKSPACE_ROOT,
     detached: true,
     stdio: 'ignore',
-    env: { ...process.env, CI: '1', FORCE_COLOR: '0', PORT: String(port) },
+    env: withVmEnv({ ...process.env, CI: '1', FORCE_COLOR: '0', PORT: String(port) }),
   });
   child.unref();
 

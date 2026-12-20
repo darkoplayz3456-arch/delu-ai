@@ -33,6 +33,7 @@ import { EngineStatus } from "@/components/agent/EngineStatus";
 const PROVIDER_ORDER: ProviderId[] = [
   "zai",
   "zai_api",
+  "nvidia",
   "openai",
   "anthropic",
   "openrouter",

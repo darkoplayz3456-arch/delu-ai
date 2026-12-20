@@ -48,7 +48,7 @@ import {
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { authHeaders } from "@/lib/auth-token";
-import { BUILTIN_MODELS, MODEL_LABELS, PROVIDER_LABELS, PROVIDER_MODELS } from "@/lib/models";
+import { BUILTIN_MODELS, MODEL_LABELS, NVIDIA_MODELS, PROVIDER_LABELS, PROVIDER_MODELS } from "@/lib/models";
 import {
   AUTO_SPEAK_KEY,
   initVoiceSpeak,
@@ -93,6 +93,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
     (settings.model ? settings.model.replace(/^(z-ai|openai|anthropic|deepseek)\//, "") : "GLM-4.6");
 
   const pick = (model: string) => setSettings({ model });
+  const pickNvidia = (model: string) => setSettings({ provider: "nvidia", model });
 
   return (
     <DropdownMenu>
@@ -149,11 +150,52 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
           })}
         </div>
 
+        {settings.provider !== "nvidia" && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              NVIDIA NIM — included on this deployment
+            </DropdownMenuLabel>
+            <div className="oc-scroll max-h-56 overflow-y-auto">
+              {NVIDIA_MODELS.map((m) => {
+                const active = settings.model === m.id;
+                return (
+                  <DropdownMenuItem
+                    key={m.id}
+                    onClick={() => pickNvidia(m.id)}
+                    className="justify-between gap-2"
+                  >
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span className="flex items-center gap-1.5 text-sm font-medium">
+                        {m.label}
+                        {m.badges.map((b) => (
+                          <span
+                            key={b}
+                            className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide text-emerald-500"
+                          >
+                            {b}
+                          </span>
+                        ))}
+                      </span>
+                      <span className="text-[11px] leading-snug text-muted-foreground">
+                        {m.blurb}
+                      </span>
+                    </span>
+                    {active && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
+                  </DropdownMenuItem>
+                );
+              })}
+            </div>
+          </>
+        )}
+
         {byokModels.length > 0 && byokProvider && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuLabel className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              {PROVIDER_LABELS[byokProvider]} — your key
+              {byokProvider === "nvidia"
+                ? "NVIDIA NIM — included on this deployment"
+                : `${PROVIDER_LABELS[byokProvider]} — your key`}
             </DropdownMenuLabel>
             {byokModels.map((id) => {
               const active = settings.model === id;
@@ -192,8 +234,8 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-[11px] font-normal leading-snug text-muted-foreground">
-          Open model freedom: GLM included by default — add an OpenAI, Anthropic,
-          OpenRouter, Groq or DeepSeek key in Settings for their catalogs.
+          Open model freedom: GLM + NVIDIA NIM included by default — add an OpenAI,
+          Anthropic, OpenRouter, Groq or DeepSeek key in Settings for their catalogs.
         </DropdownMenuLabel>
       </DropdownMenuContent>
     </DropdownMenu>

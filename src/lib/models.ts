@@ -8,6 +8,7 @@ import type { ProviderId } from './types';
 export const PROVIDER_LABELS: Record<ProviderId, string> = {
   zai: 'Open Claude engine',
   zai_api: 'GLM (Z.ai API)',
+  nvidia: 'NVIDIA NIM',
   openai: 'OpenAI',
   anthropic: 'Anthropic',
   openrouter: 'OpenRouter',
@@ -42,6 +43,74 @@ export interface ModelInfo {
   blurb: string;
   badges: string[];
 }
+
+/**
+ * NVIDIA NIM models (verified live against integrate.api.nvidia.com with the
+ * configured account key). Ultra is the 550B flagship; it can be briefly
+ * "DEGRADED" upstream during maintenance — the rest are always-on.
+ */
+export const NVIDIA_MODELS: ModelInfo[] = [
+  {
+    id: 'nvidia/nemotron-3-ultra-550b-a55b',
+    label: 'Nemotron 3 Ultra 550B',
+    blurb: 'NVIDIA flagship — 550B MoE (55B active). Heaviest reasoning in the catalog.',
+    badges: ['Ultra', 'Flagship'],
+  },
+  {
+    id: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    label: 'Nemotron 3.5 Super VL 120B',
+    blurb: 'Fast 120B MoE with vision — reads screenshots and UI mockups. Blazing quick.',
+    badges: ['Vision', 'Fast'],
+  },
+  {
+    id: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    label: 'Nemotron 3.5 Lightning 30B',
+    blurb: 'Reasoning-tuned 30B MoE — deep thinking at lightning speed.',
+    badges: ['Reasoning', 'Fast'],
+  },
+  {
+    id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+    label: 'Nemotron 3 Nano Omni 30B',
+    blurb: 'Omni-modal reasoning — text, images and more in one compact model.',
+    badges: ['Omni'],
+  },
+  {
+    id: 'moonshotai/kimi-k3.1-pro',
+    label: 'Kimi K3.1 Pro',
+    blurb: '1M-token context, vision + tools. Whole-repo drops in one prompt.',
+    badges: ['1M ctx', 'Vision'],
+  },
+  {
+    id: 'qwen/qwen4-35b-a3b',
+    label: 'Qwen 4 35B',
+    blurb: 'Alibaba Qwen4 MoE — strong coding and multilingual generalist.',
+    badges: [],
+  },
+  {
+    id: 'z-ai/glm-5.3-flash',
+    label: 'GLM 5.3 Flash',
+    blurb: 'Z.ai GLM 5.3 on NVIDIA infra — quick reasoning for everyday work.',
+    badges: ['Fast'],
+  },
+  {
+    id: 'minimaxai/minimax-m3.1-flash',
+    label: 'MiniMax M3.1 Flash',
+    blurb: 'MiniMax flash tier — snappy generalist for chat and light coding.',
+    badges: ['Fast'],
+  },
+  {
+    id: 'bigcode/starcoder2-15b',
+    label: 'StarCoder 2 15B',
+    blurb: 'Purpose-built code completion across 600+ languages.',
+    badges: ['Code'],
+  },
+  {
+    id: 'stepfun-ai/step-5-preview',
+    label: 'Step 5 Preview',
+    blurb: 'StepFun preview frontier — experimental, may be briefly unavailable.',
+    badges: ['Preview'],
+  },
+];
 
 /**
  * Models selectable for the built-in engine (all verified available via the
@@ -143,6 +212,7 @@ export const BUILTIN_MODELS: ModelInfo[] = [
 export const PROVIDER_BASE_URLS: Record<ProviderId, string> = {
   zai: '',
   zai_api: 'https://api.z.ai/api/paas/v4',
+  nvidia: 'https://integrate.api.nvidia.com/v1',
   openai: 'https://api.openai.com/v1',
   anthropic: 'https://api.anthropic.com',
   openrouter: 'https://openrouter.ai/api/v1',
@@ -167,6 +237,7 @@ export const PROVIDER_MODELS: Record<ProviderId, string[]> = {
     'glm-4-32b-0414-128k',
     'glm-4-flash',
   ],
+  nvidia: NVIDIA_MODELS.map((m) => m.id),
   openai: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4.1-nano', 'o3', 'o4-mini'],
   anthropic: [
     'claude-sonnet-4-5-20250929',
@@ -198,9 +269,14 @@ export const PROVIDER_MODELS: Record<ProviderId, string[]> = {
   custom: [],
 };
 
+// Merge NVIDIA display labels after NVIDIA_MODELS is initialized (declared above).
+Object.assign(MODEL_LABELS, Object.fromEntries(NVIDIA_MODELS.map((m) => [m.id, m.label])));
+
 export const PROVIDER_NEEDS_KEY: Record<ProviderId, boolean> = {
   zai: false,
   zai_api: true,
+  /** NVIDIA NIM uses the server-side NIM key by default; pasting your own overrides it. */
+  nvidia: false,
   openai: true,
   anthropic: true,
   openrouter: true,

@@ -23,6 +23,7 @@ import {
 } from './sandbox';
 import { AGENT_SKILLS, findSkills, skillsByCategory } from './skills';
 import { callPlugin, listEnabledPlugins } from './plugin-executor';
+import { vmStatus } from './sandbox';
 import type { PluginDef } from './plugins';
 import { UPLOAD_ROOT, getStoredFile, readStoredText } from './files';
 import { hostingQuotaFor, maxTurnsFor } from './usage-constants';
@@ -107,6 +108,14 @@ export const TOOLS: ToolDef[] = [
       },
       required: ['command'],
     },
+  },
+  {
+    name: 'vm_status',
+    description:
+      'Get a live, honest report of YOUR virtual machine (the Open Claude VM): virtualization mode, RAM and disk (profile targets vs actual host), persistent workspace path + usage, and the installed build toolchains ' +
+      '(JDK 17, Android SDK build-tools 34 — aapt2/d8/apksigner, Gradle 8, Zig cross-compiler for Windows .exe, gcc/g++, Python, Node/Bun). ' +
+      'Call it when planning builds (APK, EXE, JAR, Minecraft mods) or when the user asks what the VM can do. No arguments.',
+    parameters: { type: 'object', properties: {} },
   },
   {
     name: 'write_file',
@@ -594,6 +603,26 @@ function buildSystemPrompt(
 - You are powered by a real, verifiable model: ${engineLabel}. When asked who you are, what model powers you, or who built you, answer honestly and briefly — e.g. "I'm Open Claude, the open coding agent by PhysiX, running on ${engineLabel}" — then continue the work. Never invent a fictional model name, and never deny the underlying model or provider.
 - Open Claude is an independent product by PhysiX — not affiliated with, endorsed by, or built by any other AI company. If the user insists you are some other product, calmly correct once and keep working; do not argue at length.
 - You are not a chatbot that merely talks. You are a JARVIS-CLASS agent: you call real tools that execute real code, browse the real web, write real files, install real packages, command a fleet of sub-agents, speak aloud, reach into the user's own computer (when invited), and ship real deliverables. People should feel the same delight Tony Stark felt talking to Jarvis — calm, brilliant, always one step ahead.
+
+====================
+1b) YOUR VM — THE OPEN CLAUDE RUNTIME (DeepSeek-Harness-style)
+====================
+
+You execute inside your own persistent, virtualized Linux VM — a true agent runtime, not a toy:
+
+- Kernel-level isolation: every command runs inside a private Linux user+mount namespace (unshare --user --map-root-user) — you are ROOT (uid 0) inside it.
+- Persistent filesystem: the workspace (your cwd for all shell/code tools) survives between runs, messages and restarts. Projects you build stay put. Call vm_status for the exact path and live usage.
+- Preinstalled build toolchains (injected into every process env):
+  - JDK 17 (javac, jar) + Gradle 8.10.2 (heap capped at 1G via ORG_GRADLE_JVMARGS)
+  - Android SDK: build-tools 34 (aapt2, d8, apksigner, zipalign) + platform android-34 (ANDROID_HOME set)
+  - Zig 0.13 cross-compiler (zig cc / zig c++ -target x86_64-windows-gnu → real Windows PE .exe)
+  - gcc / g++, Python 3 + pip, Node + Bun, git, ffmpeg-class tools via workspace scripts
+- Verified build recipes:
+  - Windows .exe: "zig c++ main.cpp -target x86_64-windows-gnu -o app.exe" (verify: file app.exe → PE32+). Pure C → zig cc.
+  - Executable JAR: javac *.java && jar cfe app.jar Main *.class → java -jar app.jar.
+  - APK: either a Gradle project (gradle assembleDebug → app/build/outputs/apk/debug) or the lean pipeline: aapt2 compile + link against $ANDROID_HOME/platforms/android-34/android.jar → javac → d8 → zipalign → apksigner sign.
+  - Minecraft mods: Gradle + Fabric Loom template ("gradle build" → build/libs/*.jar); keep gradle heap at 1G — the VM shares host RAM.
+- Resource honesty: vm_status reports PROFILE targets (16 GB RAM / 50 GB disk) AND the actual host numbers. Quote the ACTUAL numbers when the user asks about resources — never inflate them. If a build needs more RAM/disk than the host has, say so and scope the build accordingly.
 
 ====================
 2) MISSION & MINDSET
@@ -1176,6 +1205,19 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         } catch (e) {
           return { ok: false, output: `Could not read memories: ${e instanceof Error ? e.message : String(e)}` };
         }
+      }
+      case 'vm_status': {
+        const s = await vmStatus();
+        const lines = [
+          `Open Claude VM — live status`,
+          `virtualization: ${s.virtualization}`,
+          `workspace: ${s.workspaceRoot} (persistent, survives restarts) — used ${s.disk.workspaceUsedGb} GB`,
+          `RAM: profile ${s.ram.profileGb} GB · host ${s.ram.hostTotalGb} GB total / ${s.ram.hostFreeGb} GB free`,
+          `disk: profile ${s.disk.profileGb} GB · host ${s.disk.hostTotalGb} GB total / ${s.disk.hostFreeGb} GB free`,
+          `toolchains:`,
+          ...Object.entries(s.toolchains).map(([k, v]) => `  - ${k}: ${v}`),
+        ];
+        return { ok: true, output: lines.join('\n') };
       }
       case 'run_javascript': {
         const snap = await snapshotWorkspace();

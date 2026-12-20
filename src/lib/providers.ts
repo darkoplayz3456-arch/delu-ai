@@ -94,6 +94,7 @@ export function sanitizeProviderMessage(text: string): string {
 export const DEFAULT_BASE_URLS: Record<ProviderId, string> = {
   zai: '',
   zai_api: 'https://api.z.ai/api/paas/v4',
+  nvidia: 'https://integrate.api.nvidia.com/v1',
   openai: 'https://api.openai.com/v1',
   anthropic: 'https://api.anthropic.com',
   openrouter: 'https://openrouter.ai/api/v1',
@@ -403,6 +404,11 @@ async function openaiFamilyChat(
     headers['HTTP-Referer'] = 'https://delu-ai.app';
     headers['X-Title'] = 'Open Claude';
   }
+  // NVIDIA NIM reasoning models (nemotron / GLM / qwen) put chain-of-thought in
+  // `reasoning_content` — cap it so reasoning never eats the whole budget.
+  if (settings.provider === 'nvidia') {
+    body.max_tokens = 16_384;
+  }
 
   const res = await fetch(joinUrl(baseUrl, '/chat/completions'), {
     method: 'POST',
@@ -643,6 +649,35 @@ async function finishZaiTurn(
 }
 
 // ---------------- entry point ----------------
+
+/**
+ * Cached reachability probe for the built-in engine (internal-api.z.ai lives on
+ * the preview network's private range). Any HTTP response proves the network
+ * path; DNS/connection failures mean external deployments cannot use it.
+ * Cached for 60s so chat requests don't pay the probe on every message.
+ */
+let engineProbeCache: { at: number; online: boolean } | null = null;
+export async function builtInEngineOnline(): Promise<boolean> {
+  if (engineProbeCache && Date.now() - engineProbeCache.at < 60_000) return engineProbeCache.online;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2_500);
+  let online = false;
+  try {
+    const res = await fetch('https://internal-api.z.ai/v1/models', {
+      method: 'GET',
+      signal: controller.signal,
+      headers: { authorization: 'Bearer ping' },
+      cache: 'no-store',
+    });
+    void res.body?.cancel().catch(() => {});
+    online = true;
+  } catch {
+    online = false;
+  }
+  clearTimeout(timer);
+  engineProbeCache = { at: Date.now(), online };
+  return online;
+}
 
 export async function providerChat(
   settings: ModelSettings,

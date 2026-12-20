@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { LiveDot } from '@/lib/motion';
 
-type Status = 'checking' | 'online' | 'offline';
+type Status = 'checking' | 'online' | 'offline' | 'fallback';
 
 /**
  * Live reachability badge for the built-in engine.
@@ -20,8 +20,11 @@ export function EngineStatus({ compact = false }: { compact?: boolean }) {
     let alive = true;
     fetch('/api/engine/status')
       .then((r) => r.json())
-      .then((d: { online?: boolean }) => {
-        if (alive) setStatus(d.online ? 'online' : 'offline');
+      .then((d: { online?: boolean; fallback?: string | null }) => {
+        if (!alive) return;
+        if (d.online) setStatus('online');
+        else if (d.fallback === 'nvidia') setStatus('fallback');
+        else setStatus('offline');
       })
       .catch(() => {
         if (alive) setStatus('offline');
@@ -34,15 +37,17 @@ export function EngineStatus({ compact = false }: { compact?: boolean }) {
   const label =
     status === 'online'
       ? 'Built-in engine online'
-      : status === 'offline'
-        ? 'Built-in engine unreachable here — connect a key'
-        : 'Checking engine…';
+      : status === 'fallback'
+        ? 'NVIDIA NIM fallback active — chat works everywhere'
+        : status === 'offline'
+          ? 'Built-in engine unreachable here — connect a key'
+          : 'Checking engine…';
 
   const tone: 'green' | 'amber' | 'red' =
-    status === 'online' ? 'green' : status === 'offline' ? 'amber' : 'red';
+    status === 'online' ? 'green' : status === 'fallback' ? 'green' : status === 'offline' ? 'amber' : 'red';
 
   const color =
-    status === 'online'
+    status === 'online' || status === 'fallback'
       ? 'text-emerald-500'
       : status === 'offline'
         ? 'text-amber-500'

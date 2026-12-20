@@ -3,7 +3,7 @@ import { db } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
 import { runAgent } from '@/lib/agent';
 import { toAttachmentRef } from '@/lib/files';
-import { ProviderError, sanitizeProviderMessage } from '@/lib/providers';
+import { builtInEngineOnline, ProviderError, sanitizeProviderMessage } from '@/lib/providers';
 import { recordUsage } from '@/lib/usage';
 import type { AttachmentRef, ChatStreamEvent, ModelSettings, StoredMessage, ToolCallInfo } from '@/lib/types';
 
@@ -44,13 +44,37 @@ export async function POST(req: NextRequest) {
   if (!user) return jsonError('Not signed in', 401);
 
   const settingsRaw = body.settings ?? {};
-  const settings: ModelSettings = {
+  const NVIDIA_ENV_KEY = (process.env.NVIDIA_API_KEY ?? '').trim();
+  let settings: ModelSettings = {
     provider: (settingsRaw.provider as ModelSettings['provider']) || 'zai',
     apiKey: settingsRaw.apiKey || '',
     baseUrl: settingsRaw.baseUrl || '',
     model: settingsRaw.model || '',
     deepThink: settingsRaw.deepThink === true,
   };
+
+  // NVIDIA NIM — default to the server-side deployment key when the user hasn't
+  // pasted their own (Settings → Model still overrides it per user).
+  if (settings.provider === 'nvidia' && !settings.apiKey) {
+    if (!NVIDIA_ENV_KEY) {
+      return jsonError('NVIDIA NIM is not configured on this deployment — paste an nvapi- key in Settings → Model', 400);
+    }
+    settings = { ...settings, apiKey: NVIDIA_ENV_KEY, baseUrl: settings.baseUrl || 'https://integrate.api.nvidia.com/v1' };
+  }
+
+  // Built-in engine unreachable (external deployments like Vercel cannot reach
+  // the private engine network)? Transparently route the run to NVIDIA NIM so
+  // the agent still has a real brain. The user sees a notice, never a wall.
+  let engineFallbackNote: string | undefined;
+  if (settings.provider === 'zai' && NVIDIA_ENV_KEY) {
+    const engineOnline = await builtInEngineOnline();
+    if (!engineOnline) {
+      const fallbackModel = settings.model.includes('/') ? settings.model : 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+      settings = { ...settings, provider: 'nvidia', apiKey: NVIDIA_ENV_KEY, baseUrl: 'https://integrate.api.nvidia.com/v1', model: fallbackModel };
+      engineFallbackNote = `Built-in engine unreachable on this deployment — routed to NVIDIA NIM (${fallbackModel.split('/')[1]}).`;
+    }
+  }
+
   if (settings.provider === 'custom' && !settings.baseUrl) {
     return jsonError('Base URL is required for custom providers', 400);
   }
@@ -127,6 +151,7 @@ export async function POST(req: NextRequest) {
         assistantMessageId: assistantMessage.id,
       });
       if (titleUpdated) send({ type: 'title', title: titleUpdated });
+      if (engineFallbackNote) send({ type: 'notice', message: engineFallbackNote });
 
       try {
         await runAgent({
