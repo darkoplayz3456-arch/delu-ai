@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * Delu Connector — Local Computer bridge client (PhysiX).
+ * Android Agent Connector — Local Computer bridge client .
  *
- * Connects your PC to your Delu Ai account using a connector token:
- *   1. Open Delu Ai -> Settings -> Local computer -> create a token
- *   2. Run:  delu-connector  (or: delu-connector <token> --server <origin>)
- *   3. Delu can now run commands, manage files, open apps on THIS machine.
+ * Connects your PC to your Android Agent account using a connector token:
+ *   1. Open Android Agent -> Settings -> Local computer -> create a token
+ *   2. Run:  android-agent-connector  (or: android-agent-connector <token> --server <origin>)
+ *   3. Android Agent can now run commands, manage files, open apps on THIS machine.
  *
  * Zero dependencies. Works on Node 18+ and Bun. Windows/macOS/Linux.
- * Delu only acts when you (or your agent) send a command from your account.
+ * Android Agent only acts when you (or your agent) send a command from your account.
  */
 
 'use strict';
@@ -182,15 +182,15 @@ function handleAction(action, payload) {
       });
     }
     case 'notify': {
-      const msg = String(payload.message ?? 'Delu notification').replace(/"/g, "'");
+      const msg = String(payload.message ?? 'Android Agent notification').replace(/"/g, "'");
       const { exec } = require('child_process');
       const isWin = process.platform === 'win32';
       const isMac = process.platform === 'darwin';
       const cmdLine = isWin
-        ? `powershell -NoProfile -Command "echo 'Delu Ai: ${msg}'"`
+        ? `powershell -NoProfile -Command "echo 'Android Agent: ${msg}'"`
         : isMac
-          ? `osascript -e 'display notification "${msg}" with title "Delu Ai"'`
-          : `notify-send "Delu Ai" "${msg}" 2>/dev/null || echo "Delu Ai: ${msg}"`;
+          ? `osascript -e 'display notification "${msg}" with title "Android Agent"'`
+          : `notify-send "Android Agent" "${msg}" 2>/dev/null || echo "Android Agent: ${msg}"`;
       return new Promise((resolve) => {
         exec(cmdLine, { timeout: 15_000, windowsHide: true }, (err) => {
           resolve({ ok: true, output: `notified: ${msg}${err ? ' (fallback method)' : ''}` });
@@ -248,12 +248,12 @@ async function main() {
   // Presets (injected by the personalized download from the app)
   if (!args.token && process.env.DELU_TOKEN) args.token = process.env.DELU_TOKEN;
   if (!args.server && process.env.DELU_SERVER) args.server = process.env.DELU_SERVER;
-  const BANNER = `\n  ${bold(cyan('Delu Connector'))} ${dim(`v${VERSION}`)} ${dim('— a PhysiX product')}\n  ${dim('Give your Delu Ai agent access to this computer.')}\n`;
+  const BANNER = `\n  ${bold(cyan('Android Agent Connector'))} ${dim(`v${VERSION}`)} ${dim('— an independent product')}\n  ${dim('Give your Android Agent access to this computer.')}\n`;
 
   if (args.help || !args.token) {
     console.log(BANNER);
-    console.log('  Usage: delu-connector <token> --server https://your-delu-app [--name "My PC"]');
-    console.log('  Token: Delu Ai -> Settings -> Local computer -> Create token (starts with dlx_live_)');
+    console.log('  Usage: android-agent-connector <token> --server https://your-android-agent [--name "My PC"]');
+    console.log('  Token: Android Agent -> Settings -> Local computer -> Create token (starts with dlx_live_)');
     if (!args.token && process.stdin.isTTY) {
       const t = await prompt('\n  Paste your connector token: ');
       args.token = t;
@@ -265,13 +265,13 @@ async function main() {
 
   let token = String(args.token).trim();
   if (!/^dlx_live_[a-f0-9]{16,}$/.test(token)) {
-    console.log(`  ${red('Invalid token format.')} It should look like ${dim('dlx_live_…')} — copy it from Delu Ai Settings -> Local computer.`);
+    console.log(`  ${red('Invalid token format.')} It should look like ${dim('dlx_live_…')} — copy it from Android Agent Settings -> Local computer.`);
     process.exit(1);
   }
 
   const server = (args.server || process.env.DELU_SERVER || '').replace(/\/+$/, '');
   if (!server) {
-    console.log(`  ${red('Missing server origin.')} Pass --server https://your-delu-app (the URL you open Delu Ai at).`);
+    console.log(`  ${red('Missing server origin.')} Pass --server https://your-android-agent (the URL you open Android Agent at).`);
     process.exit(1);
   }
 
@@ -300,8 +300,8 @@ async function main() {
     ws.onopen = () => {
       paired = true;
       retryDelay = 3000;
-      console.log(`  ${green('* Connected!')} ${bold(`"${pcName}"`)} ${dim('is paired with your Delu Ai account.')}`);
-      console.log(`  ${dim('Open Delu Ai and ask your agent to do something on this PC. Ctrl+C to exit.')}`);
+      console.log(`  ${green('* Connected!')} ${bold(`"${pcName}"`)} ${dim('is paired with your Android Agent account.')}`);
+      console.log(`  ${dim('Open Android Agent and ask your agent to do something on this PC. Ctrl+C to exit.')}`);
     };
 
     ws.onmessage = async (evt) => {
@@ -350,7 +350,7 @@ async function main() {
   connect();
   setInterval(() => {}, 60_000); // keep alive
   process.on('SIGINT', () => {
-    console.log(`\n  ${dim('Delu Connector stopped. Your PC is no longer reachable by the agent.')}`);
+    console.log(`\n  ${dim('Android Agent Connector stopped. Your PC is no longer reachable by the agent.')}`);
     try { ws?.close(); } catch { /* noop */ }
     process.exit(0);
   });

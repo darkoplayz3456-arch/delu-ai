@@ -9,7 +9,7 @@ export interface StreamChatHandlers {
   onThinking?: (text: string) => void;
   onThinkingEnd?: () => void;
   onToolStart?: (id: string, name: string, args: string) => void;
-  /** Live tool activity (terminal chunks, URLs, files) — powers the Open Claude Computer screen. */
+  /** Live tool activity (terminal chunks, URLs, files) — powers the Android Agent Computer screen. */
   onToolDelta?: (id: string, chunk: string) => void;
   onToolEnd?: (id: string, ok: boolean, output: string) => void;
   onError?: (message: string) => void;

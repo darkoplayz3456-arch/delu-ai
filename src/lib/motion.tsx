@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Open Claude Motion Kit
+ * Android Agent Motion Kit
  * Reusable animation primitives, variants and components built on framer-motion.
  * Everything is spring-based with tasteful easing; respects prefers-reduced-motion
  * via framer-motion's built-in handling plus CSS fallbacks in globals.css.

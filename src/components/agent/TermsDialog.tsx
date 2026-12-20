@@ -29,16 +29,16 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             <section className="space-y-1">
               <h3 className="font-semibold text-foreground">1. The service</h3>
               <p>
-                Open Claude (&ldquo;the Service&rdquo;) is an autonomous open coding agent web
-                application by PhysiX. It plans tasks, researches
-                the live internet, writes and executes code in a sandbox,
+                Android Agent (&ldquo;the Service&rdquo;) is a personal autonomous agent web
+                application. It plans tasks, researches
+                the live internet, writes and executes code in a virtual machine,
                 packages files, and hosts user-published websites.
               </p>
             </section>
             <section className="space-y-1">
               <h3 className="font-semibold text-foreground">2. Accounts</h3>
               <p>
-                Open Claude uses instant device accounts — no email or password is
+                Android Agent uses instant device accounts — no email or password is
                 collected. Your workspace is tied to this browser; clearing
                 site data creates a fresh workspace. One person may maintain
                 one account; automating sign-ups or bypassing rate limits is
@@ -48,7 +48,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             <section className="space-y-1">
               <h3 className="font-semibold text-foreground">3. Usage &amp; plans</h3>
               <p>
-                Open Claude tracks usage (runs, tool calls, tokens) transparently in
+                Android Agent tracks usage (runs, tool calls, tokens) transparently in
                 your Usage dashboard — usage never gates your access. Optional
                 paid plans (Pro, Max) unlock longer autonomous runs, larger
                 sub-agent swarms and more hosting slots. Plan purchases are
@@ -73,7 +73,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               <h3 className="font-semibold text-foreground">5. User content &amp; hosting</h3>
               <p>
                 You own what you build. You are responsible for everything you
-                publish to Open Claude hosting (/s/ URLs) and must have the rights to
+                publish to Android Agent hosting (/s/ URLs) and must have the rights to
                 distribute it. We may suspend any hosted site that violates
                 these terms or applicable law.
               </p>
@@ -116,7 +116,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               </p>
             </section>
             <p className="pt-2 text-xs">
-              Open Claude — a PhysiX product. Questions? Reach out in-app.
+              Android Agent. Questions? Reach out in-app.
             </p>
           </div>
         </ScrollArea>

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { BrainCircuit, Check, Download, Eye, EyeOff, Info, KeyRound, Link2, Loader2, MonitorSmartphone, Plus, RefreshCw, Save, SlidersHorizontal, Trash2 } from "lucide-react";
+import { BrainCircuit, Check, Download, Eye, EyeOff, Info, KeyRound, Link2, Loader2, MonitorSmartphone, Plus, RefreshCw, Save, SlidersHorizontal, Trash2, Globe } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,7 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import type { ProviderId } from "@/lib/types";
+import type { CustomProvider, ProviderId } from "@/lib/types";
 import { PROVIDER_BASE_URLS, PROVIDER_LABELS, PROVIDER_MODELS, PROVIDER_NEEDS_KEY } from "@/lib/models";
 import { useSettingsStore, useUiStore } from "@/lib/store";
 import { EASE, HoverLift, springSnappy } from "@/lib/motion";
@@ -66,7 +66,7 @@ interface TokenRow {
   createdAt: string;
 }
 
-/** Local Computer — connect the user's own PC via the Open Claude Connector (token + EXE). */
+/** Local Computer — connect the user's own PC via the Android Agent Connector (token + script). */
 function LocalComputerCard() {
   const [pcs, setPcs] = useState<PcRow[] | null>(null);
   const [available, setAvailable] = useState(true);
@@ -156,7 +156,7 @@ function LocalComputerCard() {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium">Local computer</p>
           <p className="text-xs text-muted-foreground">
-            Run the Open Claude Connector on your PC and the agent can run commands, manage files, open apps — anything you can do, with your permission.
+            Run the Android Agent Connector on your PC and the agent can run commands, manage files, open apps — anything you can do, with your permission.
           </p>
         </div>
         <Button size="icon" variant="ghost" className="size-7 shrink-0" onClick={() => void load()} disabled={loading} aria-label="Refresh computers">
@@ -250,10 +250,10 @@ function LocalComputerCard() {
 
       {/* Downloads + instructions */}
       <div className="space-y-2 rounded-md border border-border/60 bg-muted/30 p-2.5">
-        <p className="text-xs font-medium">1. Download the Open Claude Connector for your OS</p>
+        <p className="text-xs font-medium">1. Download the Android Agent Connector for your OS</p>
         <div className="flex flex-wrap gap-1.5">
           <a
-            href="/downloads/Open Claude-Connector-Setup.exe"
+            href="/downloads/Android-Agent-Connector-Setup.exe"
             download
             className="inline-flex h-7 items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs font-medium transition-colors hover:border-primary/50 hover:text-foreground"
           >
@@ -261,7 +261,7 @@ function LocalComputerCard() {
             Windows (exe)
           </a>
           <a
-            href="/downloads/open-claude-connector-macos"
+            href="/downloads/android-agent-connector-macos"
             download
             className="inline-flex h-7 items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs font-medium transition-colors hover:border-primary/50 hover:text-foreground"
           >
@@ -269,7 +269,7 @@ function LocalComputerCard() {
             macOS
           </a>
           <a
-            href="/downloads/open-claude-connector-linux"
+            href="/downloads/android-agent-connector-linux"
             download
             className="inline-flex h-7 items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs font-medium transition-colors hover:border-primary/50 hover:text-foreground"
           >
@@ -285,6 +285,183 @@ function LocalComputerCard() {
           revoke a token to cut a lost device off.
         </p>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Your providers — anyone can connect ANY OpenAI-compatible API (LM Studio,
+ * Ollama, vLLM, Together, Fireworks, a corporate gateway…). Stored locally,
+ * used straight from the model picker.
+ */
+function CustomProvidersCard() {
+  const customProviders = useSettingsStore((s) => s.customProviders);
+  const addCustomProvider = useSettingsStore((s) => s.addCustomProvider);
+  const removeCustomProvider = useSettingsStore((s) => s.removeCustomProvider);
+  const setSettings = useSettingsStore((s) => s.setSettings);
+
+  const [adding, setAdding] = useState(false);
+  const [label, setLabel] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [models, setModels] = useState("");
+  const [testing, setTesting] = useState(false);
+
+  const valid = baseUrl.trim().startsWith("http") && apiKey.trim() && models.trim() && label.trim();
+
+  const save = () => {
+    if (!valid) {
+      toast.error("Fill in label, base URL, key and at least one model");
+      return;
+    }
+    const provider: CustomProvider = {
+      id: `cp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      label: label.trim(),
+      baseUrl: baseUrl.trim().replace(/\/+$/, ""),
+      apiKey: apiKey.trim(),
+      models: models.split(",").map((m) => m.trim()).filter(Boolean),
+    };
+    addCustomProvider(provider);
+    toast.success(`Provider "${provider.label}" added — pick it in the model picker`);
+    setAdding(false);
+    setLabel("");
+    setBaseUrl("");
+    setApiKey("");
+    setModels("");
+  };
+
+  const test = async () => {
+    const firstModel = models.split(",")[0]?.trim();
+    if (!baseUrl.trim().startsWith("http") || !apiKey.trim() || !firstModel) {
+      toast.error("Enter base URL, key and a model first");
+      return;
+    }
+    setTesting(true);
+    try {
+      const res = await fetch("/api/providers/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ baseUrl: baseUrl.trim(), apiKey: apiKey.trim(), model: firstModel }),
+      });
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; reply?: string; error?: string } | null;
+      if (data?.ok) {
+        toast.success(`Works — ${firstModel} replied: ${data.reply?.slice(0, 60) ?? "ok"}`);
+      } else {
+        toast.error(data?.error ?? "Test failed");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Test failed");
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const applyNow = (p: CustomProvider) => {
+    setSettings({ provider: "custom", baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.models[0] ?? "" });
+    toast.success(`Switched to ${p.label} (${p.models[0] ?? "first model"})`);
+  };
+
+  return (
+    <div className="space-y-3 rounded-lg border border-border/60 p-3">
+      <div className="flex items-center gap-2">
+        <Globe className="size-4 shrink-0 text-primary" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">Your providers</p>
+          <p className="text-xs text-muted-foreground">
+            Connect any OpenAI-compatible API — LM Studio, Ollama, vLLM, Together, your own gateway. Stored on this device.
+          </p>
+        </div>
+        <Button
+          size="sm"
+          variant={adding ? "outline" : "default"}
+          className="h-8 shrink-0 gap-1.5"
+          onClick={() => setAdding((v) => !v)}
+          aria-label={adding ? "Cancel adding provider" : "Add a provider"}
+        >
+          {adding ? null : <Plus className="size-3.5" aria-hidden />}
+          {adding ? "Cancel" : "Add"}
+        </Button>
+      </div>
+
+      {adding && (
+        <div className="space-y-2 rounded-md border bg-muted/30 p-2.5">
+          <Input
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder="Name — e.g. My gateway / LM Studio"
+            className="h-8 text-xs"
+            aria-label="Provider name"
+          />
+          <Input
+            value={baseUrl}
+            onChange={(e) => setBaseUrl(e.target.value)}
+            placeholder="Base URL — https://host:port/v1"
+            className="h-8 text-xs"
+            autoComplete="off"
+            aria-label="Provider base URL"
+          />
+          <Input
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            type="password"
+            placeholder="API key (any value if the endpoint needs none)"
+            className="h-8 text-xs"
+            autoComplete="off"
+            aria-label="Provider API key"
+          />
+          <Input
+            value={models}
+            onChange={(e) => setModels(e.target.value)}
+            placeholder="Models — comma separated, e.g. llama-3.3-70b, qwen3-32b"
+            className="h-8 text-xs"
+            aria-label="Provider models"
+          />
+          <div className="flex items-center gap-2 pt-0.5">
+            <Button size="sm" variant="outline" className="h-7 gap-1.5" onClick={() => void test()} disabled={testing}>
+              {testing ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <RefreshCw className="size-3.5" aria-hidden />}
+              Test connection
+            </Button>
+            <Button size="sm" className="ml-auto h-7 gap-1.5" onClick={save} disabled={!valid}>
+              <Plus className="size-3.5" aria-hidden />
+              Save provider
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {customProviders.length > 0 && (
+        <div className="space-y-1.5">
+          {customProviders.map((p) => (
+            <HoverLift
+              key={p.id}
+              lift={1.5}
+              className="hover-glow flex items-center gap-2 rounded-md border bg-card px-2.5 py-2"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{p.label}</span>
+                <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                  {p.baseUrl} · {p.models.length} model{p.models.length === 1 ? "" : "s"}
+                </span>
+              </span>
+              <Button size="sm" variant="outline" className="h-7 shrink-0" onClick={() => applyNow(p)}>
+                Use
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-7 shrink-0"
+                onClick={() => {
+                  removeCustomProvider(p.id);
+                  toast.success(`Removed ${p.label}`);
+                }}
+                aria-label={`Remove provider ${p.label}`}
+              >
+                <Trash2 className="size-3.5 text-destructive" aria-hidden />
+              </Button>
+            </HoverLift>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -358,8 +535,8 @@ function SettingsForm() {
       <DialogHeader>
         <DialogTitle>Model settings</DialogTitle>
         <DialogDescription>
-          Choose which engine powers Open Claude. Works out of the box with no
-          key, or bring your own for more models.
+          Choose which engine powers Android Agent. Works out of the box with no
+          key, bring your own for more models, or add your own provider entirely.
         </DialogDescription>
       </DialogHeader>
 
@@ -383,7 +560,7 @@ function SettingsForm() {
               {PROVIDER_ORDER.map((p) => (
                 <SelectItem key={p} value={p}>
                   {p === "zai"
-                    ? "Open Claude engine — no key required (default)"
+                    ? "Android Agent engine — no key required (default)"
                     : PROVIDER_LABELS[p]}
                 </SelectItem>
               ))}
@@ -548,6 +725,14 @@ function SettingsForm() {
         initial={{ opacity: 0, y: 18 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5, ease: EASE, delay: 0.05 }}
+      >
+        <CustomProvidersCard />
+      </motion.div>
+
+      <motion.div
+        initial={{ opacity: 0, y: 18 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, ease: EASE, delay: 0.07 }}
       >
         <LocalComputerCard />
       </motion.div>

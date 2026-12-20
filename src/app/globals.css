@@ -43,7 +43,7 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* ---- Open Claude — pure black theme (forced, both palettes black) ---- */
+/* ---- Android Agent — pure black theme (forced, both palettes black) ---- */
 
 :root,
 .dark {
@@ -473,9 +473,20 @@ body::after {
 }
 .voice-pulse { animation: voice-pulse 1.4s ease-in-out infinite; }
 
-/* ---- Open Claude motion & texture kit ---- */
+/* ---- Android Agent motion & texture kit ---- */
 /* Additive, self-contained utilities (oc- prefix). Animated textures, orbs and
    glows. All animation assignments live behind prefers-reduced-motion. */
+
+/* Engineered grid backdrop — fine technical lattice for auth/hero surfaces.
+   Fades out toward the edges so the center stage stays clean. */
+.aa-grid {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--foreground) 5%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--foreground) 5%, transparent) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse 90% 70% at 50% 42%, black 30%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 90% 70% at 50% 42%, black 30%, transparent 78%);
+}
 
 /* Film-grain noise overlay — place inside any `relative` parent. Texture is an
    inline SVG feTurbulence with opacity 0.05 baked into the SVG itself. */

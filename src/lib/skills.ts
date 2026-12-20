@@ -1,4 +1,4 @@
-// Open Claude Agent Skill Library — 500+ specialized skills the agent loads on demand.
+// Android Agent Agent Skill Library — 500+ specialized skills the agent loads on demand.
 // Each skill is expert methodology the agent applies with its real tools:
 // run_javascript, run_python, run_shell, write_file, web_search, read_web_page,
 // generate_image, generate_video, generate_speech, search_images, watch_video,

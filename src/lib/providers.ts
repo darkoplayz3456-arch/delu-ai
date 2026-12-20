@@ -325,6 +325,8 @@ export interface ProviderStreamCallbacks {
   onDelta: (t: string) => void;
   /** Reasoning deltas (GLM Deep Think, DeepSeek R1, Claude thinking) — surfaced to the UI as a shimmer. */
   onThinking?: (t: string) => void;
+  /** Upstream auto-failover happened (e.g. NVIDIA flagship DEGRADED → healthy NIM model). */
+  onFallbackNotice?: (msg: string) => void;
   signal: AbortSignal;
 }
 
@@ -401,8 +403,8 @@ async function openaiFamilyChat(
     authorization: `Bearer ${settings.apiKey}`,
   };
   if (settings.provider === 'openrouter') {
-    headers['HTTP-Referer'] = 'https://delu-ai.app';
-    headers['X-Title'] = 'Open Claude';
+    headers['HTTP-Referer'] = 'https://android-agent.vercel.app';
+    headers['X-Title'] = 'Android Agent';
   }
   // NVIDIA NIM reasoning models (nemotron / GLM / qwen) put chain-of-thought in
   // `reasoning_content` — cap it so reasoning never eats the whole budget.
@@ -574,7 +576,7 @@ async function zaiChat(
 }
 
 /**
- * The built-in engine's endpoint is only reachable inside the Open Claude sandbox
+ * The built-in engine's endpoint is only reachable inside the Android Agent sandbox
  * network. On external deployments (e.g. Vercel) a fetch to it fails at the
  * network level — surface an actionable message instead of "fetch failed".
  */
@@ -591,7 +593,7 @@ async function withFriendlyFetchError<T>(fn: () => Promise<T>): Promise<T> {
       )
     ) {
       throw new ProviderError(
-        "The built-in engine is only available inside the Open Claude preview environment. On this deployment, open Settings → Model → provider and connect your own API key to chat.",
+        "The built-in engine is only available inside the Android Agent preview environment. On this deployment, open Settings → Model → provider and connect your own API key to chat.",
       );
     }
     // The SDK surfaces upstream failures as plain Errors whose message contains
@@ -693,6 +695,34 @@ export async function providerChat(
     case 'anthropic':
       return anthropicChat(settings, system, messages, tools, callbacks);
     default:
+      // NVIDIA NIM occasionally marks a flagship "DEGRADED" during upstream
+      // maintenance (HTTP 400 "DEGRADED function cannot be invoked"). The
+      // failure surfaces before any token streams, so transparently re-route
+      // to a healthy NIM model instead of showing the user an error wall.
+      if (settings.provider === 'nvidia') {
+        try {
+          return await openaiFamilyChat(settings, system, messages, tools, callbacks);
+        } catch (e) {
+          const degraded = e instanceof ProviderError && /DEGRADED function cannot be invoked/i.test(e.message);
+          const fallback = /nemotron-3-ultra/i.test(settings.model)
+            ? 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+            : /super-vl/i.test(settings.model)
+              ? 'nvidia/nemotron-3.5-lightning-30b-a3b'
+              : '';
+          if (degraded && fallback) {
+            callbacks.onFallbackNotice?.(
+              `${settings.model.split('/')[1]} is temporarily degraded upstream — routed to ${fallback.split('/')[1]}.`,
+            );
+            return openaiFamilyChat(
+              { ...settings, model: fallback },
+              system,
+              messages,
+              tools,
+              callbacks,
+            );
+          }
+        }
+      }
       return openaiFamilyChat(settings, system, messages, tools, callbacks);
   }
 }

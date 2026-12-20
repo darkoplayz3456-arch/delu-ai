@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
  * Lightweight status probe for the built-in engine (internal-api.z.ai).
  *
  * The engine's endpoint lives on the preview network's private range —
- * reachable inside the Open Claude sandbox, unreachable from external
+ * reachable inside the Android Agent sandbox, unreachable from external
  * deployments (e.g. Vercel). No real credentials are sent; ANY HTTP response
  * (even 401/403) proves the network path is up.
  *

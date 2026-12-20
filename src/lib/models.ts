@@ -6,7 +6,7 @@ import type { ProviderId } from './types';
  * under `zai` / `zai_api` below was verified live against the engine.
  */
 export const PROVIDER_LABELS: Record<ProviderId, string> = {
-  zai: 'Open Claude engine',
+  zai: 'Android Agent engine',
   zai_api: 'GLM (Z.ai API)',
   nvidia: 'NVIDIA NIM',
   openai: 'OpenAI',
@@ -109,6 +109,18 @@ export const NVIDIA_MODELS: ModelInfo[] = [
     label: 'Step 5 Preview',
     blurb: 'StepFun preview frontier — experimental, may be briefly unavailable.',
     badges: ['Preview'],
+  },
+  {
+    id: 'poolside/laguna-xs-2.1',
+    label: 'Laguna XS 2.1',
+    blurb: 'Poolside code-specialist — repository-aware completion and edits.',
+    badges: ['Code'],
+  },
+  {
+    id: 'thinkingmachines/inkling-2-mini',
+    label: 'Inkling 2 Mini',
+    blurb: 'Thinking Machines compact reasoner — crisp, fast, experimental.',
+    badges: ['Fast', 'New'],
   },
 ];
 

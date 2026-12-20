@@ -204,10 +204,10 @@ export function PlansDialog() {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Crown className="size-5 text-primary" aria-hidden />
-            Upgrade Open Claude
+            Upgrade Android Agent
           </DialogTitle>
           <DialogDescription>
-            Open Claude is usage-based: every plan unlocks more agent autonomy. Checkout is
+            Android Agent is usage-based: every plan unlocks more agent autonomy. Checkout is
             instant in this preview.
           </DialogDescription>
         </DialogHeader>

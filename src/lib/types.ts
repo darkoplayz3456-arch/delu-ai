@@ -22,6 +22,17 @@ export interface ModelSettings {
   deepThink?: boolean;
 }
 
+// ---- User-defined providers (people connect ANY OpenAI-compatible API) ----
+
+export interface CustomProvider {
+  id: string;
+  label: string;
+  baseUrl: string;
+  apiKey: string;
+  /** Model ids offered by this provider, e.g. ["llama-3.3-70b", "my-fine-tune"]. */
+  models: string[];
+}
+
 export type FileKind = 'image' | 'zip' | 'text' | 'video' | 'other';
 
 export interface ZipEntryInfo {
@@ -121,7 +132,7 @@ export type ChatStreamEvent =
   | { type: 'thinking'; text: string }
   | { type: 'thinking_end' }
   | { type: 'tool_start'; id: string; name: string; args: string }
-  /** Streaming activity while a tool runs (live terminal chunks, URLs browsed, files written) — powers the Open Claude Computer screen. */
+  /** Streaming activity while a tool runs (live terminal chunks, URLs browsed, files written) — powers the Android Agent Computer screen. */
   | { type: 'tool_delta'; id: string; chunk: string }
   | { type: 'tool_end'; id: string; ok: boolean; output: string }
   | { type: 'error'; message: string }

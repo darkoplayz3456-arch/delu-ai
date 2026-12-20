@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Check,
   ChevronRight,
+  Clock,
   ExternalLink,
   FileText,
   Film,
@@ -20,6 +21,7 @@ import {
   Play,
   Plug,
   RefreshCw,
+  Rocket,
   Save,
   Smartphone,
   Sparkles,
@@ -66,7 +68,7 @@ function formatBytes(bytes: number): string {
 }
 
 // ---------------------------------------------------------------------------
-// Computer tab — the live "Open Claude Computer" agent screen
+// Computer tab — the live "Android Agent Computer" agent screen
 // ---------------------------------------------------------------------------
 
 const COMPUTER_KIND_ICONS: Record<ComputerEvent["kind"], LucideIcon> = {
@@ -117,7 +119,7 @@ function ComputerTab() {
       {/* Header bar */}
       <div className="flex items-center gap-2 border-b px-3 py-2">
         <Monitor className="size-4 text-primary" aria-hidden />
-        <span className="font-semibold text-sm">Open Claude Computer</span>
+        <span className="font-semibold text-sm">Android Agent Computer</span>
         <span className="flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5">
           <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" aria-hidden />
           <span className="text-[10px] tracking-widest text-emerald-500">LIVE</span>
@@ -185,7 +187,7 @@ function ComputerTab() {
           {!events.length && (
             <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
               <Monitor className="size-10 text-muted-foreground" aria-hidden />
-              <p className="font-medium text-sm">Open Claude Computer</p>
+              <p className="font-medium text-sm">Android Agent Computer</p>
               <p className="max-w-80 text-xs text-muted-foreground">
                 Watch the agent work live — every command, website, file and plugin call streams
                 here.
@@ -1289,6 +1291,120 @@ interface DevServerRow {
   listening: boolean;
 }
 
+/** Quick-host the workspace over localhost for a limited time (TTL auto-stop). */
+function WorkspaceHostCard() {
+  const [ttl, setTtl] = useState("30");
+  const [hosting, setHosting] = useState(false);
+  const [hosted, setHosted] = useState<{ port: number; expiresAt: string } | null>(null);
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    if (!hosted) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [hosted]);
+
+  const host = async () => {
+    setHosting(true);
+    try {
+      // Serve the whole workspace over localhost — the agent's files, live.
+      const port = 3140;
+      const res = await fetch("/api/sandbox/ports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          command: `python3 -m http.server ${port} --bind 127.0.0.1 --directory .`,
+          port,
+          ttlMinutes: Number(ttl),
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        server?: { listening?: boolean };
+        expiresAt?: string | null;
+        error?: string;
+      } | null;
+      if (!res.ok || !data?.server) throw new Error(data?.error ?? "Could not start the host");
+      setHosted({ port, expiresAt: data.expiresAt ?? new Date(Date.now() + Number(ttl) * 60_000).toISOString() });
+      toast.success(`Workspace hosted on localhost :${port} for ${ttl} min`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Host failed");
+    } finally {
+      setHosting(false);
+    }
+  };
+
+  const stop = async () => {
+    if (!hosted) return;
+    try {
+      await fetch(`/api/sandbox/ports?port=${hosted.port}`, { method: "DELETE" });
+      toast.success("Workspace host stopped");
+    } finally {
+      setHosted(null);
+    }
+  };
+
+  const remaining = hosted ? Math.max(0, Math.floor((new Date(hosted.expiresAt).getTime() - now) / 1000)) : 0;
+  const mm = String(Math.floor(remaining / 60)).padStart(2, "0");
+  const ss = String(remaining % 60).padStart(2, "0");
+
+  return (
+    <div className="mb-3 rounded-lg border border-primary/30 bg-primary/5 p-3">
+      <div className="flex items-center gap-2">
+        <Rocket className="size-4 shrink-0 text-primary" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">Host workspace</p>
+          <p className="text-xs text-muted-foreground">
+            Serve the agent&apos;s files live on localhost — pick how long it stays up.
+          </p>
+        </div>
+      </div>
+
+      {hosted ? (
+        <div className="mt-2.5 flex items-center gap-2">
+          <Badge variant="outline" className="border-emerald-600/40 font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+            LIVE :{hosted.port}
+          </Badge>
+          <span className="flex items-center gap-1 font-mono text-[11px] tabular-nums text-muted-foreground">
+            <Clock className="size-3" aria-hidden />
+            {mm}:{ss} left
+          </span>
+          <a
+            href={`/?XTransformPort=${hosted.port}`}
+            target="_blank"
+            rel="noreferrer"
+            className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors hover:bg-accent"
+            aria-label={`Open hosted workspace on port ${hosted.port} in a new tab`}
+          >
+            <ExternalLink className="size-3" aria-hidden />
+            Open
+          </a>
+          <Button size="sm" variant="outline" className="h-7 gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10" onClick={() => void stop()}>
+            <Square className="size-3" aria-hidden />
+            Stop
+          </Button>
+        </div>
+      ) : (
+        <div className="mt-2.5 flex items-center gap-2">
+          <Select value={ttl} onValueChange={setTtl}>
+            <SelectTrigger className="h-8 w-[110px] shrink-0" aria-label="Host duration">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="15">15 minutes</SelectItem>
+              <SelectItem value="30">30 minutes</SelectItem>
+              <SelectItem value="60">1 hour</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button size="sm" className="h-8 gap-1.5" onClick={() => void host()} disabled={hosting}>
+            {hosting ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Rocket className="size-3.5" aria-hidden />}
+            Host now
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PortsTab() {
   const [servers, setServers] = useState<DevServerRow[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1386,6 +1502,7 @@ function PortsTab() {
       </div>
       <ScrollArea className="min-h-0 flex-1">
         <div className="p-3">
+          <WorkspaceHostCard />
           {servers && servers.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
               <Waypoints className="size-8 text-muted-foreground" aria-hidden />
@@ -1479,7 +1596,7 @@ export function ArtifactPanel({ attachments }: { attachments: AttachmentRef[] })
       >
         <div className="border-b px-3 pt-2.5">
           <TabsList className="w-full">
-            <TabsTrigger value="computer" className="min-w-0 flex-1 gap-1 px-1 text-[11px]" title="Open Claude Computer">
+            <TabsTrigger value="computer" className="min-w-0 flex-1 gap-1 px-1 text-[11px]" title="Android Agent Computer">
               <Monitor className="size-3.5 shrink-0" aria-hidden />
               <span className="truncate">Screen</span>
             </TabsTrigger>

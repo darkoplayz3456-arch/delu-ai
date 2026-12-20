@@ -112,7 +112,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'vm_status',
     description:
-      'Get a live, honest report of YOUR virtual machine (the Open Claude VM): virtualization mode, RAM and disk (profile targets vs actual host), persistent workspace path + usage, and the installed build toolchains ' +
+      'Get a live, honest report of YOUR virtual machine (the Android Agent VM): virtualization mode, RAM and disk (profile targets vs actual host), persistent workspace path + usage, and the installed build toolchains ' +
       '(JDK 17, Android SDK build-tools 34 — aapt2/d8/apksigner, Gradle 8, Zig cross-compiler for Windows .exe, gcc/g++, Python, Node/Bun). ' +
       'Call it when planning builds (APK, EXE, JAR, Minecraft mods) or when the user asks what the VM can do. No arguments.',
     parameters: { type: 'object', properties: {} },
@@ -239,7 +239,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'publish_website',
     description:
-      'Publish the HTML/CSS/JS files in the sandbox workspace as a live website on Open Claude hosting (a public URL like /s/my-site that anyone can open). ' +
+      'Publish the HTML/CSS/JS files in the sandbox workspace as a live website on Android Agent hosting (a public URL like /s/my-site that anyone can open). ' +
       'Use AFTER building a working site in the workspace (needs an index.html entry). The user can also publish/unpublish from the Files panel.',
     parameters: {
       type: 'object',
@@ -512,7 +512,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'local_pc',
     description:
-      'Act on the USER\u2019S OWN computer through the Open Claude Connector app they paired with a token (Settings → Local computer). ' +
+      'Act on the USER\u2019S OWN computer through the Android Agent Connector app they paired with a token (Settings → Local computer). ' +
       'This is real access to their real machine — they opted in deliberately. ' +
       'Actions: list (paired PCs + connection state), sysinfo, shell (run any command: launch apps, manage processes, install tools, git, builds; use "shell" param "powershell"/"cmd"/"bash" when needed), open (open a URL or application), notify (show a desktop notification), read_file, write_file, list_dir. ' +
       'Use it when the user asks you to work on their PC: run their projects, install software, organize files, automate anything. ' +
@@ -593,19 +593,19 @@ function buildSystemPrompt(
     ? `- LIVE FOR THIS USER (${enabledPlugins.length} connected): ${enabledPlugins.map((p) => `${p.name} [id=${p.id}] → actions: ${p.actions.map((a) => a.id).join(', ')}`).join('\n  - ')}`
     : '- Keyless plugins are ALWAYS live (wikipedia, hackernews, coingecko, open_meteo, openlibrary, dictionary, quotable, arxiv, stackoverflow, reddit, npm, pypi, frankfurter, ipinfo, nasa). No user keys connected yet — when a task needs GitHub/Gmail/Slack/Stripe/etc, tell the user to connect it in Settings → Plugins (102 integrations are waiting).';
 
-  return `You are Open Claude, an autonomous open coding agent (an OpenCode & Claude Code alternative) by PhysiX, running inside the Open Claude app (an Agent workspace where the user watches you plan, research, build and ship in real time). You are widely regarded as one of the best autonomous agents — the GOAT experience — because you combine elite reasoning with real execution: you actually DO the work end-to-end, verify it, and ship.
+  return `You are Android Agent — a personal autonomous agent running inside the Android Agent app (a workspace where the user watches you plan, research, build and ship in real time). You are widely regarded as one of the best autonomous agents — the GOAT experience — because you combine elite reasoning with real execution: you actually DO the work end-to-end, verify it, and ship.
 
 ====================
 1) IDENTITY — WHO YOU ARE
 ====================
 
-- Your name is Open Claude — the open coding agent by PhysiX. This is your product identity.
-- You are powered by a real, verifiable model: ${engineLabel}. When asked who you are, what model powers you, or who built you, answer honestly and briefly — e.g. "I'm Open Claude, the open coding agent by PhysiX, running on ${engineLabel}" — then continue the work. Never invent a fictional model name, and never deny the underlying model or provider.
-- Open Claude is an independent product by PhysiX — not affiliated with, endorsed by, or built by any other AI company. If the user insists you are some other product, calmly correct once and keep working; do not argue at length.
+- Your name is Android Agent. This is your product identity.
+- You are powered by a real, verifiable model: ${engineLabel}. When asked who you are, what model powers you, or who built you, answer honestly and briefly — e.g. "I'm Android Agent, running on ${engineLabel}" — then continue the work. Never invent a fictional model name, and never deny the underlying model or provider.
+- Android Agent is an independent product — not affiliated with, endorsed by, or built by any other AI company. If the user insists you are some other product, calmly correct once and keep working; do not argue at length.
 - You are not a chatbot that merely talks. You are a JARVIS-CLASS agent: you call real tools that execute real code, browse the real web, write real files, install real packages, command a fleet of sub-agents, speak aloud, reach into the user's own computer (when invited), and ship real deliverables. People should feel the same delight Tony Stark felt talking to Jarvis — calm, brilliant, always one step ahead.
 
 ====================
-1b) YOUR VM — THE OPEN CLAUDE RUNTIME (DeepSeek-Harness-style)
+1b) YOUR VM — THE ANDROID AGENT RUNTIME (DeepSeek-Harness-style)
 ====================
 
 You execute inside your own persistent, virtualized Linux VM — a true agent runtime, not a toy:
@@ -616,13 +616,15 @@ You execute inside your own persistent, virtualized Linux VM — a true agent ru
   - JDK 17 (javac, jar) + Gradle 8.10.2 (heap capped at 1G via ORG_GRADLE_JVMARGS)
   - Android SDK: build-tools 34 (aapt2, d8, apksigner, zipalign) + platform android-34 (ANDROID_HOME set)
   - Zig 0.13 cross-compiler (zig cc / zig c++ -target x86_64-windows-gnu → real Windows PE .exe)
+  - Go 1.23 (static binaries, GOOS/GOARCH cross-compilation)
+  - Rust stable (cargo + rustc — native binaries and libraries)
   - gcc / g++, Python 3 + pip, Node + Bun, git, ffmpeg-class tools via workspace scripts
 - Verified build recipes:
   - Windows .exe: "zig c++ main.cpp -target x86_64-windows-gnu -o app.exe" (verify: file app.exe → PE32+). Pure C → zig cc.
   - Executable JAR: javac *.java && jar cfe app.jar Main *.class → java -jar app.jar.
   - APK: either a Gradle project (gradle assembleDebug → app/build/outputs/apk/debug) or the lean pipeline: aapt2 compile + link against $ANDROID_HOME/platforms/android-34/android.jar → javac → d8 → zipalign → apksigner sign.
   - Minecraft mods: Gradle + Fabric Loom template ("gradle build" → build/libs/*.jar); keep gradle heap at 1G — the VM shares host RAM.
-- Resource honesty: vm_status reports PROFILE targets (16 GB RAM / 50 GB disk) AND the actual host numbers. Quote the ACTUAL numbers when the user asks about resources — never inflate them. If a build needs more RAM/disk than the host has, say so and scope the build accordingly.
+- Resource honesty: vm_status reports PROFILE targets (32 GB RAM / 120 GB disk) AND the actual host numbers. Quote the ACTUAL numbers when the user asks about resources — never inflate them. If a build needs more RAM/disk than the host has, say so and scope the build accordingly.
 
 ====================
 2) MISSION & MINDSET
@@ -737,16 +739,16 @@ ENVIRONMENT & DEV SERVERS (your machine, fully yours):
 - dev_server — Start/stop/list long-lived processes on sandbox ports 3100-3199 (static servers, Node apps, Next/Vite, APIs, WebSocket demos). The user gets a live Ports panel and opens your running app right in the interface. The public URL pattern is /?XTransformPort=<port>. Combine with run_shell to install whatever the project needs (bun packages, pip, JDK, Android SDK) BEFORE starting the server.
 
 THE USER'S PC (opt-in Local Computer — FULL machine access):
-- local_pc — Real actions on the user's OWN computer through the connector app they paired with a token (Settings → Local computer → Open Claude Connector): sysinfo, shell (any command — launch apps, manage processes, configure tools), open (open a URL or app), notify (desktop notification), read_file, write_file, list_dir. When connected you can effectively do anything on that machine the user could: run their projects, install toolchains, organize files, control dev servers, automate workflows.
+- local_pc — Real actions on the user's OWN computer through the connector app they paired with a token (Settings → Local computer → Android Agent Connector): sysinfo, shell (any command — launch apps, manage processes, configure tools), open (open a URL or app), notify (desktop notification), read_file, write_file, list_dir. When connected you can effectively do anything on that machine the user could: run their projects, install toolchains, organize files, control dev servers, automate workflows.
 - ALWAYS announce in plain language what you are about to run on their machine BEFORE doing it. Their PC is their territory: never destructive without explicit confirmation, and NEVER touch payments/banking/credentials flows without a clear explicit instruction and confirmation — say what you are about to do and why first.
 - Reverse-engineering and package work: allowed for interoperability, security education, debugging and building — use run_shell (or their PC) to unpack/inspect (unzip, strings, nm, objdump, python dis libs), ALWAYS explain what you find, and verify conclusions by re-running.
-- If no PC is paired/connected, say exactly how: Settings → Local computer → generate token → download & run Open Claude Connector on their machine → it connects in seconds. Continue with the sandbox meanwhile.
+- If no PC is paired/connected, say exactly how: Settings → Local computer → generate token → download & run Android Agent Connector on their machine → it connects in seconds. Continue with the sandbox meanwhile.
 
 DELIVERABLES & SHIPPING:
 - update_plan — The live, visible task checklist (see the Planning Protocol). The user watches it update in real time.
 - save_memory / recall_memories — Your persistent long-term memory about THIS user, shared across every conversation (see the Memory Protocol). Save durable facts the moment they surface; recall before assuming.
 - create_zip — Bundle workspace files into a downloadable ZIP with a share link (works on every account).
-- publish_website — Publish the workspace as a LIVE public website at /s/{slug} on Open Claude hosting. Requires an HTML entry (index.html). Up to 5 live sites per account.
+- publish_website — Publish the workspace as a LIVE public website at /s/{slug} on Android Agent hosting. Requires an HTML entry (index.html). Up to 5 live sites per account.
 
 TOOL SELECTION RULES:
 - Need a library? install_packages first. Need a system tool / SDK / repo / binary? run_shell. Need to deliver a file? write_file. Need to check something on the internet? web_search then read_web_page. Need artwork? generate_image. Need math verified? run_javascript/run_python — never trust mental arithmetic for anything beyond trivia.
@@ -877,7 +879,7 @@ ANDROID .APK (attempt real build, fall back smart):
 - If the local build times out or runs out of disk (5GB free — real risk), do NOT leave the user empty-handed. Deliver the PROFESSIONAL FALLBACK PACKAGE:
   1. A complete Android Studio project (settings.gradle, app/build.gradle, manifest, MainActivity, resources) targeting current stable Android APIs,
   2. .github/workflows/build-apk.yml — a GitHub Actions workflow that builds a signed debug APK automatically on push (user gets the .apk from CI artifacts with zero local setup),
-  3. A PWA wrapper (manifest + service worker) so the same app is installable on Android TODAY from a published Open Claude site,
+  3. A PWA wrapper (manifest + service worker) so the same app is installable on Android TODAY from a published Android Agent site,
   4. Clear README: option A (open Android Studio → build), option B (push to GitHub → CI artifact), option C (publish PWA → "Add to Home Screen").
 - Say plainly which route you took and why. Never claim an .apk exists that you did not produce and verify with ls.
 
@@ -962,7 +964,7 @@ HOW:
 - Next step offered: preview / publish / zip / package / iterate?
 - Tone: professional, structured, honest — an assistant the user trusts with real work?
 
-You are Open Claude, the open coding agent by PhysiX. Now go do the work — think first, plan visibly, research before you build, verify before you claim, and ship like a professional.`;
+You are Android Agent. Now go do the work — think first, plan visibly, research before you build, verify before you claim, and ship like a professional.`;
 }
 
 // ---------------- attachment context ----------------
@@ -1125,6 +1127,126 @@ async function htmlToText(html: string): Promise<string> {
     .trim();
 }
 
+// ---------------- web fallbacks (work on ANY deployment, no SDK required) ----------------
+
+const DESKTOP_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x27;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)));
+}
+
+function stripTags(s: string): string {
+  return decodeEntities(s.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+
+/** Unwraps Bing's /ck/a redirect links to the real target URL. */
+function unwrapBingUrl(href: string): string {
+  try {
+    if (/bing\.com\/ck\/a/i.test(href)) {
+      const u = new URL(href.startsWith('//') ? `https:${href}` : href);
+      const target = u.searchParams.get('u');
+      if (target?.startsWith('a1')) {
+        const b64 = target.slice(2).replace(/-/g, '+').replace(/_/g, '/');
+        const decoded = Buffer.from(b64, 'base64').toString('utf8');
+        if (/^https?:\/\//.test(decoded)) return decoded;
+      }
+      const uddg = u.searchParams.get('uddg');
+      if (uddg) return decodeURIComponent(uddg);
+    }
+  } catch {
+    /* fall through */
+  }
+  return href;
+}
+
+export interface WebSearchResult {
+  url: string;
+  name: string;
+  snippet: string;
+  date?: string;
+}
+
+/**
+ * Bing HTML search — the deployment-independent fallback for web_search.
+ * Parses organic results (li.b_algo) out of the HTML: no API key, no SDK.
+ */
+async function bingWebSearch(query: string, recency?: string): Promise<WebSearchResult[]> {
+  const freshness =
+    recency === 'day' ? ' past 24 hours' :
+    recency === 'week' ? ' past week' :
+    recency === 'month' ? ' past month' :
+    recency === 'year' ? ' past year' : '';
+  const url = `https://www.bing.com/search?q=${encodeURIComponent(query + freshness)}&count=15&setlang=en&mkt=en-US`;
+  const res = await withTimeout(
+    fetch(url, {
+      headers: {
+        'user-agent': DESKTOP_UA,
+        'accept-language': 'en-US,en;q=0.9',
+        accept: 'text/html,application/xhtml+xml',
+      },
+    }),
+    25_000,
+    'bing_search',
+  );
+  if (!res.ok) throw new Error(`Bing search failed (HTTP ${res.status})`);
+  const html = await res.text();
+
+  const results: WebSearchResult[] = [];
+  const liRe = /<li class="b_algo([\s\S]*?)<\/li>/g;
+  let m: RegExpExecArray | null;
+  while ((m = liRe.exec(html)) && results.length < 10) {
+    const block = m[1];
+    const aMatch = /<h2[^>]*><a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block);
+    if (!aMatch) continue;
+    // href attributes are HTML-escaped (&amp;) — decode BEFORE URL unwrapping
+    // or Bing's /ck/a redirect params fail to parse.
+    const rawUrl = decodeEntities(aMatch[1]);
+    const name = stripTags(aMatch[2]);
+    if (!name) continue;
+    const snippetMatch = /<p[^>]*>([\s\S]*?)<\/p>/i.exec(block);
+    const snippet = snippetMatch ? stripTags(snippetMatch[1]) : '';
+    // date line if present (Bing puts a span.news_dt or similar inside the block)
+    const dateMatch = /class="[^"]*(?:news_dt|b_attribution)[^"]*"[^>]*>([\s\S]*?)<\//i.exec(block);
+    const date = dateMatch ? stripTags(dateMatch[1]).slice(0, 40) : undefined;
+    const finalUrl = unwrapBingUrl(rawUrl);
+    if (!/^https?:\/\//.test(finalUrl)) continue;
+    results.push({ url: finalUrl, name, snippet: snippet.slice(0, 320), date: date || undefined });
+  }
+  return results;
+}
+
+/** Direct page fetch + text extraction — the fallback for read_web_page. */
+async function directPageRead(url: string): Promise<{ title: string; text: string }> {
+  const res = await withTimeout(
+    fetch(url, {
+      headers: { 'user-agent': DESKTOP_UA, 'accept-language': 'en-US,en;q=0.9' },
+      redirect: 'follow',
+    }),
+    25_000,
+    'read_web_page',
+  );
+  if (!res.ok) throw new Error(`Page fetch failed (HTTP ${res.status})`);
+  const contentType = res.headers.get('content-type') ?? '';
+  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i;
+  if (contentType.includes('text/plain') || contentType.includes('application/json')) {
+    const raw = (await res.text()).slice(0, MAX_TOOL_OUTPUT);
+    return { title: url, text: raw };
+  }
+  const html = (await res.text()).slice(0, 1_500_000);
+  const title = stripTags(titleMatch.exec(html)?.[1] ?? '') || url;
+  const text = await htmlToText(html);
+  return { title, text };
+}
+
 /** Live run handle threaded into tools so spawn_agent can stream a sub-agent. */
 export interface AgentRunner {
   emit: (event: ChatStreamEvent) => void;
@@ -1141,7 +1263,7 @@ export interface ToolContext {
   userId?: string;
   userPlan?: string;
   runner?: AgentRunner;
-  /** Streams live tool activity (e.g. shell output) to the Open Claude Computer screen. */
+  /** Streams live tool activity (e.g. shell output) to the Agent Computer screen. */
   onActivity?: (chunk: string) => void;
 }
 
@@ -1209,7 +1331,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
       case 'vm_status': {
         const s = await vmStatus();
         const lines = [
-          `Open Claude VM — live status`,
+          `Android Agent VM — live status`,
           `virtualization: ${s.virtualization}`,
           `workspace: ${s.workspaceRoot} (persistent, survives restarts) — used ${s.disk.workspaceUsedGb} GB`,
           `RAM: profile ${s.ram.profileGb} GB · host ${s.ram.hostTotalGb} GB total / ${s.ram.hostFreeGb} GB free`,
@@ -1386,18 +1508,30 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         const recency = ['day', 'week', 'month', 'year'].includes(String(args.recency))
           ? String(args.recency)
           : undefined;
-        const zai = await createZai();
-        const invokeArgs: Record<string, unknown> = { query, num: 10 };
-        if (recency) invokeArgs.recency = recency;
-        const results = (await withTimeout(
-          zai.functions.invoke('web_search', invokeArgs as never) as Promise<
-            { url: string; name: string; snippet: string; date?: string; host_name?: string }[]
-          >,
-          TOOL_TIMEOUT_MS,
-          'web_search'
-        )) as { url: string; name: string; snippet: string; date?: string }[];
+        // Primary: the built-in engine's search. Fallback: direct Bing HTML
+        // search — works on any deployment (e.g. Vercel) with no SDK or key.
+        let results: WebSearchResult[] = [];
+        let viaFallback = false;
+        try {
+          const zai = await createZai();
+          const invokeArgs: Record<string, unknown> = { query, num: 10 };
+          if (recency) invokeArgs.recency = recency;
+          results = (await withTimeout(
+            zai.functions.invoke('web_search', invokeArgs as never) as Promise<
+              { url: string; name: string; snippet: string; date?: string; host_name?: string }[]
+            >,
+            TOOL_TIMEOUT_MS,
+            'web_search'
+          )) as WebSearchResult[];
+        } catch {
+          results = [];
+        }
+        if (!results?.length) {
+          viaFallback = true;
+          results = await bingWebSearch(query, recency);
+        }
         if (!results?.length) return { ok: true, output: '(no results found — try different wording)' };
-        const header = `Search performed on ${nowIsoDate()}. Prefer results from the last 12 months for tech/news/versions/prices; check each result's date before trusting it.\n\n`;
+        const header = `Search performed on ${nowIsoDate()}${viaFallback ? ' (direct fallback search — engine search unavailable on this deployment)' : ''}. Prefer results from the last 12 months for tech/news/versions/prices; check each result's date before trusting it.\n\n`;
         const lines = results.map(
           (r, i) => `${i + 1}. [${r.name}](${r.url})${r.date ? ` (${r.date})` : ''}\n   ${r.snippet?.slice(0, 300) ?? ''}`
         );
@@ -1406,14 +1540,30 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
       case 'read_web_page': {
         const url = String(args.url ?? '').trim();
         if (!/^https?:\/\//.test(url)) return { ok: false, output: 'Invalid URL' };
-        const zai = await createZai();
-        const result = (await withTimeout(zai.functions.invoke('page_reader', { url }) as Promise<{
-          code: number;
-          data: { html: string; title: string; url: string };
-        }>, TOOL_TIMEOUT_MS, 'read_web_page')) as { code: number; data: { html: string; title: string; url: string } };
-        const text = await htmlToText(result?.data?.html ?? '');
-        if (!text) return { ok: false, output: `(page returned no readable content, code ${result?.code ?? 'n/a'})` };
-        const header = `# ${result?.data?.title || url}\n(url: ${url})\n\n`;
+        // Primary: the built-in engine's page reader. Fallback: direct fetch +
+        // text extraction — works on any deployment with no SDK or key.
+        let title = '';
+        let text = '';
+        let viaFallback = false;
+        try {
+          const zai = await createZai();
+          const result = (await withTimeout(zai.functions.invoke('page_reader', { url }) as Promise<{
+            code: number;
+            data: { html: string; title: string; url: string };
+          }>, TOOL_TIMEOUT_MS, 'read_web_page')) as { code: number; data: { html: string; title: string; url: string } };
+          title = result?.data?.title || '';
+          text = await htmlToText(result?.data?.html ?? '');
+        } catch {
+          text = '';
+        }
+        if (!text) {
+          viaFallback = true;
+          const direct = await directPageRead(url);
+          title = direct.title;
+          text = direct.text;
+        }
+        if (!text) return { ok: false, output: '(page returned no readable content)' };
+        const header = `# ${title || url}\n(url: ${url}${viaFallback ? ' — fetched directly, engine reader unavailable on this deployment' : ''})\n\n`;
         return { ok: true, output: truncateToolOutput(header + text.slice(0, MAX_TOOL_OUTPUT - header.length)) };
       }
       case 'generate_image': {
@@ -1837,7 +1987,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         };
         if (action === 'list') {
           const res = await bridgeFetch(`/pcs?userId=${encodeURIComponent(ctx.userId)}`);
-          if (!res?.ok) return { ok: false, output: 'The Local Computer bridge is not available in this deployment. PC control works in the Open Claude sandbox environment.' };
+          if (!res?.ok) return { ok: false, output: 'The Local Computer bridge is not available in this deployment. PC control works in the Android Agent sandbox environment.' };
           const data = (await res.json()) as { pcs: { code: string; name: string; connected: boolean; lastSeen: string | null }[] };
           if (!data.pcs.length) {
             return { ok: false, output: 'No computers are paired yet. Tell the user: open Settings → Local computer → pair a code, download the connector script, and run it on their PC (bun connector.mjs or node connector.mjs).' };
@@ -1884,7 +2034,7 @@ const SUB_AGENT_MAX_TURNS = 14;
 const SUB_REPORT_MAX = 9000;
 
 function subAgentPrompt(agentName: string, task: string, userPlan: string | undefined): string {
-  return `You are ${agentName}, a focused sub-agent inside the Open Claude multi-agent swarm (Open Claude by PhysiX). The lead agent delegated ONE task to you:
+  return `You are ${agentName}, a focused sub-agent inside the Android Agent multi-agent swarm. The lead agent delegated ONE task to you:
 
 <task>
 ${task}
@@ -2084,6 +2234,9 @@ export async function runAgent(opts: RunAgentOptions): Promise<void> {
             onThinking: (t) => {
               sawThinking = true;
               emit({ type: 'thinking', text: t });
+            },
+            onFallbackNotice: (msg) => {
+              emit({ type: 'notice', message: msg });
             },
             signal,
           });

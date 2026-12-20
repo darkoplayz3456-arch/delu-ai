@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import type { ModelSettings, SandboxResult } from "@/lib/types";
+import type { CustomProvider, ModelSettings, SandboxResult } from "@/lib/types";
 import { authHeaders, storeToken } from "@/lib/auth-token";
 import { getDeviceId } from "@/lib/device";
 
@@ -13,6 +13,10 @@ import { getDeviceId } from "@/lib/device";
 interface SettingsStore {
   settings: ModelSettings;
   setSettings: (patch: Partial<ModelSettings>) => void;
+  /** Providers the user added themselves — any OpenAI-compatible API. */
+  customProviders: CustomProvider[];
+  addCustomProvider: (provider: CustomProvider) => void;
+  removeCustomProvider: (id: string) => void;
 }
 
 export const DEFAULT_SETTINGS: ModelSettings = {
@@ -29,6 +33,24 @@ export const useSettingsStore = create<SettingsStore>()(
       settings: DEFAULT_SETTINGS,
       setSettings: (patch) =>
         set((state) => ({ settings: { ...state.settings, ...patch } })),
+      customProviders: [],
+      addCustomProvider: (provider) =>
+        set((state) => ({
+          customProviders: [
+            ...state.customProviders.filter((p) => p.id !== provider.id),
+            provider,
+          ],
+        })),
+      removeCustomProvider: (id) =>
+        set((state) => ({
+          customProviders: state.customProviders.filter((p) => p.id !== id),
+          // If the removed provider was in use, fall back to the built-in engine.
+          settings:
+            state.settings.provider === "custom" &&
+            state.customProviders.find((p) => p.id === id)?.baseUrl === state.settings.baseUrl
+              ? { ...DEFAULT_SETTINGS }
+              : state.settings,
+        })),
     }),
     {
       name: "agent-studio-settings",
@@ -101,7 +123,7 @@ export const useAuthStore = create<AuthStore>()((set) => ({
       body: JSON.stringify({ deviceId, name }),
     });
     const data = await parseAuthResponse(res);
-    if (!res.ok || !data.user) throw new Error(data.error || 'Could not start Open Claude — try again');
+    if (!res.ok || !data.user) throw new Error(data.error || 'Could not start Android Agent — try again');
     storeToken(data.token ?? null);
     set({ user: data.user, status: 'authed' });
   },
@@ -227,7 +249,7 @@ export const useUsageStore = create<UsageStore>()((set, get) => ({
 
 export type ArtifactTab = "computer" | "files" | "console" | "workspace" | "preview" | "ports";
 
-/** Live activity feed for the Open Claude Computer screen. */
+/** Live activity feed for the Agent Computer screen. */
 export interface ComputerEvent {
   id: string;
   ts: number;
@@ -372,7 +394,7 @@ interface UiStore {
   consoleEntries: ConsoleEntry[];
   pushConsoleEntry: (entry: ConsoleEntry) => void;
   clearConsole: () => void;
-  /** Live agent-activity feed (Open Claude Computer screen). */
+  /** Live agent-activity feed (Agent Computer screen). */
   computerEvents: ComputerEvent[];
   pushComputerEvent: (event: ComputerEvent) => void;
   updateComputerEvent: (id: string, patch: Partial<ComputerEvent>) => void;

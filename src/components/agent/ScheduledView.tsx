@@ -93,7 +93,7 @@ function CreateTaskForm({ onDone }: { onDone: () => void }) {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["scheduled-tasks"] });
-      toast.success("Task scheduled — Open Claude will run it autonomously");
+      toast.success("Task scheduled — Android Agent will run it autonomously");
       onDone();
     },
     onError: (err) => toast.error(err.message),
@@ -122,7 +122,7 @@ function CreateTaskForm({ onDone }: { onDone: () => void }) {
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="sched-prompt">What should Open Claude do?</Label>
+        <Label htmlFor="sched-prompt">What should Android Agent do?</Label>
         <Textarea
           id="sched-prompt"
           value={prompt}
@@ -390,7 +390,7 @@ export function ScheduledView({
             Scheduled
           </DialogTitle>
           <DialogDescription>
-            Schedule autonomous runs — Open Claude executes them with its real tools and stores the
+            Schedule autonomous runs — Android Agent executes them with its real tools and stores the
             results here. Runs fire while the app is open (or via external cron).
           </DialogDescription>
         </DialogHeader>

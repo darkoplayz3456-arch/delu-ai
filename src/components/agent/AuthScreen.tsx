@@ -3,17 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
 import { EASE, scaleIn, springPop, staggerContainer, staggerItem } from "@/lib/motion";
-import {
-  ArrowRight,
-  Loader2,
-  Lock,
-  LogIn,
-  Mail,
-  Sparkles,
-  TerminalSquare,
-  UserPlus,
-  Zap,
-} from "lucide-react";
+import { ArrowRight, Loader2, Lock, LogIn, Mail, Sparkles, UserPlus, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -33,24 +23,42 @@ const item = {
 
 const AUTH_MODE_KEY = "oc-auth-mode";
 
+/** The Android Agent mark — a minimal robot glyph drawn in code (no image, no runtime cost). */
+export function AndroidAgentMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden>
+      {/* antennae */}
+      <path d="M20 14 L24 21" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+      <path d="M44 14 L40 21" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+      {/* head */}
+      <rect x="12" y="21" width="40" height="28" rx="12" fill="currentColor" opacity="0.14" />
+      <rect x="12" y="21" width="40" height="28" rx="12" stroke="currentColor" strokeWidth="3" />
+      {/* eyes */}
+      <circle cx="25" cy="35" r="3.4" fill="currentColor" />
+      <circle cx="39" cy="35" r="3.4" fill="currentColor" />
+      {/* mouth */}
+      <path d="M26 42 h12" stroke="currentColor" strokeWidth="3" strokeLinecap="round" opacity="0.7" />
+    </svg>
+  );
+}
+
 export function AuthSplash() {
   return (
     <div className="flex h-dvh w-full flex-col items-center justify-center gap-4 bg-background">
-      <motion.img
+      <motion.div
         initial={{ scale: 0.85, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         transition={{ duration: 0.3 }}
-        src="/logo.png"
-        alt="Open Claude logo"
-        className="size-16 rounded-2xl shadow-lg"
-      />
+      >
+        <AndroidAgentMark className="size-14 text-primary" />
+      </motion.div>
       <motion.p
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 0.15 }}
-        className="text-sm text-muted-foreground"
+        className="font-mono text-sm text-muted-foreground"
       >
-        Starting Open Claude…
+        booting android agent…
       </motion.p>
       <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />
     </div>
@@ -60,12 +68,12 @@ export function AuthSplash() {
 function BackgroundOrbs() {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
-      <div className="orb orb-a" />
-      <div className="orb orb-b" />
-      {/* oc kit: extra ambient orbs + animated film-grain (decorative) */}
-      <div className="oc-orb oc-anim-float h-[420px] w-[420px] -top-24 -left-24" />
-      <div className="oc-orb-3 oc-anim-float-slow h-[380px] w-[380px] -bottom-32 -right-24" />
+      {/* engineered grid backdrop — sharp, technical, not "AI blob" */}
+      <div className="aa-grid absolute inset-0" />
+      <div className="orb orb-b opacity-70" />
       <div className="oc-noise" />
+      {/* horizon glow line */}
+      <div className="absolute inset-x-0 top-1/3 h-px bg-gradient-to-r from-transparent via-primary/25 to-transparent" />
     </div>
   );
 }
@@ -104,7 +112,7 @@ export function AuthScreen() {
         if (displayName) saveDisplayName(displayName);
       } catch (err) {
         startedRef.current = false;
-        setError(err instanceof Error ? err.message : "Could not start Open Claude — try again");
+        setError(err instanceof Error ? err.message : "Could not start Android Agent — try again");
       } finally {
         setPending(null);
       }
@@ -156,6 +164,28 @@ export function AuthScreen() {
     <div className="relative flex min-h-dvh w-full items-center justify-center overflow-hidden bg-background px-4 py-10">
       <BackgroundOrbs />
 
+      {/* top status strip — the agent is alive before you even sign in */}
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.4, duration: 0.6 }}
+        className="absolute left-4 top-4 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground sm:left-6 sm:top-6"
+      >
+        <span className="relative flex size-1.5">
+          <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400/60" />
+          <span className="relative inline-flex size-1.5 rounded-full bg-emerald-400" />
+        </span>
+        vm online · 12 models · tools armed
+      </motion.div>
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.5, duration: 0.6 }}
+        className="absolute right-4 top-4 hidden font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground sm:right-6 sm:top-6 sm:block"
+      >
+        build apk · exe · jar — host live
+      </motion.div>
+
       <motion.div
         variants={container}
         initial="hidden"
@@ -163,19 +193,18 @@ export function AuthScreen() {
         className="relative z-10 w-full max-w-sm"
       >
         {/* Brand */}
-        <motion.div variants={scaleIn} className="mb-7 flex flex-col items-center gap-3 text-center">
-          <img
-            src="/logo.png"
-            alt="Open Claude logo"
-            className="size-16 rounded-2xl shadow-lg shadow-primary/20"
-          />
+        <motion.div variants={scaleIn} className="mb-8 flex flex-col items-center gap-4 text-center">
+          <div className="relative">
+            <div className="absolute inset-0 -z-10 rounded-full bg-primary/20 blur-2xl" aria-hidden />
+            <AndroidAgentMark className="size-16 text-primary" />
+          </div>
           <div>
-            <h1 className="oc-gradient-text text-3xl font-semibold tracking-tight">Open Claude</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              The open coding agent that plans, codes and ships.
-            </p>
-            <p className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-primary/70">
-              An OpenCode &amp; Claude Code alternative
+            <h1 className="text-3xl font-semibold tracking-tight">
+              Android{" "}
+              <span className="oc-gradient-text">Agent</span>
+            </h1>
+            <p className="mt-2 font-mono text-xs text-muted-foreground">
+              personal · autonomous · armed with a VM
             </p>
           </div>
         </motion.div>
@@ -185,16 +214,20 @@ export function AuthScreen() {
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.15, ease: EASE }}
-          className="rounded-2xl border bg-card/90 p-6 shadow-xl shadow-black/20 backdrop-blur"
+          className="relative rounded-2xl border bg-card/90 p-6 shadow-xl shadow-black/40 backdrop-blur"
         >
+          {/* corner brackets — engineered feel */}
+          <span className="absolute -left-px -top-px size-4 rounded-tl-2xl border-l-2 border-t-2 border-primary/50" aria-hidden />
+          <span className="absolute -bottom-px -right-px size-4 rounded-br-2xl border-b-2 border-r-2 border-primary/50" aria-hidden />
+
           {pending ? (
             <div className="flex flex-col items-center gap-3 py-6" aria-live="polite">
               <Loader2 className="size-6 animate-spin text-primary" aria-hidden />
-              <p className="text-sm font-medium">
-                {pending === "register" ? "Creating your private account…" : "Entering Open Claude…"}
+              <p className="font-mono text-sm font-medium">
+                {pending === "register" ? "creating your private account…" : "waking the agent…"}
               </p>
               <p className="text-xs text-muted-foreground">
-                {pending === "register" ? "Setting up your secure workspace" : "Waking up your workspace"}
+                {pending === "register" ? "setting up your secure workspace" : "connecting to your VM"}
               </p>
             </div>
           ) : mode === "instant" ? (
@@ -214,7 +247,7 @@ export function AuthScreen() {
 
               <motion.div variants={staggerItem} className="space-y-2">
                 <label htmlFor="welcome-name" className="text-sm font-medium">
-                  What should Open Claude call you? <span className="text-muted-foreground">(optional)</span>
+                  What should Android Agent call you? <span className="text-muted-foreground">(optional)</span>
                 </label>
                 <Input
                   id="welcome-name"
@@ -281,8 +314,7 @@ export function AuthScreen() {
                 variants={staggerItem}
                 className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground"
               >
-                <TerminalSquare className="size-3.5 shrink-0" aria-hidden />
-                Plan, code, research, ship — one agent, everything included.
+                Plan, code, research, build, ship — one agent, everything included.
               </motion.p>
             </motion.div>
           ) : (
@@ -425,11 +457,9 @@ export function AuthScreen() {
           )}
         </motion.div>
 
-        {/* Footer credit */}
-        <motion.p variants={item} className="mt-6 text-center text-xs text-muted-foreground">
-          Open Claude &mdash; an <span className="font-medium text-foreground">OpenCode</span> &amp;{" "}
-          <span className="font-medium text-foreground">Claude Code</span> alternative, a{" "}
-          <span className="font-medium text-foreground">PhysiX</span> product
+        {/* Footer */}
+        <motion.p variants={item} className="mt-6 text-center font-mono text-[11px] text-muted-foreground">
+          runs on your own VM · searches the live web · builds real packages
         </motion.p>
         <motion.button
           type="button"

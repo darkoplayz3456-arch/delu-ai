@@ -97,7 +97,7 @@ export function HomeView({
           transition={{ duration: 0.5, ease: "easeOut" }}
           className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary/80 sm:text-[11px]"
         >
-          The open alternative to OpenCode &amp; Claude Code
+          {"{"} your personal autonomous agent {"}"}
         </motion.p>
         <motion.h1
           initial={{ opacity: 0, y: 14 }}
@@ -105,9 +105,9 @@ export function HomeView({
           transition={{ duration: 0.5, ease: "easeOut" }}
           className="oc-gradient-text hero-serif text-center text-4xl leading-[1.08] sm:text-5xl lg:text-[3.4rem]"
         >
-          Create anything
+          Android Agent
           <br />
-          you can imagine
+          Build anything
         </motion.h1>
 
         <motion.div

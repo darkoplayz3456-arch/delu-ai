@@ -1,13 +1,13 @@
 {
-  "name": "Open Claude — Open Coding Agent",
-  "short_name": "Open Claude",
-  "description": "Open Claude by PhysiX: an autonomous open coding agent (an OpenCode & Claude Code alternative) that plans, researches the web, writes and runs code, builds sites, hosts them live and packages ZIPs.",
+  "name": "Android Agent — Personal Autonomous Agent",
+  "short_name": "Android Agent",
+  "description": "Android Agent: your personal autonomous agent that plans, searches the live web, visits and reads sites, runs commands in its own VM, builds APK / EXE / JAR and hosts your workspace live.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0a0a0a",
-  "theme_color": "#0a0a0a",
+  "background_color": "#000000",
+  "theme_color": "#000000",
   "categories": ["productivity", "utilities", "developer"],
   "icons": [
     {

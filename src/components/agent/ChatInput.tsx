@@ -56,7 +56,7 @@ import {
   stopSpeaking,
 } from "@/components/agent/voice-speak";
 import { useSettingsStore, useUiStore } from "@/lib/store";
-import type { AttachmentRef } from "@/lib/types";
+import type { AttachmentRef, CustomProvider } from "@/lib/types";
 import { GlowRing, springSnappy } from "@/lib/motion";
 import { EngineStatus } from "@/components/agent/EngineStatus";
 
@@ -83,6 +83,7 @@ function makeLocalId(): string {
 export function ModelPicker({ compact = false }: { compact?: boolean }) {
   const settings = useSettingsStore((s) => s.settings);
   const setSettings = useSettingsStore((s) => s.setSettings);
+  const customProviders = useSettingsStore((s) => s.customProviders);
   const deepThink = settings.deepThink ?? true;
 
   // Models from a BYOK provider configured in Settings (OpenAI, Claude, etc.).
@@ -94,6 +95,11 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
 
   const pick = (model: string) => setSettings({ model });
   const pickNvidia = (model: string) => setSettings({ provider: "nvidia", model });
+  const pickCustom = (p: CustomProvider, model: string) =>
+    setSettings({ provider: "custom", baseUrl: p.baseUrl, apiKey: p.apiKey, model });
+  const activeCustom = customProviders.find(
+    (p) => settings.provider === "custom" && p.baseUrl === settings.baseUrl,
+  );
 
   return (
     <DropdownMenu>
@@ -154,7 +160,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
           <>
             <DropdownMenuSeparator />
             <DropdownMenuLabel className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              NVIDIA NIM — included on this deployment
+              NVIDIA NIM — included, no key
             </DropdownMenuLabel>
             <div className="oc-scroll max-h-56 overflow-y-auto">
               {NVIDIA_MODELS.map((m) => {
@@ -194,7 +200,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
             <DropdownMenuSeparator />
             <DropdownMenuLabel className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
               {byokProvider === "nvidia"
-                ? "NVIDIA NIM — included on this deployment"
+                ? "NVIDIA NIM — included, no key"
                 : `${PROVIDER_LABELS[byokProvider]} — your key`}
             </DropdownMenuLabel>
             {byokModels.map((id) => {
@@ -212,6 +218,35 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
                 </DropdownMenuItem>
               );
             })}
+          </>
+        )}
+
+        {customProviders.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Your providers
+            </DropdownMenuLabel>
+            {customProviders.map((p) => (
+              <div key={p.id}>
+                <p className="px-2 pt-1.5 text-[11px] font-semibold text-foreground/80">
+                  {p.label}
+                </p>
+                {p.models.map((id) => {
+                  const active = activeCustom?.id === p.id && settings.model === id;
+                  return (
+                    <DropdownMenuItem
+                      key={`${p.id}-${id}`}
+                      onClick={() => pickCustom(p, id)}
+                      className="justify-between gap-2"
+                    >
+                      <span className="truncate text-sm font-medium">{id}</span>
+                      {active && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </div>
+            ))}
           </>
         )}
 
@@ -234,8 +269,9 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-[11px] font-normal leading-snug text-muted-foreground">
-          Open model freedom: GLM + NVIDIA NIM included by default — add an OpenAI,
-          Anthropic, OpenRouter, Groq or DeepSeek key in Settings for their catalogs.
+          Model freedom: GLM + NVIDIA NIM included by default — add an OpenAI,
+          Anthropic, OpenRouter, Groq or DeepSeek key in Settings, or connect your
+          own provider (any OpenAI-compatible URL) under Settings → Your providers.
         </DropdownMenuLabel>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -274,7 +310,7 @@ function PluginsButton() {
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 p-2">
         <p className="px-2 pb-1.5 pt-1 text-xs font-medium text-muted-foreground">
-          Built-in tools — Open Claude uses these automatically
+          Built-in tools — Android Agent uses these automatically
         </p>
         <div className="grid gap-0.5">
           {PLUGINS.map((p) => {
@@ -564,7 +600,7 @@ export function ChatInput({
       /* storage unavailable */
     }
     if (!next) stopSpeaking();
-    toast(next ? "Open Claude will speak replies aloud" : "Voice replies muted");
+    toast(next ? "Android Agent will speak replies aloud" : "Voice replies muted");
   };
 
   const adjustHeight = useCallback(() => {
@@ -713,8 +749,8 @@ export function ChatInput({
               onClick={toggleAutoSpeak}
               aria-label={
                 autoSpeak
-                  ? "Mute Open Claude voice replies"
-                  : "Speak Open Claude replies aloud"
+                  ? "Mute Android Agent voice replies"
+                  : "Speak Android Agent replies aloud"
               }
               aria-pressed={autoSpeak}
             >
@@ -878,7 +914,7 @@ export function ChatInput({
                 className="size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
                 onClick={() => void startRecording()}
                 disabled={transcribing}
-                aria-label={transcribing ? "Transcribing voice" : "Speak to Open Claude"}
+                aria-label={transcribing ? "Transcribing voice" : "Speak to Android Agent"}
               >
                 {transcribing ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden />
@@ -926,8 +962,8 @@ export function ChatInput({
         </GlowRing>
 
         <p className="mt-2 text-center text-[11px] text-muted-foreground">
-          Open Claude plans, researches the live web, writes real files and runs code in
-          its sandbox. An OpenCode &amp; Claude Code alternative.
+          Android Agent plans, researches the live web, visits and reads sites, runs
+          commands in its VM and builds APK · EXE · JAR — then hosts the result.
         </p>
       </div>
     </div>

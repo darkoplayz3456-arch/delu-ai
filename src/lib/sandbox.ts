@@ -10,15 +10,17 @@ import type { SandboxLanguage, SandboxResult } from './types';
 export const WORKSPACE_ROOT = path.join(DATA_ROOT, 'sandbox');
 const PYLIBS_DIR = path.join(WORKSPACE_ROOT, 'pylibs');
 
-// ---------- Open Claude VM (userland toolchain layer) ----------
+// ---------- Android Agent VM (userland toolchain layer) ----------
 // Toolchains live under ~/.openclaude-vm — a persistent, VM-style root owned by
 // the agent. Installed: JDK 17 (jar/apk/mc-mod builds), Android SDK 34
 // (aapt2/d8/apksigner), Gradle 8, Zig (Windows PE .exe cross-compiler).
 // Everything is injected into every sandbox process so the agent can compile
 // for any target out of the box.
-export const VM_ROOT = path.join(os.homedir(), '.openclaude-vm');
+export const VM_ROOT = path.join(os.homedir(), '.android-agent-vm');
 export const VM_TOOLS = path.join(VM_ROOT, 'tools');
-const VM_PROFILE = { ramGb: 16, diskGb: 50 } as const;
+const VM_PROFILE = { ramGb: 32, diskGb: 120 } as const;
+const RUSTUP_HOME = path.join(os.homedir(), '.rustup');
+const CARGO_HOME = path.join(os.homedir(), '.cargo');
 
 let vmEnvCache: Record<string, string> | null = null;
 function vmEnv(): Record<string, string> {
@@ -27,10 +29,19 @@ function vmEnv(): Record<string, string> {
   const sdk = path.join(VM_TOOLS, 'android-sdk');
   const gradle = path.join(VM_TOOLS, 'gradle-8.10.2');
   const zig = path.join(VM_TOOLS, 'zig');
+  const go = path.join(VM_TOOLS, 'go-toolchain');
   const buildTools = path.join(sdk, 'build-tools', '34.0.0');
   const extra: Record<string, string> = {};
   if (existsSync(path.join(jdk, 'bin', 'javac'))) {
     extra.JAVA_HOME = jdk;
+  }
+  if (existsSync(path.join(go, 'bin', 'go'))) {
+    extra.GOROOT = go;
+    extra.GOPATH = path.join(VM_ROOT, 'gopath');
+  }
+  if (existsSync(path.join(CARGO_HOME, 'bin', 'cargo'))) {
+    extra.RUSTUP_HOME = RUSTUP_HOME;
+    extra.CARGO_HOME = CARGO_HOME;
   }
   if (existsSync(path.join(sdk, 'build-tools'))) {
     extra.ANDROID_HOME = sdk;
@@ -45,6 +56,8 @@ function vmEnv(): Record<string, string> {
     existsSync(buildTools) ? buildTools : '',
     existsSync(gradle) ? path.join(gradle, 'bin') : '',
     existsSync(zig) ? zig : '',
+    existsSync(path.join(go, 'bin', 'go')) ? path.join(go, 'bin') : '',
+    existsSync(path.join(CARGO_HOME, 'bin', 'cargo')) ? path.join(CARGO_HOME, 'bin') : '',
     path.join(sdk, 'platform-tools'),
     path.join(sdk, 'cmdline-tools', 'latest', 'bin'),
   ].filter(Boolean);
@@ -100,6 +113,8 @@ export async function vmStatus(): Promise<VmStatus> {
   if (env.ANDROID_HOME) toolchains['android-sdk'] = 'build-tools 34 + platform 34 (aapt2, d8, apksigner)';
   if (env.GRADLE_HOME) toolchains['gradle'] = path.basename(env.GRADLE_HOME);
   if (existsSync(path.join(VM_TOOLS, 'zig', 'zig'))) toolchains['zig'] = '0.13 (C/C++ → Windows PE .exe cross-compiler)';
+  if (env.GOROOT) toolchains['go'] = '1.23 (static binaries, cross-compile GOOS/GOARCH)';
+  if (env.CARGO_HOME) toolchains['rust'] = 'stable (cargo, rustc — native + cross targets)';
   toolchains['node'] = process.version.replace('v', '');
   toolchains['python'] = '3 (system + pip)';
   toolchains['gcc/g++'] = 'host gcc';
@@ -390,7 +405,7 @@ const PKG_NAME_RE = /^[@a-zA-Z0-9][@a-zA-Z0-9._/-]*$/;
 
 /**
  * Streaming shell runner — same policy as runShell, but stdout/stderr chunks
- * are pushed to `onChunk` AS THEY ARRIVE so the Open Claude Computer screen
+ * are pushed to `onChunk` AS THEY ARRIVE so the Android Agent Computer screen
  * shows the command output live. Same block/sudo/timeout rules.
  */
 export async function runShellStreaming(

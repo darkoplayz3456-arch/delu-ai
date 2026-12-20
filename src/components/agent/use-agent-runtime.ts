@@ -20,7 +20,7 @@ import type {
 
 const SANDBOX_TOOLS = new Set(["run_javascript", "run_python", "run_shell", "install_packages"]);
 
-/** Stream handlers extended with the live "Open Claude Computer" delta feed. */
+/** Stream handlers extended with the live "Android Agent Computer" delta feed. */
 type RuntimeStreamHandlers = StreamChatHandlers & {
   onToolDelta?: (toolCallId: string, chunk: string) => void;
 };
@@ -30,7 +30,7 @@ function localId(prefix: string): string {
 }
 
 /**
- * Derives the Open Claude Computer feed entry for a tool call from its parsed
+ * Derives the Android Agent Computer feed entry for a tool call from its parsed
  * arguments and pushes it onto the live screen as "running".
  */
 function computerEventForTool(name: string, a: Record<string, unknown>, id: string): void {
@@ -355,7 +355,7 @@ export function useAgentRuntime() {
                   ),
                 );
 
-                // Open Claude Computer: live screen entry for this tool call.
+                // Android Agent Computer: live screen entry for this tool call.
                 let parsedArgs: Record<string, unknown> = {};
                 try {
                   const parsed: unknown = args ? JSON.parse(args) : {};
@@ -394,12 +394,12 @@ export function useAgentRuntime() {
                 if (SANDBOX_TOOLS.has(toolName)) {
                   const sandboxTool = toolName as "run_javascript" | "run_python" | "run_shell" | "install_packages";
                   ui.pushConsoleEntry(consoleEntryFromToolOutput(sandboxTool, output, ok));
-                  // NOTE: no forced tab switch — the Open Claude Computer screen
+                  // NOTE: no forced tab switch — the Android Agent Computer screen
                   // is the default stage; the Console tab is a click away.
                   ui.bumpWorkspace();
                 }
 
-                // Open Claude Computer: finish the live screen entry, keeping
+                // Android Agent Computer: finish the live screen entry, keeping
                 // streamed output if any, else a truncated slice of the result.
                 const current = ui.computerEvents.find((e) => e.id === toolCallId);
                 ui.updateComputerEvent(toolCallId, {

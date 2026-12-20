@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 /**
- * Live VM diagnostics for the Open Claude runtime — same data the agent's
+ * Live VM diagnostics for the Android Agent runtime — same data the agent's
  * vm_status tool reports: virtualization mode, RAM/disk (profile vs actual
  * host), persistent workspace usage and installed toolchains.
  */

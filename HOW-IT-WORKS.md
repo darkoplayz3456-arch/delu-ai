@@ -1,6 +1,6 @@
-# Frek Ai — How It Works (No API Key Needed)
+# Android Agent — How It Works (No API Key Needed)
 
-> Frek Ai is an autonomous, Manus-style AI agent — **made by Chauhan Muzammil**.
+> Android Agent is an autonomous, Manus-style AI agent — **an independent project**.
 > It plans, researches the live internet, writes and runs real code in a sandbox,
 > installs npm/pip packages, packages ZIPs, and analyzes your files. It works
 > the moment you open it — **no API key required**.
@@ -17,7 +17,7 @@ Most "bring your own key" AI apps are dead on arrival: the user must create
 accounts at OpenAI or Anthropic, generate a secret key, paste it in, and pay
 per token before anything works.
 
-Frek Ai removes that wall by shipping with a **built-in engine**:
+Android Agent removes that wall by shipping with a **built-in engine**:
 
 | Layer | What it does | Key needed? |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ Frek Ai removes that wall by shipping with a **built-in engine**:
 3. For the built-in engine, the server calls `ZAI.create()` from
    `z-ai-web-dev-sdk`. The SDK resolves its own auth (credentials bundled with
    the deployment environment), so the app supplies **zero secrets**.
-4. The SDK's streaming endpoint returns raw SSE bytes. Frek Ai decodes the
+4. The SDK's streaming endpoint returns raw SSE bytes. Android Agent decodes the
    byte stream, splits `data:` frames, parses OpenAI-format chunks and merges
    them into text deltas + tool-call deltas (this is the part that makes
    streamed answers and tool calls appear live in the UI).
@@ -121,7 +121,7 @@ persisted — reopening an old conversation still shows the plan that was used.
 
 ## 4. Accounts: OTP-verified Gmail + alt checker
 
-Frek Ai deliberately makes fake accounts impractical:
+Android Agent deliberately makes fake accounts impractical:
 
 1. **Gmail only** — `/api/auth/otp/*` accepts `@gmail.com` / `@googlemail.com`
    addresses only. Disposable domains are block-listed too.
@@ -187,7 +187,7 @@ Frek Ai deliberately makes fake accounts impractical:
 
 | Provider | Models | Key |
 | --- | --- | --- |
-| **Frek Ai engine** (default) | Auto (GLM) — picked for you | none |
+| **Android Agent engine** (default) | Auto (GLM) — picked for you | none |
 | **GLM (Z.ai API)** | `glm-4.6`, `glm-4.5`, `glm-4.5-air`, `glm-4.5-flash`, `glm-4.5v`, `glm-4-plus`, `glm-4-long`, `glm-4-flash` | Z.ai key |
 | OpenAI | `gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `gpt-4.1-mini`, `o4-mini` | OpenAI key |
 | Anthropic | `claude-sonnet-4-5`, `claude-opus-4-1`, `claude-3-7-sonnet`, `claude-3-5-haiku` | Anthropic key |
@@ -248,10 +248,10 @@ db/uploads/            → stored user uploads
 1. Open the app → create an account (or sign in).
 2. Ask something real: *"Research the top 3 JS frameworks in 2025, then run
    Python to chart their GitHub stars."*
-3. Watch Frek Ai: publish a plan → call `web_search` / `read_web_page` → run
+3. Watch Android Agent: publish a plan → call `web_search` / `read_web_page` → run
    sandbox code → mark steps complete → deliver results with sources.
 4. Open the Files/Console panel to inspect everything it created.
 
 ---
 
-**Frek Ai — made by Chauhan Muzammil.**
+**Android Agent — an independent project.**

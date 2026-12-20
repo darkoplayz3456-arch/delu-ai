@@ -1,4 +1,4 @@
-// Open Claude Plugin System — 100+ integrations the agent operates with the
+// Android Agent Plugin System — 100+ integrations the agent operates with the
 // user's own API keys (Settings → Plugins). Each plugin is a real REST API
 // adapter: actions declare method + path + param placement, the executor
 // injects auth and calls the endpoint. Keyless plugins work instantly.

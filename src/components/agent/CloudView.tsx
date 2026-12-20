@@ -25,7 +25,7 @@ interface HostedSiteView {
 }
 
 /**
- * The Cloud section — every site Open Claude has published, live at its own
+ * The Cloud section — every site Android Agent has published, live at its own
  * /s/<slug> URL. Open, copy the link or take a site down.
  */
 export function CloudView({
@@ -71,7 +71,7 @@ export function CloudView({
             Cloud
           </DialogTitle>
           <DialogDescription>
-            Everything Open Claude has deployed for you — real, live URLs anyone can open.
+            Everything Android Agent has deployed for you — real, live URLs anyone can open.
             Ask the agent to &ldquo;publish the site&rdquo; and it lands here.
           </DialogDescription>
         </DialogHeader>
@@ -94,7 +94,7 @@ export function CloudView({
               <Globe className="mx-auto size-8 text-muted-foreground/40" aria-hidden />
               <p className="mt-3 text-sm font-medium">Nothing in the cloud yet</p>
               <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
-                Build a website in any chat, then ask Open Claude to publish it — it gets a
+                Build a website in any chat, then ask Android Agent to publish it — it gets a
                 permanent link and shows up here.
               </p>
             </div>

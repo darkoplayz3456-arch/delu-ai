@@ -17,15 +17,15 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Open Claude — the open coding agent",
+  title: "Android Agent — your personal autonomous agent",
   description:
-    "Open Claude is an autonomous open coding agent — an OpenCode & Claude Code alternative by PhysiX. It plans, researches the live web, writes and runs code in a sandbox, watches and edits video, packages ZIPs and analyzes your files — no API key required. Instant access, transparent usage metering and flexible plans.",
+    "Android Agent is your personal autonomous agent: it plans, searches the live web, visits and reads sites, runs commands in its own virtual machine, builds APK / EXE / JAR packages, hosts your workspace live and speaks aloud — no API key required. Bring any model: GLM, NVIDIA NIM, or your own provider.",
   manifest: "/manifest.webmanifest",
-  applicationName: "Open Claude",
+  applicationName: "Android Agent",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Open Claude",
+    title: "Android Agent",
   },
   icons: {
     icon: [

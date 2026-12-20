@@ -179,7 +179,7 @@ function ToolTreeRow({
         onClick={() => setExpanded((v) => !v)}
         className="group flex max-w-full items-center gap-2 rounded-lg py-1.5 text-left text-[13.5px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-expanded={expanded}
-        aria-label="Agent activity — expand to see what Open Claude did"
+        aria-label="Agent activity — expand to see what Android Agent did"
       >
         <Zap
           className={cn(
@@ -354,7 +354,7 @@ function ThinkingIndicator() {
       animate={{ opacity: 1, y: 0 }}
       transition={springPop}
       className="flex items-center gap-2 py-1"
-      aria-label="Open Claude is thinking"
+      aria-label="Android Agent is thinking"
     >
       <Sparkles className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       <ShimmerText className="text-[13.5px] font-medium">Thinking&hellip;</ShimmerText>
