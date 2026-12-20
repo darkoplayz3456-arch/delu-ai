@@ -60,25 +60,30 @@ type PyodideLike = {
 };
 
 const PYODIDE_VERSION = '0.27.2';
-const PYODIDE_INDEX = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
 let pyodidePromise: Promise<PyodideLike> | null = null;
 
 async function loadPyodideRuntime(): Promise<PyodideLike> {
   if (!pyodidePromise) {
     pyodidePromise = (async () => {
-      const res = await fetch(`${PYODIDE_INDEX}pyodide.mjs`);
-      if (!res.ok) throw new Error(`pyodide bootstrap failed (HTTP ${res.status})`);
-      const source = await res.text();
-      const tmp = `/tmp/pyodide-${PYODIDE_VERSION}.mjs`;
-      const { writeFile } = await import('fs/promises');
-      await writeFile(tmp, source, 'utf8');
-      // Import OUTSIDE the bundler: a runtime-constructed import() is opaque to
-      // webpack/turbopack, so the /tmp module loads natively in Node.
+      // pyodide is a server-external package (native ESM runtime, wasm assets
+      // in node_modules). Import it OUTSIDE the bundler via a runtime-constructed
+      // import() so Next/Turbopack leaves it untouched.
       const runtimeImport = new Function('specifier', 'return import(specifier);') as (
         s: string,
-      ) => Promise<{ loadPyodide: (opts: { indexURL: string }) => Promise<PyodideLike> }>;
-      const mod = await runtimeImport(`file://${tmp}`);
-      return mod.loadPyodide({ indexURL: PYODIDE_INDEX });
+      ) => Promise<{ loadPyodide: (opts?: Record<string, unknown>) => Promise<PyodideLike> }>;
+      const mod = await runtimeImport('pyodide');
+      // Explicit indexURL: node_modules/pyodide (cwd = /var/task on Vercel).
+      let indexURL: string | undefined;
+      try {
+        const path = await import('node:path');
+        const cwd = process.cwd();
+        const dir = path.join(cwd, 'node_modules', 'pyodide');
+        const { existsSync } = await import('node:fs');
+        if (existsSync(path.join(dir, 'pyodide.asm.wasm'))) {
+          indexURL = `${dir}/`;
+        }
+      } catch { /* fall back to the package's own auto-detection */ }
+      return mod.loadPyodide(indexURL ? { indexURL } : {});
     })().catch((e) => {
       pyodidePromise = null;
       throw e;
