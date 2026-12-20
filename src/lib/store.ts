@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { CustomProvider, ModelSettings, SandboxResult } from "@/lib/types";
 import { authHeaders, storeToken } from "@/lib/auth-token";
-import { getDeviceId } from "@/lib/device";
+import { getDeviceId, getSavedName } from "@/lib/device";
 import { DEFAULT_MODEL_ID } from "@/lib/models";
 
 // ---------------------------------------------------------------------------
@@ -129,7 +129,19 @@ export const useAuthStore = create<AuthStore>()((set) => ({
         headers: authHeaders(),
       });
       const data = await parseAuthResponse(res);
-      set({ user: data.user, status: data.user ? "authed" : "guest" });
+      if (data.user) {
+        set({ user: data.user, status: "authed" });
+        return;
+      }
+      // Dead session (expired cookie, evicted token, Safari 7-day cap) — heal
+      // silently when the device identity is still in storage, so the user
+      // never lands on the auth screen out of nowhere.
+      if (await trySilentReauth()) {
+        const healed = useAuthStore.getState().user;
+        set({ user: healed, status: healed ? "authed" : "guest" });
+        return;
+      }
+      set({ user: null, status: "guest" });
     } catch {
       set({ user: null, status: "guest" });
     }
@@ -178,6 +190,28 @@ export const useAuthStore = create<AuthStore>()((set) => ({
     set({ user: null, status: "guest" });
   },
 }));
+
+/**
+ * Silent re-auth — the fix for the intermittent "sign in error" and
+ * "Could not start a new conversation" failures: whenever a 401 hits but the
+ * anonymous device identity is still in storage, transparently sign in again
+ * (one POST) and keep going. The user is never shown a dead session.
+ */
+export async function trySilentReauth(): Promise<boolean> {
+  const st = useAuthStore.getState();
+  if (st.user) return true;
+  if (st.status === "loading") {
+    // An in-flight boot load may be about to resolve — give it a beat first.
+    await new Promise((r) => setTimeout(r, 400));
+    if (useAuthStore.getState().user) return true;
+  }
+  try {
+    await useAuthStore.getState().deviceSignIn(getSavedName() ?? undefined);
+    return !!useAuthStore.getState().user;
+  } catch {
+    return false;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Usage store (mirrors GET /api/usage) — replaces the old credits economy

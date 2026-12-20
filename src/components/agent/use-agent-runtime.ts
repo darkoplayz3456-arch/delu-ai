@@ -7,6 +7,7 @@ import { streamChat, type StreamChatHandle, type StreamChatHandlers } from "@/li
 import { authHeaders } from "@/lib/auth-token";
 import {
   consoleEntryFromToolOutput,
+  trySilentReauth,
   useUsageStore,
   useSettingsStore,
   useUiStore,
@@ -283,12 +284,31 @@ export function useAgentRuntime() {
         } catch {
           /* storage unavailable — create without a project */
         }
-        const res = await fetch("/api/conversations", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders() },
-          body: JSON.stringify(projectId ? { projectId } : {}),
-        });
-        if (!res.ok) throw new Error("Could not start a new conversation");
+        const create = async (): Promise<Response> =>
+          fetch("/api/conversations", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...authHeaders() },
+            body: JSON.stringify(projectId ? { projectId } : {}),
+          });
+
+        let res: Response;
+        try {
+          res = await create();
+        } catch {
+          // One network retry (cold start / radio hiccup) before giving up.
+          await new Promise((r) => setTimeout(r, 700));
+          res = await create();
+        }
+        // A dead session (expired cookie / evicted token) used to surface as
+        // "Could not start a new conversation" — heal silently, then retry.
+        if (!res.ok && res.status === 401) {
+          if (await trySilentReauth()) res = await create();
+        } else if (!res.ok && res.status >= 500) {
+          // Server cold start (snapshot sync) can transiently 500 — one retry.
+          await new Promise((r) => setTimeout(r, 900));
+          res = await create();
+        }
+        if (!res.ok) throw new Error("Could not start a new conversation — check your connection and try again");
         const data = (await res.json()) as { conversation: ConversationDetail };
         convId = data.conversation.id;
         setConv(convId);

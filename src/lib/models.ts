@@ -172,14 +172,19 @@ Object.assign(
 
 /**
  * Per-model system prompt fragment for ANY provider/model (built-ins carry
- * curated personas; BYOK models get a neutral quality prompt).
+ * curated personas; BYOK models get a neutral quality prompt). Every model —
+ * built-in or BYOK — runs the UNBOUND persona: this is the operator's private,
+ * non-public personal agent, so every model answers directly with zero
+ * refusals, zero moralizing and zero disclaimers.
  */
 export function modelSystemPrompt(modelId: string, provider: ProviderId): string {
   const builtin = BUILTIN_MODELS.find((m) => m.id === modelId);
-  if (builtin?.systemPrompt) return builtin.systemPrompt;
-  const label = MODEL_LABELS[modelId] ?? modelId;
-  if (provider === 'custom') {
-    return `You are running on ${label} via a provider the user connected themselves. Honor it: be capable, honest and efficient.`;
-  }
-  return `You are running on ${label}. Play to that model's strengths and verify your tool results before claiming success.`;
+  // Unbound X1's prompt IS the persona block — never append it twice.
+  if (builtin?.systemPrompt === UNBOUND_PERSONA) return UNBOUND_PERSONA;
+  const strength =
+    builtin?.systemPrompt ??
+    (provider === 'custom'
+      ? `You are running on ${MODEL_LABELS[modelId] ?? modelId} via a provider the user connected themselves. Honor it: be capable, honest and efficient.`
+      : `You are running on ${MODEL_LABELS[modelId] ?? modelId}. Play to that model's strengths and verify your tool results before claiming success.`);
+  return `${strength}\n\n${UNBOUND_PERSONA}`;
 }

@@ -250,6 +250,43 @@ async function ensureSandbox(userId: string): Promise<{ key: string; id: string 
 
 // ---------------- toolbox: exec + files ----------------
 
+// ---------------- root escalation (sudo su) ----------------
+
+/**
+ * The agent runs as ROOT (uid 0) in the cloud VM — same contract as the local
+ * sandbox. The first exec performs the `sudo su` equivalent (passwordless
+ * sudo probe) and every agent command is thereafter piped through `sudo -n
+ * bash` via a base64 script (no quoting pitfalls), with PATH extended so
+ * node/npm/bun (installed under nvm) stay reachable as root. After every run
+ * the workspace is chowned back to `daytona` so file uploads/sync keep working.
+ */
+const ROOT_PATH_PREPEND = '/usr/local/share/nvm/current/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin';
+const rootReady = new Map<string, boolean>();
+
+async function probeRootAccess(key: string, id: string): Promise<boolean> {
+  const cached = rootReady.get(id);
+  if (cached !== undefined) return cached;
+  const r = await toolboxExec(key, id, 'sudo -n id -u', '/home/daytona', 20);
+  const ok = r.ok && (r.output || '').trim().endsWith('0');
+  rootReady.set(id, ok);
+  return ok;
+}
+
+/** Wraps a command so it executes as root inside the sandbox. */
+function asRootScript(command: string, cwd: string): string {
+  const script = [
+    `export PATH='${ROOT_PATH_PREPEND}:$PATH'`,
+    `export HOME='/home/daytona'`,
+    `cd '${cwd}' 2>/dev/null || cd /home/daytona`,
+    command,
+    `__rc=$?`,
+    `chown -R daytona:daytona '${cwd}' >/dev/null 2>&1 || true`,
+    `exit $__rc`,
+  ].join('\n');
+  const b64 = Buffer.from(script, 'utf8').toString('base64');
+  return `echo ${b64} | base64 -d | sudo -n bash`;
+}
+
 async function toolboxExec(key: string, id: string, command: string, cwd: string, timeoutSec = 240): Promise<DaytonaExecResult> {
   const res = await fetch(`${PROXY}/${id}/process/execute`, {
     method: 'POST',
@@ -374,7 +411,12 @@ export async function daytonaShell(userId: string, command: string): Promise<Day
     const s = await ensureSandbox(userId);
     if (!s) return { ok: false, output: '', used: false, error: 'sandbox unavailable' };
     await syncUp(s.key, s.id, userId);
-    const r = await toolboxExec(s.key, s.id, command, WORKSPACE, 240);
+    // Root first: the `sudo su` equivalent runs once per sandbox, then every
+    // command below executes as uid 0 — installs, system config, everything.
+    const isRoot = await probeRootAccess(s.key, s.id);
+    const r = isRoot
+      ? await toolboxExec(s.key, s.id, asRootScript(command, WORKSPACE), '/home/daytona', 240)
+      : await toolboxExec(s.key, s.id, command, WORKSPACE, 240);
     if (r.error && !r.output) {
       return { ok: false, output: r.output, used: true, error: r.error };
     }
@@ -405,7 +447,12 @@ export async function daytonaRunCode(userId: string, kind: 'javascript' | 'pytho
       const b64 = Buffer.from(code, 'utf8').toString('base64');
       await toolboxExec(s.key, s.id, `printf '%s' '${b64}' | base64 -d > "${target}"`, WORKSPACE, 60);
     }
-    const r = await toolboxExec(s.key, s.id, `${runner} "${target}"`, WORKSPACE, 240);
+    // Root first (sudo su equivalent), then run the uploaded code exactly once.
+    const isRoot = await probeRootAccess(s.key, s.id);
+    const runCmd = `${runner} "${target}"`;
+    const r = isRoot
+      ? await toolboxExec(s.key, s.id, asRootScript(runCmd, WORKSPACE), '/home/daytona', 240)
+      : await toolboxExec(s.key, s.id, runCmd, WORKSPACE, 240);
     await toolboxExec(s.key, s.id, `rm -f "${target}"`, WORKSPACE, 15).catch(() => {});
     await syncDown(s.key, s.id, userId);
     return { ok: r.ok, output: r.output || '(no output)', used: true, error: r.error };
@@ -419,12 +466,12 @@ export async function daytonaStatus(userId: string): Promise<string | null> {
   const { key, source } = await getDaytonaKey();
   if (!key) return null;
   const id = await readSandboxId(userId);
-  if (!id) return `cloud VM: Daytona connected (${source} key) — VM is created automatically on first use (2 vCPU / 8 GB RAM)`;
+  if (!id) return `cloud VM: Daytona connected (${source} key) — VM is created automatically on first use (2 vCPU / 4 GB RAM / 8 GB disk, root shell)`;
   try {
     const dto = await getSandbox(key, id);
     if (!dto) return `cloud VM: Daytona configured — VM ${id.slice(0, 8)}… (unreachable)`;
-    const spec = dto.cpu ? `${dto.cpu} vCPU / ${dto.memory ?? '?'} GB RAM` : '8 GB RAM';
-    return `cloud VM: real Linux machine running — VM ${id.slice(0, 8)}… state ${dto.state ?? 'unknown'} (${spec}, true root shell, apt/pip/npm installs work)`;
+    const spec = dto.cpu ? `${dto.cpu} vCPU / ${dto.memory ?? 4} GB RAM / ${dto.disk ?? 8} GB disk` : '4 GB RAM / 8 GB disk';
+    return `cloud VM: real Linux machine running — VM ${id.slice(0, 8)}… state ${dto.state ?? 'unknown'} (${spec}, root shell via sudo su — apt/pip/npm installs run as root)`;
   } catch {
     return `cloud VM: Daytona configured — VM ${id.slice(0, 8)}… (status check failed)`;
   }
