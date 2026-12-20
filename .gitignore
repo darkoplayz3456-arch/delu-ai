@@ -58,3 +58,4 @@ db/uploads
 
 # runtime tool outputs
 tool-results
+upload/
