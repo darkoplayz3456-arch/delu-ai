@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client'
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'fs'
 import path from 'path'
+import { downloadDbTo, isServerless, startDbSync } from './dbsync'
 
 /**
  * Database + shared writable data root.
@@ -9,11 +10,12 @@ import path from 'path'
  * plain sqlite file (db/custom.db). No Neon, no external service, no manual
  * setup: `bun run db:push` and go.
  *
- * Serverless (Vercel): the only writable dir is /tmp, so on cold start we seed
- * the bundled repo snapshot db/custom.db into DELU_DATA_DIR (=/tmp/delu-data)
- * if it is not already there, and point Prisma at that writable copy. Warm
- * instances keep their data; the repo-committed snapshot is the durable
- * baseline that every deployment starts from.
+ * Serverless (Vercel): the only writable dir is /tmp, so on cold start we
+ * seed the bundled repo snapshot db/custom.db into DELU_DATA_DIR
+ * (=/tmp/delu-data) if it is not already there, then pull the LATEST durable
+ * snapshot from the Vercel Blob store (encrypted) before the first query, and
+ * start the write-behind sync loop that flushes changes back. Warm instances
+ * keep their data; the blob store is the durable source of truth.
  */
 export const DATA_ROOT = process.env.DELU_DATA_DIR || path.join(process.cwd(), 'db')
 
@@ -37,12 +39,12 @@ function readEnvFileUrl(): string | undefined {
  * resolves DATABASE_URL from .env like always).
  */
 function resolveServerlessSqlite(): string | undefined {
-  if (!process.env.DELU_DATA_DIR && !process.env.VERCEL) return undefined;
+  if (!isServerless()) return undefined
 
-  const dataDir = DATA_ROOT;
-  const target = path.join(dataDir, 'custom.db');
+  const dataDir = DATA_ROOT
+  const target = path.join(dataDir, 'custom.db')
   try {
-    mkdirSync(dataDir, { recursive: true });
+    mkdirSync(dataDir, { recursive: true })
     if (!existsSync(target)) {
       // Bundled snapshot travels inside the serverless bundle (see
       // outputFileTracingIncludes in next.config). Try the traced path first,
@@ -51,13 +53,13 @@ function resolveServerlessSqlite(): string | undefined {
         path.join(process.cwd(), 'db', 'custom.db'),
         path.join(process.cwd(), '..', 'db', 'custom.db'),
         path.join(process.cwd(), '..', '..', 'db', 'custom.db'),
-      ];
-      const bundled = candidates.find((c) => existsSync(c));
-      if (bundled) copyFileSync(bundled, target);
+      ]
+      const bundled = candidates.find((c) => existsSync(c))
+      if (bundled) copyFileSync(bundled, target)
     }
-    return `file:${target}`;
+    return `file:${target}`
   } catch {
-    return undefined;
+    return undefined
   }
 }
 
@@ -79,10 +81,62 @@ const rawClient = new PrismaClient({
   log: process.env.DELU_QUIET_DB ? ['error'] : ['query'],
 })
 
+// ---------------------------------------------------------------------------
+// Serverless boot: pull the latest durable snapshot BEFORE the first query,
+// then start the write-behind flush loop. The `db` export is a thin proxy so
+// every method/model call awaits boot transparently — call sites keep using
+// `db.user.findUnique(...)` with zero refactor.
+// ---------------------------------------------------------------------------
+let bootPromise: Promise<void> | null = null
+
+function boot(): Promise<void> {
+  if (!bootPromise) {
+    bootPromise = (async () => {
+      if (isServerless()) {
+        const url = resolveDatabaseUrl() ?? ''
+        const localPath = url.startsWith('file:') ? url.slice(5) : ''
+        if (localPath) {
+          const r = await downloadDbTo(localPath).catch(() => 'error' as const)
+          if (process.env.DELU_DEBUG_DB) console.log('[dbsync] boot download:', r)
+          startDbSync(rawClient, localPath)
+        }
+      }
+    })()
+  }
+  return bootPromise
+}
+
+function wrapAwaitingBoot<T>(value: T): unknown {
+  if (typeof value === 'function') {
+    const fn = value as unknown as (...args: unknown[]) => unknown
+    return (...args: unknown[]) => boot().then(() => fn.apply(rawClient, args))
+  }
+  if (value !== null && typeof value === 'object') {
+    return new Proxy(value as object, {
+      get(obj, prop) {
+        const inner = Reflect.get(obj, prop) as unknown
+        if (typeof inner === 'function') {
+          const fn = inner as unknown as (...args: unknown[]) => unknown
+          return (...args: unknown[]) => boot().then(() => fn.apply(obj, args))
+        }
+        return inner === undefined ? undefined : wrapAwaitingBoot(inner)
+      },
+    })
+  }
+  return value
+}
+
+export const db: PrismaClient = new Proxy(rawClient, {
+  get(_target, prop) {
+    if (prop === 'then') return undefined // never a thenable
+    const value = Reflect.get(rawClient as object, prop) as unknown
+    if (value === undefined) return undefined
+    return wrapAwaitingBoot(value)
+  },
+}) as PrismaClient
+
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined
 }
-
-export const db: PrismaClient = globalForPrisma.prisma ?? rawClient
 
 if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = db
