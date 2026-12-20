@@ -15,6 +15,8 @@ export interface StreamChatHandlers {
   onError?: (message: string) => void;
   /** Non-fatal routing notice from the server (e.g. NVIDIA NIM fallback on external deployments). */
   onNotice?: (message: string) => void;
+  /** Fired once when no frames arrive for a while (long installs/builds) so the UI can reassure. */
+  onIdle?: (seconds: number) => void;
   onTitle?: (title: string) => void;
   onUsage?: (messages: number, tokens: number) => void;
   onDone?: (usage?: ChatUsage) => void;
@@ -109,7 +111,21 @@ export function streamChat(
       const decoder = new TextDecoder();
       let buffer = "";
 
+      // Idle watchdog: heartbeats keep frames flowing, but if the stream truly
+      // goes silent (huge silent tool run) reassure the user instead of
+      // leaving a frozen-looking chat that invites a page refresh.
+      let lastFrameAt = Date.now();
+      let idleNotified = false;
+      const idleTimer = setInterval(() => {
+        const idleFor = Math.round((Date.now() - lastFrameAt) / 1000);
+        if (!idleNotified && idleFor >= 30) {
+          idleNotified = true;
+          handlers.onIdle?.(idleFor);
+        }
+      }, 10_000);
+
       const processChunk = (chunk: string) => {
+        lastFrameAt = Date.now();
         buffer += chunk;
         // SSE frames are separated by a blank line
         let sepIdx: number;
@@ -138,8 +154,10 @@ export function streamChat(
       }
       // flush any final buffered frame without a trailing "\n\n"
       if (buffer.trim()) processChunk("\n\n");
+      clearInterval(idleTimer);
       handlers.onDone?.();
     } catch (err) {
+      clearInterval(idleTimer);
       if (err instanceof DOMException && err.name === "AbortError") {
         handlers.onDone?.();
         return;

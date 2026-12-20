@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 import {
   ShimmerText,
   TypingDots,
+  EASE,
   springPop,
 } from "@/lib/motion";
 import { derivePlanFromMessages } from "@/lib/types";
@@ -211,56 +212,129 @@ function PulsingDot({ className }: { className?: string }) {
   );
 }
 
-/** One expanded per-call card: status, one-line args summary, raw output. */
-function ToolCallItem({ call }: { call: ToolCallInfo }) {
+/** Short past-tense verb per category — "ran", "wrote", "searched"… */
+const VERB_BY_CATEGORY: Record<ToolCategory, string> = {
+  command: "ran",
+  write: "wrote",
+  read: "read",
+  "web-search": "searched",
+  "web-read": "visited",
+  think: "thought",
+  image: "generated",
+  agents: "spawned",
+  vm: "checked",
+  plugin: "called",
+  plan: "planned",
+  other: "ran",
+};
+
+/**
+ * One quiet status line — the exact thing the user asked for:
+ *   [terminal logo] ran 'apt-get install gh' · successfully
+ * Click a line (when it has output) to peek at the raw result underneath.
+ */
+function ToolLine({
+  call,
+  streaming,
+  index,
+}: {
+  call: ToolCallInfo;
+  streaming: boolean;
+  index: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const category = categoryOf(call.name);
+  const Icon = CATEGORY_META[category].icon;
+  const verb = VERB_BY_CATEGORY[category];
   const running = isCallRunning(call);
   const error = call.ok === false;
+  const hasOutput = typeof call.result === "string" && call.result.length > 0;
+  const label = useMemo(() => toolCallLabel(call), [call]);
 
   return (
-    <div
-      className={cn(
-        "overflow-hidden rounded-lg border bg-card",
-        error ? "border-[#e5484d]/30 bg-[#e5484d]/[0.04]" : "border-border",
-      )}
+    <motion.div
+      initial={{ opacity: 0, x: -12 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ duration: 0.28, ease: EASE, delay: Math.min(index * 0.045, 0.36) }}
+      className="min-w-0"
     >
-      <div className="flex items-center gap-2 px-3 py-2">
-        <span className="flex size-4 shrink-0 items-center justify-center">
-          {running ? (
-            <PulsingDot />
-          ) : error ? (
-            <X className="size-3 text-[#e5484d]" aria-hidden />
-          ) : (
-            <Check className="size-3 text-muted-foreground/70" aria-hidden />
-          )}
-        </span>
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground/85">
-          {toolCallLabel(call)}
-        </span>
-      </div>
-
-      {running && call.result === undefined && (
-        <div className="border-t border-border px-3 py-1.5 font-mono text-[11px] text-muted-foreground">
-          Working&hellip;
-        </div>
-      )}
-
-      {call.result !== undefined && (
-        <pre
+      <button
+        type="button"
+        onClick={() => hasOutput && setOpen((v) => !v)}
+        className="group/line flex w-full items-center gap-2 rounded-md py-[3px] text-left text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-expanded={open}
+        aria-label={`${verb} ${label} ${running ? "running" : error ? "failed" : "successfully"}${hasOutput ? " — toggle output" : ""}`}
+      >
+        <span
           className={cn(
-            "oc-scroll max-h-64 overflow-auto whitespace-pre-wrap break-words border-t px-3 py-2 font-mono text-[11.5px] leading-relaxed",
-            error
-              ? "border-[#e5484d]/20 bg-[#e5484d]/[0.03] text-[#e5484d]/90"
-              : "border-border text-muted-foreground",
+            "flex size-5 shrink-0 items-center justify-center rounded-[6px] border transition-colors",
+            running
+              ? "border-amber-500/30 bg-amber-500/10 text-amber-500"
+              : error
+                ? "border-destructive/30 bg-destructive/10 text-destructive"
+                : "border-emerald-600/25 bg-emerald-600/10 text-emerald-600 dark:text-emerald-400",
           )}
         >
-          {call.result || "(no output)"}
-        </pre>
-      )}
-    </div>
+          <Icon className="size-3" aria-hidden />
+        </span>
+        <span className="shrink-0 text-muted-foreground/90">{verb}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-foreground/75 group-hover/line:text-foreground/90">
+          <span className="text-muted-foreground/50">&lsquo;</span>
+          {label}
+          <span className="text-muted-foreground/50">&rsquo;</span>
+        </span>
+        <span
+          className={cn(
+            "flex shrink-0 items-center gap-1 text-[12px] tabular-nums",
+            running && "text-foreground/70",
+            error && "text-destructive",
+            !running && !error && "text-emerald-600 dark:text-emerald-400",
+          )}
+        >
+          {running ? (
+            <>
+              <PulsingDot />
+              <span className="oc-shimmer-text">running</span>
+            </>
+          ) : error ? (
+            <>
+              <X className="size-3.5" aria-hidden />
+              failed
+            </>
+          ) : (
+            <>
+              <Check className="size-3.5" aria-hidden />
+              successfully
+            </>
+          )}
+        </span>
+      </button>
+
+      <AnimatePresence initial={false}>
+        {open && hasOutput && (
+          <motion.pre
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.22, ease: "easeOut" }}
+            className={cn(
+              "oc-scroll ml-7 overflow-hidden border-l pl-3 font-mono text-[11.5px] leading-relaxed",
+              error
+                ? "border-destructive/25 text-destructive/90"
+                : "border-border text-muted-foreground",
+            )}
+          >
+            <span className="block max-h-56 overflow-auto whitespace-pre-wrap break-words py-1">
+              {call.result || "(no output)"}
+            </span>
+          </motion.pre>
+        )}
+      </AnimatePresence>
+    </motion.div>
   );
 }
 
-/** One grouped activity row: icon + count label, expands into per-call cards. */
+/** One activity group: small groups show every line openly; big ones collapse. */
 function ActivityRow({
   group,
   streaming,
@@ -272,6 +346,17 @@ function ActivityRow({
   const meta = CATEGORY_META[group.category];
   const Icon = meta.icon;
   const running = group.calls.some(isCallRunning);
+  const OPEN_THRESHOLD = 4;
+
+  if (group.calls.length <= OPEN_THRESHOLD) {
+    return (
+      <div className="space-y-px">
+        {group.calls.map((tc, i) => (
+          <ToolLine key={tc.id} call={tc} streaming={streaming} index={i} />
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div className="min-w-0">
@@ -309,9 +394,9 @@ function ActivityRow({
             transition={{ duration: 0.22, ease: "easeOut" }}
             className="overflow-hidden"
           >
-            <div className="ml-[7px] mt-1 space-y-1.5 border-l border-border pl-3">
-              {group.calls.map((tc) => (
-                <ToolCallItem key={tc.id} call={tc} />
+            <div className="ml-[7px] mt-1 space-y-px border-l border-border pl-3">
+              {group.calls.map((tc, i) => (
+                <ToolLine key={tc.id} call={tc} streaming={streaming} index={i} />
               ))}
             </div>
           </motion.div>
@@ -631,6 +716,12 @@ export function ChatMessages({
   const [stickToBottom, setStickToBottom] = useState(true);
   const [showJumpDown, setShowJumpDown] = useState(false);
   const [showJumpUp, setShowJumpUp] = useState(false);
+  // Ref mirror so the scroll handler can widen the stick threshold while the
+  // model is reasoning without re-creating the callback every frame.
+  const isThinkingRef = useRef(false);
+  useEffect(() => {
+    isThinkingRef.current = isThinking;
+  }, [isThinking]);
 
   const plan = useMemo(() => derivePlanFromMessages(messages), [messages]);
 
@@ -650,15 +741,36 @@ export function ChatMessages({
     const el = containerRef.current;
     if (!el) return;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setStickToBottom(distance < 150);
+    // While the agent is reasoning, the thought text grows every frame — stay
+    // pinned even if the user drifted a bit further up than usual.
+    const threshold = isThinkingRef.current ? 360 : 150;
+    setStickToBottom(distance < threshold);
     setShowJumpDown(distance > 150);
     setShowJumpUp(el.scrollTop > 400);
   }, []);
 
-  // Keep pinned to the bottom while streaming, unless the user scrolled up.
+  // Keep pinned to the bottom while streaming (delta frames, tool activity,
+  // reasoning growth) — unless the user deliberately scrolled away.
+  const lastScrollAt = useRef(0);
   useEffect(() => {
-    if (stickToBottom) scrollToBottom();
+    if (!stickToBottom) return;
+    // Throttle instant jumps to one per animation frame; every ~700ms upgrade
+    // to a smooth glide so long streams feel alive instead of jittery.
+    const now = Date.now();
+    const smooth = now - lastScrollAt.current > 700;
+    lastScrollAt.current = now;
+    const raf = requestAnimationFrame(() => scrollToBottom(smooth));
+    return () => cancelAnimationFrame(raf);
   }, [messages, isStreaming, isThinking, stickToBottom, scrollToBottom]);
+
+  // Discrete moments (a new message lands, thinking starts/ends) always glide.
+  const prevCount = useRef(messages.length);
+  useEffect(() => {
+    if (messages.length !== prevCount.current) {
+      prevCount.current = messages.length;
+      if (stickToBottom) scrollToBottom(true);
+    }
+  }, [messages.length, stickToBottom, scrollToBottom]);
 
   // Voice: when a run finishes, speak the final assistant reply (if auto-speak is on).
   const wasStreaming = useRef(false);

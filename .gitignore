@@ -63,3 +63,11 @@ upload/
 # local runtime logs
 vm-setup.log
 watchdog.log
+prisma/schema.postgres.bak
+
+# local db service artifacts
+mini-services/pglite-vm/data/
+mini-services/pglite-vm/bun.lock
+mini-services/neon-proxy/*.pem
+mini-services/neon-proxy/proxy.log
+mini-services/pglite-vm/pglite.log

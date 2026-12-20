@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import {
   BrainCircuit,
   Check,
+  CloudCog,
   Download,
   Eye,
   EyeOff,
@@ -1019,6 +1020,148 @@ interface TokenRow {
   createdAt: string;
 }
 
+// ---------------------------------------------------------------------------
+// Cloud sandbox — optional real Linux VM provider (Daytona-compatible API)
+// ---------------------------------------------------------------------------
+
+function CloudSandboxCard() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [source, setSource] = useState<string>("none");
+  const [key, setKey] = useState("");
+  const [showKey, setShowKey] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const res = await fetch("/api/vm/daytona", { headers: authHeaders() });
+        if (!res.ok) return;
+        const data = (await res.json()) as { enabled?: boolean; source?: string };
+        if (live) {
+          setEnabled(!!data.enabled);
+          setSource(data.source ?? "none");
+        }
+      } catch {
+        /* offline */
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const save = async () => {
+    if (!key.trim()) {
+      toast.error("Paste a Daytona API key first");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch("/api/vm/daytona", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ apiKey: key.trim() }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string; source?: string };
+      if (!res.ok || !data.ok) {
+        toast.error(data.error ?? "Could not save the key");
+        return;
+      }
+      setEnabled(true);
+      setSource("db");
+      setKey("");
+      toast.success("Cloud sandbox connected — the agent will use a real cloud Linux VM");
+    } catch {
+      toast.error("Network error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clear = async () => {
+    setBusy(true);
+    try {
+      await fetch("/api/vm/daytona", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ clear: true }),
+      });
+      setEnabled(false);
+      setSource("none");
+      toast.success("Cloud sandbox disconnected");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className={cn("rounded-xl border p-3", CARD)}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className={cn("text-sm font-medium", TEXT)}>
+              Real cloud Linux VM (Daytona-compatible)
+            </p>
+            <p className={cn("mt-0.5 text-xs leading-relaxed", TEXT_MUTED)}>
+              Optional. When set, shell/code tools run in a true cloud VM with root,
+              apt and real Node/Python — perfect for serverless deployments. Without
+              it, the built-in VM and cloud interpreter are used.
+            </p>
+          </div>
+          <span
+            className={cn(
+              "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium",
+              enabled === null
+                ? "bg-[#26262a] text-[#9d9da4]"
+                : enabled
+                  ? "bg-emerald-500/15 text-emerald-400"
+                  : "bg-[#26262a] text-[#9d9da4]",
+            )}
+          >
+            {enabled === null ? "checking…" : enabled ? `active (${source})` : "not configured"}
+          </span>
+        </div>
+
+        <div className="mt-3 flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Input
+              type={showKey ? "text" : "password"}
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder="Paste Daytona API key (dtn_…)"
+              className={cn("h-10 pr-10 font-mono text-xs", FIELD)}
+              aria-label="Daytona API key"
+              autoComplete="off"
+            />
+            <button
+              type="button"
+              onClick={() => setShowKey((v) => !v)}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#6e6e76] hover:text-[#ececee]"
+              aria-label={showKey ? "Hide key" : "Show key"}
+              tabIndex={-1}
+            >
+              {showKey ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+            </button>
+          </div>
+          <Button onClick={save} disabled={busy || !key.trim()} className={cn("h-10 shrink-0", BTN_PRIMARY)}>
+            {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Check className="size-4" aria-hidden />}
+            Test &amp; save
+          </Button>
+          {enabled && (
+            <Button variant="outline" onClick={clear} disabled={busy} className={cn("h-10 shrink-0", BTN_OUTLINE)}>
+              Disconnect
+            </Button>
+          )}
+        </div>
+        <p className={cn("mt-2 text-[11px] leading-relaxed", TEXT_MUTED)}>
+          Get a key at daytona.io → API Keys. The key is stored for this deployment only.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function LocalComputerCard() {
   const [pcs, setPcs] = useState<PcRow[] | null>(null);
   const [available, setAvailable] = useState(true);
@@ -1426,6 +1569,15 @@ function SettingsForm() {
           delay={0.16}
         >
           <LocalComputerCard />
+        </Section>
+
+        <Section
+          icon={CloudCog}
+          title="Cloud sandbox"
+          description="Optionally give the agent a real cloud Linux VM (true root + apt + real runtimes) for deployments without a built-in VM."
+          delay={0.18}
+        >
+          <CloudSandboxCard />
         </Section>
       </div>
 

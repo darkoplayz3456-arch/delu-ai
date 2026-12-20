@@ -43,6 +43,7 @@ import HomeView from "@/components/agent/HomeView";
 import ArtifactPanel from "@/components/agent/ArtifactPanel";
 import AuthScreen, { AuthSplash } from "@/components/agent/AuthScreen";
 import { SettingsDialog } from "@/components/agent/SettingsDialog";
+import { DocsDialog } from "@/components/agent/DocsDialog";
 import { UsageDialog } from "@/components/agent/UsageDialog";
 import { PlansDialog } from "@/components/agent/PlansDialog";
 import { PluginsView } from "@/components/agent/PluginsView";
@@ -297,7 +298,7 @@ function ChatAppInner() {
               delay={0.2}
               className="shrink-0 pb-2 text-center text-[11px] text-muted-foreground"
             >
-              Android Agent &mdash; your personal autonomous agent
+              PhysiX — Android Agent · owned by Chauhan Muzammil
             </Reveal>
           </>
         )}
@@ -366,6 +367,7 @@ function ChatAppInner() {
       </Sheet>
 
       <SettingsDialog />
+      <DocsDialog />
       <UsageDialog />
       <PlansDialog />
       <PluginsView />

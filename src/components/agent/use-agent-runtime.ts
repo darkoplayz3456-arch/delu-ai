@@ -169,8 +169,12 @@ export function useAgentRuntime() {
 
   const setStreaming = useCallback((streaming: boolean) => {
     isStreamingRef.current = streaming;
+    // Publish streaming state for the PWA controller: the service worker must
+    // never force-reload the page mid-run (that was the "chat reset" bug).
+    (window as typeof window & { __physixRuntime?: { streaming: boolean } }).__physixRuntime =
+      { streaming };
     setIsStreaming(streaming);
-  }, []);
+  }, [setIsStreaming]);
 
   /** Fetches the authoritative conversation detail and applies it if still active. */
   const refetchDetail = useCallback(
@@ -421,6 +425,12 @@ export function useAgentRuntime() {
               },
               onNotice: (message) => {
                 toast.message("Routing", { description: message, duration: 6000 });
+              },
+              onIdle: (seconds) => {
+                toast.info("Still working", {
+                  description: `A long operation is running (${seconds}s so far) — installs and builds can take a few minutes. The chat will continue automatically.`,
+                  duration: 8000,
+                });
               },
               onTitle: (t) => {
                 setTitle(t);

@@ -21,6 +21,7 @@ import {
 } from './sandbox';
 import { nativeExecAvailable, wsWrite, userDiskRoot, syncDbToDisk, syncDiskToDb } from './workspace';
 import { vmExec, vmRunNodeFile, vmRunPython, vmInstallPackages } from './vmshell';
+import { daytonaShell, daytonaRunCode, daytonaStatus } from './daytona';
 import { vmReadText, vmList, vmAllRows, vmWriteFile } from './vmfs';
 import { AGENT_SKILLS, findSkills, skillsByCategory } from './skills';
 import { callPlugin, listEnabledPlugins } from './plugin-executor';
@@ -99,6 +100,7 @@ export const TOOLS: ToolDef[] = [
     name: 'run_shell',
     description:
       'Run a bash command inside your full Linux VM (Debian 13, you are ROOT uid 0, cwd = workspace root, up to 10 minutes). The VM ships with a professional toolchain ALREADY INSTALLED: gcc/g++/make/cmake/meson, python3+pip, node+npm+typescript, php/ruby/lua, gh (GitHub CLI), git, ffmpeg, imagemagick, ripgrep/fd/fzf/jq/yq/sqlite3/htop/p7zip/aria2, nmap, apktool/jadx/dex2jar/binwalk (reverse engineering), mingw-w64 (Windows .exe cross-compiler), plus JDK 17 + Maven + Gradle + Android SDK 34 + Zig/Go/Rust at /opt. ' +
+      'BATCH related commands with && into ONE call (budget: ≤5 calls per task, 10 max) — e.g. `apt-get update -qq && apt-get install -y gh && gh --version`. ' +
       'Use it for: apt-get install (anything else), builds (APK/JAR/EXE), git clone, curl/wget downloads, file analysis, package installs. ' +
       'Prefer install_packages for plain npm/pip libraries. Destructive host-level commands are blocked; ' +
       'piped curl|sh is blocked for safety (download then inspect, then execute instead).',
@@ -689,6 +691,12 @@ The user watches a live activity feed of everything you do. Before EVERY tool ca
 - "Starting the dev server on port 3100 so you can click around…"
 - "Running the build to verify everything compiles…"
 NEVER call tools silently, and never batch a wall of silent calls. While researching, say what you are looking for and what you found between steps ("First two sources disagree on X — checking the official changelog directly"). Research is a story you tell out loud, not a black box.
+
+SHELL COMMAND BUDGET (HARD RULE — the user watches every line, spam is unacceptable):
+- BATCH related shell work into ONE run_shell call using && or ; and short echo markers between steps. Installing a CLI or tool = 1-2 calls total (e.g. "apt-get update -qq && apt-get install -y gh && gh --version").
+- Budget: at most 5 run_shell calls for a normal task, 10 ONLY when a genuine multi-stage build requires it. Running dozens of commands for one install is a catastrophic failure mode — if you ever approach 10, STOP, rethink, and batch harder.
+- NEVER re-run a probe/verify command whose output you already have. Trust prior output; chain instead of repeating.
+- If a download/build would take over ~2 minutes, start it DETACHED (nohup … >/tmp/job.log 2>&1 &) and poll later with "tail -5 /tmp/job.log" — never block the whole turn on one long download.
 
 ====================
 6) YOUR TOOLBELT — REAL TOOLS, REAL EFFECTS
@@ -1398,12 +1406,14 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
       }
       case 'vm_status': {
         const s = await vmStatus();
+        const dt = ctx.userId ? await daytonaStatus(ctx.userId).catch(() => null) : null;
         const lines = [
           `Android Agent VM — live status`,
           `virtualization: ${s.virtualization}`,
           `workspace: ${s.workspaceRoot} (persistent, survives restarts) — used ${s.disk.workspaceUsedGb} GB`,
           `RAM: profile ${s.ram.profileGb} GB · host ${s.ram.hostTotalGb} GB total / ${s.ram.hostFreeGb} GB free`,
           `disk: profile ${s.disk.profileGb} GB · host ${s.disk.hostTotalGb} GB total / ${s.disk.hostFreeGb} GB free`,
+          ...(dt ? [dt] : []),
           `toolchains:`,
           ...Object.entries(s.toolchains).map(([k, v]) => `  - ${k}: ${v}`),
         ];
@@ -1417,13 +1427,19 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           r = await withTimeout(runCode('javascript', String(args.code ?? ''), { hostWorkspace: root }), TOOL_TIMEOUT_MS, 'JavaScript execution');
           if (ctx.userId) await syncDiskToDb(ctx.userId, Date.now() - (r.durationMs + 1500));
         } else {
-          // Cloud VM: real V8 via an isolated context with the VFS fs shim.
-          const scratch = `.agent-run-${randomBytes(4).toString('hex')}.js`;
-          const w = await vmWriteFile(ctx.userId ?? '', scratch, String(args.code ?? ''));
-          if (!w.ok) return { ok: false, output: `Cloud VM write failed: ${w.error}` };
-          const out = await withTimeout(vmRunNodeFile(ctx.userId ?? '', scratch), 30_000, 'JavaScript execution (cloud VM)');
-          await vmExec(ctx.userId ?? '', `rm ${scratch}`).catch(() => {});
-          r = { ok: !/\[node\] .*Error|timed out/i.test(out), stdout: out, stderr: '', durationMs: 0 };
+          // Preferred cloud path: REAL Node.js in a Daytona cloud VM when configured.
+          const dt = ctx.userId ? await withTimeout(daytonaRunCode(ctx.userId, 'javascript', String(args.code ?? '')), 180_000, 'JavaScript execution (cloud VM)') : { ok: false, output: '', used: false, error: 'no user' };
+          if (dt.used) {
+            r = { ok: dt.ok, stdout: dt.output, stderr: dt.error ?? '', durationMs: 0 };
+          } else {
+            // Cloud VM: real V8 via an isolated context with the VFS fs shim.
+            const scratch = `.agent-run-${randomBytes(4).toString('hex')}.js`;
+            const w = await vmWriteFile(ctx.userId ?? '', scratch, String(args.code ?? ''));
+            if (!w.ok) return { ok: false, output: `Cloud VM write failed: ${w.error}` };
+            const out = await withTimeout(vmRunNodeFile(ctx.userId ?? '', scratch), 30_000, 'JavaScript execution (cloud VM)');
+            await vmExec(ctx.userId ?? '', `rm ${scratch}`).catch(() => {});
+            r = { ok: !/\[node\] .*Error|timed out/i.test(out), stdout: out, stderr: '', durationMs: 0 };
+          }
         }
         const delta = await diffWorkspace(snap, ctx.userId);
         return { ok: r.ok, output: truncateToolOutput(formatSandboxForTool(r) + formatWorkspaceDelta(delta)) };
@@ -1436,9 +1452,15 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           r = await withTimeout(runCode('python', String(args.code ?? ''), { hostWorkspace: root }), TOOL_TIMEOUT_MS, 'Python execution');
           if (ctx.userId) await syncDiskToDb(ctx.userId, Date.now() - (r.durationMs + 1500));
         } else {
-          const out = await withTimeout(vmRunPython(ctx.userId ?? '', String(args.code ?? '')), 120_000, 'Python execution (cloud VM)');
-          const failed = /Traceback|bootstrap failed/i.test(out);
-          r = { ok: !failed, stdout: out, stderr: '', durationMs: 0 };
+          // Preferred cloud path: REAL CPython in a Daytona cloud VM when configured.
+          const dt = ctx.userId ? await withTimeout(daytonaRunCode(ctx.userId, 'python', String(args.code ?? '')), 180_000, 'Python execution (cloud VM)') : { ok: false, output: '', used: false, error: 'no user' };
+          if (dt.used) {
+            r = { ok: dt.ok, stdout: dt.output, stderr: dt.error ?? '', durationMs: 0 };
+          } else {
+            const out = await withTimeout(vmRunPython(ctx.userId ?? '', String(args.code ?? '')), 120_000, 'Python execution (cloud VM)');
+            const failed = /Traceback|bootstrap failed/i.test(out);
+            r = { ok: !failed, stdout: out, stderr: '', durationMs: 0 };
+          }
         }
         const delta = await diffWorkspace(snap, ctx.userId);
         return { ok: r.ok, output: truncateToolOutput(formatSandboxForTool(r) + formatWorkspaceDelta(delta)) };
@@ -1455,19 +1477,26 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
             : await withTimeout(runShell(cmd, { hostWorkspace: root }), TOOL_TIMEOUT_MS, 'Shell command');
           if (ctx.userId) await syncDiskToDb(ctx.userId, started - 500);
         } else {
-          // Cloud VM shell — full interpreter over the persistent virtual disk.
-          const started = Date.now();
-          const res = ctx.userId
-            ? await withTimeout(vmExec(ctx.userId, cmd), TOOL_TIMEOUT_MS, 'VM shell command')
-            : { ok: false, output: 'Sign in to use the VM shell' };
-          const blocked = /Blocked: this command could damage the host/i.test(res.output);
-          r = {
-            ok: res.ok && !blocked,
-            stdout: res.output,
-            stderr: blocked ? res.output : '',
-            durationMs: Date.now() - started,
-            error: blocked ? res.output : undefined,
-          };
+          // Preferred cloud path: a REAL Daytona cloud Linux VM (when configured)
+          // — true root, apt, real runtimes. Falls back to the interpreter VM.
+          const dt = ctx.userId ? await withTimeout(daytonaShell(ctx.userId, cmd), TOOL_TIMEOUT_MS, 'Cloud VM shell command') : { ok: false, output: '', used: false, error: 'no user' };
+          if (dt.used) {
+            r = { ok: dt.ok, stdout: dt.output, stderr: dt.error ?? '', durationMs: 0 };
+          } else {
+            // Cloud VM shell — full interpreter over the persistent virtual disk.
+            const started = Date.now();
+            const res = ctx.userId
+              ? await withTimeout(vmExec(ctx.userId, cmd), TOOL_TIMEOUT_MS, 'VM shell command')
+              : { ok: false, output: 'Sign in to use the VM shell' };
+            const blocked = /Blocked: this command could damage the host/i.test(res.output);
+            r = {
+              ok: res.ok && !blocked,
+              stdout: res.output,
+              stderr: blocked ? res.output : '',
+              durationMs: Date.now() - started,
+              error: blocked ? res.output : undefined,
+            };
+          }
         }
         const delta = await diffWorkspace(snap, ctx.userId);
         return { ok: r.ok, output: truncateToolOutput(formatSandboxForTool(r) + formatWorkspaceDelta(delta)) };

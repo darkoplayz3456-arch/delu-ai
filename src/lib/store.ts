@@ -394,6 +394,8 @@ export function consoleEntryFromToolOutput(
 interface UiStore {
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
+  docsOpen: boolean;
+  setDocsOpen: (open: boolean) => void;
   pluginsOpen: boolean;
   setPluginsOpen: (open: boolean) => void;
   creditsOpen: boolean;
@@ -427,6 +429,8 @@ interface UiStore {
 export const useUiStore = create<UiStore>()((set) => ({
   settingsOpen: false,
   setSettingsOpen: (open) => set({ settingsOpen: open }),
+  docsOpen: false,
+  setDocsOpen: (open) => set({ docsOpen: open }),
   pluginsOpen: false,
   setPluginsOpen: (open) => set({ pluginsOpen: open }),
   creditsOpen: false,

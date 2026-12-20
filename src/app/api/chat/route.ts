@@ -155,6 +155,17 @@ export async function POST(req: NextRequest) {
       });
       if (titleUpdated) send({ type: 'title', title: titleUpdated });
 
+      // SSE heartbeat: comment frames every 15s keep proxies/browsers from
+      // killing the connection during long silent tool runs (installs, builds).
+      const heartbeat = setInterval(() => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(`: hb ${Date.now()}\n\n`));
+        } catch {
+          closed = true;
+        }
+      }, 15_000);
+
       try {
         await runAgent({
           settings,
@@ -218,6 +229,7 @@ export async function POST(req: NextRequest) {
           /* ignore persistence errors */
         }
         await db.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } }).catch(() => {});
+        clearInterval(heartbeat);
         closed = true;
         try {
           controller.close();

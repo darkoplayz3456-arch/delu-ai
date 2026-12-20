@@ -1292,8 +1292,9 @@ export function ChatInput({
         </GlowRing>
 
         <p className={cn("mt-2 text-center text-[11px]", TEXT_MUTED)}>
-          Android Agent plans, researches the live web, visits and reads sites, runs
+          PhysiX plans, researches the live web, visits and reads sites, runs
           commands in its VM and builds APK · EXE · JAR — then hosts the result.
+          Owned by Chauhan Muzammil.
         </p>
       </div>
     </div>

@@ -243,3 +243,13 @@ model PluginKey {
   @@unique([userId, pluginId])
   @@schema("delu")
 }
+
+// Deployment-wide settings (key/value). Used for infra-level config such as
+// the Daytona cloud-sandbox API key when it isn't provided via environment.
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+
+  @@schema("delu")
+}

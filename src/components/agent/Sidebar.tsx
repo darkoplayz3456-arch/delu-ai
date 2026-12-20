@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
   Activity,
+  BookOpen,
   Bot,
   ChevronDown,
   Clock,
@@ -280,6 +281,11 @@ export function Sidebar({
       >
         <NavItem icon={Clock} label="Scheduled" onClick={() => setScheduledOpen(true)} />
         <NavItem icon={Cloud} label="Cloud" onClick={() => setCloudOpen(true)} />
+        <NavItem
+          icon={BookOpen}
+          label="Documentation"
+          onClick={() => useUiStore.getState().setDocsOpen(true)}
+        />
         <NavItem
           icon={Plug}
           label="Plugins"
