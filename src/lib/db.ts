@@ -100,7 +100,7 @@ function boot(): Promise<void> {
           syncedLocalPath = localPath
           const r = await downloadDbTo(localPath).catch(() => 'error' as const)
           if (process.env.DELU_DEBUG_DB) console.log('[dbsync] boot download:', r)
-          startDbSync(rawClient, localPath)
+          startDbSync(rawClient, localPath, r === 'empty')
         }
       }
     })()

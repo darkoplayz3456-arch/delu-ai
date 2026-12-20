@@ -18,7 +18,7 @@ import type { PrismaClient } from '@prisma/client'
 
 const DB_BLOB_PATH = 'sqlite/custom.db'
 const MAGIC = 'PDB1'
-const SYNC_INTERVAL_MS = 15_000
+const SYNC_INTERVAL_MS = 5_000
 
 let lastPushedMtime = 0
 let pushInFlight = false
@@ -108,6 +108,11 @@ export async function downloadDbTo(target: string): Promise<'downloaded' | 'empt
   } catch {
     return 'error'
   }
+}
+
+/** Ask for a flush as soon as the poller ticks (used after big writes). */
+export function markDbDirty(): void {
+  lastPushedMtime = 0
 }
 
 /** Folds WAL into the main file so a file read sees every committed row. */
@@ -209,15 +214,16 @@ export function maybeRefresh(db: PrismaClient, localPath: string): void {
  * Starts the write-behind sync loop for a serverless instance. The loop
  * uploads whenever the DB file's mtime moved since the last successful push.
  */
-export function startDbSync(db: PrismaClient, localPath: string): void {
+export function startDbSync(db: PrismaClient, localPath: string, seedOnly = false): void {
   if (!process.env.BLOB_READ_WRITE_TOKEN || timer) return
   try {
     lastPushedMtime = statSync(localPath).mtimeMs
   } catch {
     lastPushedMtime = 0
   }
-  // Push a freshly-seeded snapshot so the blob exists on first boot ever.
-  void flushDb(db, localPath)
+  // Push an initial snapshot ONLY when the store has never seen one — a stale
+  // instance must never overwrite the durable copy with bundled seed data.
+  if (seedOnly) void flushDb(db, localPath)
   timer = setInterval(() => {
     try {
       const m = statSync(localPath).mtimeMs
