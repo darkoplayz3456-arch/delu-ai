@@ -10,6 +10,7 @@ import {
   clearedCookieOptions,
   createSession,
   destroySession,
+  ensureUserRow,
   getSessionUser,
   hashPassword,
   sessionCookieOptions,
@@ -106,27 +107,19 @@ async function authDevicePOST(req: NextRequest) {
 
   let user;
   try {
+    // Upsert by email — idempotent on every instance and adopts the legacy
+    // user id when the account already exists anywhere in the fleet.
     const existing = await db.user.findUnique({ where: { email } });
-    if (existing) {
+    user = await ensureUserRow({
+      email,
       // Adopt a display name the first time it is offered (keep the older one otherwise).
-      user = await db.user.update({
-        where: { id: existing.id },
-        data: { name: existing.name ?? name },
-      });
-    } else {
-      user = await db.user.create({
-        data: {
-          email,
-          name,
-          passwordHash: hashPassword(randomBytes(24).toString('hex')),
-        },
-      });
-    }
+      name: existing?.name ?? name,
+    });
   } catch {
     return NextResponse.json({ error: 'Could not create your workspace — try again' }, { status: 500 });
   }
 
-  const { token, expiresAt } = await createSession(user.id);
+  const { token, expiresAt } = createSession(user);
   const res = NextResponse.json({
     user: {
       id: user.id,
@@ -167,7 +160,7 @@ async function authLoginPOST(req: NextRequest) {
     return NextResponse.json({ error: 'Wrong email or password' }, { status: 401 });
   }
 
-  const { token, expiresAt } = await createSession(user.id);
+  const { token, expiresAt } = createSession(user);
   const res = NextResponse.json({
     user: { id: user.id, email: user.email, name: user.name, plan: user.plan ?? 'FREE' },
     token,
@@ -229,14 +222,12 @@ async function authRegisterPOST(req: NextRequest) {
 
   let user;
   try {
-    user = await db.user.create({
-      data: { email, name, passwordHash: hashPassword(password) },
-    });
+    user = await ensureUserRow({ email, name, passwordHash: hashPassword(password) });
   } catch {
     return NextResponse.json({ error: 'Could not create your account — try again' }, { status: 500 });
   }
 
-  const { token, expiresAt } = await createSession(user.id);
+  const { token, expiresAt } = createSession(user);
   const res = NextResponse.json({
     user: { id: user.id, email: user.email, name: user.name, plan: user.plan ?? 'FREE' },
     token,
@@ -277,7 +268,14 @@ async function conversationsPOST(req: NextRequest) {
   } catch {
     /* empty body is fine */
   }
-  const conversation = await db.conversation.create({ data: { title, userId: user.id, projectId } });
+  const conversation = await db.conversation.create({
+    data: { title, userId: user.id, projectId },
+    // The user row lives on whatever instance minted the session — guarantee
+    // the FK target exists HERE before inserting (multi-instance safe).
+  }).catch(async () => {
+    await ensureUserRow({ email: user.email });
+    return db.conversation.create({ data: { title, userId: user.id, projectId } });
+  });
   return NextResponse.json({ conversation: { ...conversation, messages: [] } }, { status: 201 });
 }
 
