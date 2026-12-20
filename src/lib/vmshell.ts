@@ -72,9 +72,12 @@ async function loadPyodideRuntime(): Promise<PyodideLike> {
       const tmp = `/tmp/pyodide-${PYODIDE_VERSION}.mjs`;
       const { writeFile } = await import('fs/promises');
       await writeFile(tmp, source, 'utf8');
-      const mod = (await import(/* webpackIgnore: true */ `file://${tmp}`)) as {
-        loadPyodide: (opts: { indexURL: string }) => Promise<PyodideLike>;
-      };
+      // Import OUTSIDE the bundler: a runtime-constructed import() is opaque to
+      // webpack/turbopack, so the /tmp module loads natively in Node.
+      const runtimeImport = new Function('specifier', 'return import(specifier);') as (
+        s: string,
+      ) => Promise<{ loadPyodide: (opts: { indexURL: string }) => Promise<PyodideLike> }>;
+      const mod = await runtimeImport(`file://${tmp}`);
       return mod.loadPyodide({ indexURL: PYODIDE_INDEX });
     })().catch((e) => {
       pyodidePromise = null;
