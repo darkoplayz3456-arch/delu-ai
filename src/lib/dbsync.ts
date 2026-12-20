@@ -23,6 +23,12 @@ const SYNC_INTERVAL_MS = 15_000
 let lastPushedMtime = 0
 let pushInFlight = false
 let timer: ReturnType<typeof setInterval> | null = null
+// When we last took a local snapshot (download at boot / own flush). Remote
+// snapshots newer than this are worth merging in.
+let snapshotTakenAt = 0
+let lastRefreshCheckAt = 0
+let refreshInFlight = false
+const REFRESH_TTL_MS = 8_000
 
 export function isServerless(): boolean {
   return Boolean(process.env.DELU_DATA_DIR || process.env.VERCEL)
@@ -61,15 +67,30 @@ async function fetchLatestBlob(): Promise<Buffer | null> {
     const listing = await list({ prefix: DB_BLOB_PATH, limit: 5 })
     if (!listing.blobs.length) return null
     const res = await get(DB_BLOB_PATH, { access: 'private', useCache: false, token: process.env.BLOB_READ_WRITE_TOKEN })
-    if (!res) return null
+    if (!res || res.statusCode !== 200 || !res.stream) return null
     const chunks: Buffer[] = []
-    for await (const chunk of res.stream) {
-      chunks.push(Buffer.from(chunk as ArrayBuffer))
+    const reader = res.stream.getReader()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done || !value) break
+      chunks.push(Buffer.from(value))
     }
     return decryptDb(Buffer.concat(chunks))
   } catch (e) {
     if (process.env.DELU_DEBUG_DB) console.warn('[dbsync] fetch blob failed:', e instanceof Error ? e.message : e)
     return null
+  }
+}
+
+/** True when another instance pushed a snapshot after we took ours. */
+async function remoteNewerThan(tsMs: number): Promise<boolean> {
+  try {
+    const listing = await list({ prefix: DB_BLOB_PATH, limit: 5 })
+    const match = listing.blobs.find((b) => b.pathname === DB_BLOB_PATH) ?? listing.blobs[0]
+    if (!match) return false
+    return new Date(match.uploadedAt).getTime() > tsMs
+  } catch {
+    return false
   }
 }
 
@@ -147,6 +168,7 @@ async function flushDb(db: PrismaClient, localPath: string): Promise<void> {
       token: process.env.BLOB_READ_WRITE_TOKEN,
     })
     lastPushedMtime = statSync(localPath).mtimeMs
+    snapshotTakenAt = Date.now()
   } catch (e) {
     console.warn('[dbsync] flush failed:', e instanceof Error ? e.message : e)
   } finally {
@@ -154,6 +176,35 @@ async function flushDb(db: PrismaClient, localPath: string): Promise<void> {
   }
 }
 
+/**
+ * Called opportunistically (every DB touch). At most once per REFRESH_TTL_MS,
+ * checks whether another instance uploaded a newer snapshot and union-merges
+ * it into the local DB — so stale instances converge within seconds instead
+ * of serving minutes-old data.
+ */
+export function maybeRefresh(db: PrismaClient, localPath: string): void {
+  if (!process.env.BLOB_READ_WRITE_TOKEN || refreshInFlight || pushInFlight) return
+  const now = Date.now()
+  if (now - lastRefreshCheckAt < REFRESH_TTL_MS) return
+  lastRefreshCheckAt = now
+  refreshInFlight = true
+  void (async () => {
+    try {
+      if (await remoteNewerThan(snapshotTakenAt)) {
+        await checkpoint(db)
+        await mergeRemoteInto(db, localPath)
+        snapshotTakenAt = Date.now()
+        // The merge touched the file — do not let the mtime poller mistake it
+        // for a local write and echo the snapshot back.
+        try { lastPushedMtime = statSync(localPath).mtimeMs } catch { /* ignore */ }
+      }
+    } catch {
+      /* best-effort */
+    } finally {
+      refreshInFlight = false
+    }
+  })()
+}
 /**
  * Starts the write-behind sync loop for a serverless instance. The loop
  * uploads whenever the DB file's mtime moved since the last successful push.

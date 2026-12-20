@@ -1,7 +1,7 @@
 import { PrismaClient } from '@prisma/client'
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'fs'
 import path from 'path'
-import { downloadDbTo, isServerless, startDbSync } from './dbsync'
+import { downloadDbTo, isServerless, startDbSync, maybeRefresh } from './dbsync'
 
 /**
  * Database + shared writable data root.
@@ -88,6 +88,7 @@ const rawClient = new PrismaClient({
 // `db.user.findUnique(...)` with zero refactor.
 // ---------------------------------------------------------------------------
 let bootPromise: Promise<void> | null = null
+let syncedLocalPath = ''
 
 function boot(): Promise<void> {
   if (!bootPromise) {
@@ -96,6 +97,7 @@ function boot(): Promise<void> {
         const url = resolveDatabaseUrl() ?? ''
         const localPath = url.startsWith('file:') ? url.slice(5) : ''
         if (localPath) {
+          syncedLocalPath = localPath
           const r = await downloadDbTo(localPath).catch(() => 'error' as const)
           if (process.env.DELU_DEBUG_DB) console.log('[dbsync] boot download:', r)
           startDbSync(rawClient, localPath)
@@ -106,10 +108,17 @@ function boot(): Promise<void> {
   return bootPromise
 }
 
+/** Boot + opportunistic convergence with the durable snapshot (debounced). */
+function touch(): Promise<void> {
+  void boot()
+  if (syncedLocalPath) maybeRefresh(rawClient, syncedLocalPath)
+  return bootPromise ?? Promise.resolve()
+}
+
 function wrapAwaitingBoot<T>(value: T): unknown {
   if (typeof value === 'function') {
     const fn = value as unknown as (...args: unknown[]) => unknown
-    return (...args: unknown[]) => boot().then(() => fn.apply(rawClient, args))
+    return (...args: unknown[]) => touch().then(() => fn.apply(rawClient, args))
   }
   if (value !== null && typeof value === 'object') {
     return new Proxy(value as object, {
@@ -117,7 +126,7 @@ function wrapAwaitingBoot<T>(value: T): unknown {
         const inner = Reflect.get(obj, prop) as unknown
         if (typeof inner === 'function') {
           const fn = inner as unknown as (...args: unknown[]) => unknown
-          return (...args: unknown[]) => boot().then(() => fn.apply(obj, args))
+          return (...args: unknown[]) => touch().then(() => fn.apply(obj, args))
         }
         return inner === undefined ? undefined : wrapAwaitingBoot(inner)
       },
