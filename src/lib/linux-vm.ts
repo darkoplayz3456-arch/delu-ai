@@ -210,6 +210,7 @@ function baseSpawnEnv(): NodeJS.ProcessEnv {
     HOME: process.env.HOME ?? '/home/z',
     VM_FS: VM_BASE_FS,
     VM_DEVFILES: path.join(VM_DIR, 'devfiles'),
+    NODE_ENV: process.env.NODE_ENV ?? 'development',
     NO_COLOR: '1',
   };
 }

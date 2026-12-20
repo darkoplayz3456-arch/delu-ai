@@ -37,30 +37,60 @@ interface DocSection {
 }
 
 function H({ children }: { children: React.ReactNode }) {
-  return <h3 className={cn("text-sm font-semibold tracking-tight", TEXT)}>{children}</h3>;
+  return (
+    <motion.h3
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35, ease: EASE }}
+      className={cn("text-sm font-semibold tracking-tight", TEXT)}
+    >
+      {children}
+    </motion.h3>
+  );
 }
 
 function P({ children }: { children: React.ReactNode }) {
-  return <p className={cn("text-[13px] leading-relaxed", TEXT_SECONDARY)}>{children}</p>;
+  return (
+    <motion.p
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35, delay: 0.04, ease: EASE }}
+      className={cn("text-[13px] leading-relaxed", TEXT_SECONDARY)}
+    >
+      {children}
+    </motion.p>
+  );
 }
 
 function Row({ k, v }: { k: string; v: string }) {
   return (
-    <div className={cn("flex items-start justify-between gap-3 rounded-lg px-3 py-2", CARD)}>
+    <motion.div
+      initial={{ opacity: 0, x: -12 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ duration: 0.35, delay: 0.08, ease: EASE }}
+      whileHover={{ x: 2 }}
+      className={cn("flex items-start justify-between gap-3 rounded-lg px-3 py-2", CARD)}
+    >
       <span className={cn("shrink-0 text-xs font-medium", TEXT)}>{k}</span>
       <span className={cn("text-right text-xs leading-relaxed", TEXT_MUTED)}>{v}</span>
-    </div>
+    </motion.div>
   );
 }
 
 function Bullets({ items }: { items: string[] }) {
   return (
     <ul className="space-y-1.5">
-      {items.map((it) => (
-        <li key={it} className={cn("flex items-start gap-2 text-[13px] leading-relaxed", TEXT_SECONDARY)}>
+      {items.map((it, i) => (
+        <motion.li
+          key={it}
+          initial={{ opacity: 0, x: -8 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.3, delay: 0.1 + Math.min(i * 0.03, 0.3), ease: EASE }}
+          className={cn("flex items-start gap-2 text-[13px] leading-relaxed", TEXT_SECONDARY)}
+        >
           <span className="mt-2 size-1 shrink-0 rounded-full bg-[#6e6e76]" aria-hidden />
           <span>{it}</span>
-        </li>
+        </motion.li>
       ))}
     </ul>
   );
@@ -68,9 +98,14 @@ function Bullets({ items }: { items: string[] }) {
 
 function Code({ children }: { children: string }) {
   return (
-    <pre className={cn("oc-scroll overflow-x-auto rounded-lg p-3 font-mono text-[12px] leading-relaxed", CARD, TEXT_SECONDARY)}>
+    <motion.pre
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35, delay: 0.12, ease: EASE }}
+      className={cn("oc-scroll overflow-x-auto rounded-lg p-3 font-mono text-[12px] leading-relaxed", CARD, TEXT_SECONDARY)}
+    >
       {children}
-    </pre>
+    </motion.pre>
   );
 }
 
@@ -99,11 +134,18 @@ const SECTIONS: DocSection[] = [
             { icon: Users, t: "Sub-agents" },
             { icon: Rocket, t: "1-click hosting" },
             { icon: Zap, t: "Free models" },
-          ].map(({ icon: Icon, t }) => (
-            <div key={t} className={cn("flex items-center gap-2 rounded-lg px-3 py-2", CARD)}>
+          ].map(({ icon: Icon, t }, i) => (
+            <motion.div
+              key={t}
+              initial={{ opacity: 0, scale: 0.92 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.35, delay: 0.15 + i * 0.05, ease: EASE }}
+              whileHover={{ y: -2 }}
+              className={cn("flex items-center gap-2 rounded-lg px-3 py-2", CARD)}
+            >
               <Icon className="size-3.5 shrink-0 text-[#9d9da4]" aria-hidden />
               <span className={cn("text-xs font-medium", TEXT)}>{t}</span>
-            </div>
+            </motion.div>
           ))}
         </div>
       </div>
@@ -344,7 +386,12 @@ export function DocsDialog() {
         {open && (
           <div className="flex h-[min(78dvh,640px)] min-h-0 flex-col">
             {/* Header */}
-            <div className="shrink-0 border-b border-[#26262a] px-5 py-4">
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, ease: EASE }}
+              className="shrink-0 border-b border-[#26262a] px-5 py-4"
+            >
               <div className="flex items-center gap-2.5">
                 <span className="flex size-8 items-center justify-center rounded-lg border border-[#26262a] bg-[#1a1a1d] text-[#9d9da4]">
                   <BookOpen className="size-4" aria-hidden />
@@ -356,7 +403,7 @@ export function DocsDialog() {
                   </p>
                 </div>
               </div>
-            </div>
+            </motion.div>
 
             {/* Body: nav + content */}
             <div className="flex min-h-0 flex-1">
@@ -371,6 +418,8 @@ export function DocsDialog() {
                       initial={{ opacity: 0, x: -8 }}
                       animate={{ opacity: 1, x: 0 }}
                       transition={{ duration: 0.3, delay: i * 0.03, ease: EASE }}
+                      whileHover={{ x: 3 }}
+                      whileTap={{ scale: 0.98 }}
                       onClick={() => setActive(s.id)}
                       className={cn(
                         "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -385,9 +434,14 @@ export function DocsDialog() {
                     </motion.button>
                   );
                 })}
-                <div className={cn("mt-3 border-t border-[#26262a] px-2.5 pt-3 text-[10px] leading-relaxed", TEXT_MUTED)}>
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.5, delay: 0.45 }}
+                  className={cn("mt-3 border-t border-[#26262a] px-2.5 pt-3 text-[10px] leading-relaxed", TEXT_MUTED)}
+                >
                   PhysiX — owned by Chauhan Muzammil
-                </div>
+                </motion.div>
               </nav>
 
               <div ref={bodyRef} className="oc-scroll min-w-0 flex-1 overflow-y-auto px-5 py-4">

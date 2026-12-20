@@ -62,7 +62,14 @@ import {
 } from "@/components/agent/voice-speak";
 import { useSettingsStore, useUiStore } from "@/lib/store";
 import type { AttachmentRef, CustomProvider, ProviderId } from "@/lib/types";
-import { GlowRing, springSnappy } from "@/lib/motion";
+import {
+  fadeIn,
+  GlowRing,
+  springPop,
+  springSnappy,
+  staggerContainer,
+  staggerItem,
+} from "@/lib/motion";
 import { EngineStatus } from "@/components/agent/EngineStatus";
 
 // ---------------------------------------------------------------------------
@@ -174,6 +181,8 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
   const setSettings = useSettingsStore((s) => s.setSettings);
   const customProviders = useSettingsStore((s) => s.customProviders);
   const deepThink = settings.deepThink ?? true;
+  // Animation-only UI state: drives the model-picker chevron rotation.
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const activeLabel =
     MODEL_LABELS[settings.model] ??
@@ -195,10 +204,13 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
   );
 
   return (
-    <DropdownMenu>
+    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <DropdownMenuTrigger asChild>
-        <button
+        <MotionButton
           type="button"
+          whileHover={{ scale: 1.03 }}
+          whileTap={{ scale: 0.97 }}
+          transition={springSnappy}
           className={cn(
             "flex h-8 max-w-[240px] items-center gap-2 rounded-full px-2.5 outline-none transition-colors",
             HOVER_SURFACE,
@@ -224,8 +236,15 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
               Free
             </span>
           )}
-          <ChevronDown className={cn("size-3.5 shrink-0", TEXT_MUTED)} aria-hidden />
-        </button>
+          <motion.span
+            aria-hidden
+            className="inline-flex shrink-0"
+            animate={{ rotate: menuOpen ? 180 : 0 }}
+            transition={springSnappy}
+          >
+            <ChevronDown className={cn("size-3.5 shrink-0", TEXT_MUTED)} aria-hidden />
+          </motion.span>
+        </MotionButton>
       </DropdownMenuTrigger>
 
       <DropdownMenuContent
@@ -363,9 +382,12 @@ function ComposerPill({
   ariaLabel: string;
 }) {
   return (
-    <button
+    <MotionButton
       type="button"
       onClick={onClick}
+      whileHover={{ scale: 1.03 }}
+      whileTap={{ scale: 0.95 }}
+      transition={springSnappy}
       className={cn(
         "flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[13px] transition-colors outline-none",
         TEXT_SECONDARY,
@@ -375,7 +397,7 @@ function ComposerPill({
       aria-label={ariaLabel}
     >
       {children}
-    </button>
+    </MotionButton>
   );
 }
 
@@ -398,12 +420,18 @@ function PluginsButton() {
         <p className={cn("px-2 pb-1.5 pt-1 text-xs font-medium", TEXT_SECONDARY)}>
           Built-in tools — Android Agent uses these automatically
         </p>
-        <div className="grid gap-0.5">
+        <motion.div
+          className="grid gap-0.5"
+          initial="hidden"
+          animate="show"
+          variants={staggerContainer(0.03, 0.02)}
+        >
           {PLUGINS.map((p) => {
             const Icon = p.icon;
             return (
-              <div
+              <motion.div
                 key={p.name}
+                variants={fadeIn}
                 className="flex items-start gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-[#232327]"
               >
                 <span
@@ -420,10 +448,10 @@ function PluginsButton() {
                   </span>
                   <span className={cn("block truncate text-[11px]", TEXT_MUTED)}>{p.desc}</span>
                 </span>
-              </div>
+              </motion.div>
             );
           })}
-        </div>
+        </motion.div>
       </PopoverContent>
     </Popover>
   );
@@ -1052,54 +1080,92 @@ export function ChatInput({
             if (e.dataTransfer.files?.length) void uploadFiles(e.dataTransfer.files);
           }}
         >
-          {dragging && (
-            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[24px] border-2 border-dashed border-[#333338] bg-[#17171a]/90 text-sm font-medium text-[#ececee]">
-              Drop files to attach
-            </div>
-          )}
+          <AnimatePresence>
+            {dragging && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.98 }}
+                transition={{ duration: 0.18, ease: "easeOut" }}
+                className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[24px] border-2 border-dashed border-[#333338] bg-[#17171a]/90 text-sm font-medium text-[#ececee]"
+              >
+                Drop files to attach
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-          {/* top action row — projects, plugins … voice, attach */}
-          <div className="flex items-center gap-1 px-3 pt-3">
-            <ProjectPickerButton />
-            <PluginsButton />
+          {/* top action row — projects, plugins … voice, attach (staggered entrance) */}
+          <motion.div
+            className="flex items-center gap-1 px-3 pt-3"
+            initial="hidden"
+            animate="show"
+            variants={staggerContainer(0.05, 0.05)}
+          >
+            <motion.div className="flex items-center" variants={staggerItem}>
+              <ProjectPickerButton />
+            </motion.div>
+            <motion.div className="flex items-center" variants={staggerItem}>
+              <PluginsButton />
+            </motion.div>
             <div className="min-w-0 flex-1" />
-            <button
-              type="button"
-              onClick={toggleAutoSpeak}
-              className={cn(
-                "flex size-8 shrink-0 items-center justify-center rounded-full transition-colors outline-none",
-                TEXT_SECONDARY,
-                HOVER_SURFACE,
-                "hover:text-[#ececee]",
-              )}
-              aria-label={
-                autoSpeak
-                  ? "Mute Android Agent voice replies"
-                  : "Speak Android Agent replies aloud"
-              }
-              aria-pressed={autoSpeak}
-            >
-              {autoSpeak ? (
-                <Volume2 className="size-4" aria-hidden />
-              ) : (
-                <VolumeX className="size-4" aria-hidden />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isStreaming}
-              className={cn(
-                "flex size-8 shrink-0 items-center justify-center rounded-full transition-colors outline-none disabled:opacity-50",
-                TEXT_SECONDARY,
-                HOVER_SURFACE,
-                "hover:text-[#ececee]",
-              )}
-              aria-label="Attach files"
-            >
-              <Plus className="size-[18px]" aria-hidden />
-            </button>
-          </div>
+            <motion.div className="flex items-center" variants={staggerItem}>
+              <MotionButton
+                type="button"
+                onClick={toggleAutoSpeak}
+                whileHover={{ scale: 1.08 }}
+                whileTap={{ scale: 0.92 }}
+                transition={springSnappy}
+                className={cn(
+                  "flex size-8 shrink-0 items-center justify-center rounded-full transition-colors outline-none",
+                  TEXT_SECONDARY,
+                  HOVER_SURFACE,
+                  "hover:text-[#ececee]",
+                )}
+                aria-label={
+                  autoSpeak
+                    ? "Mute Android Agent voice replies"
+                    : "Speak Android Agent replies aloud"
+                }
+                aria-pressed={autoSpeak}
+              >
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key={autoSpeak ? "voice-on" : "voice-off"}
+                    className="inline-flex"
+                    initial={{ scale: 0.5, opacity: 0, rotate: -30 }}
+                    animate={{ scale: 1, opacity: 1, rotate: 0 }}
+                    exit={{ scale: 0.5, opacity: 0, rotate: 30 }}
+                    transition={springSnappy}
+                  >
+                    {autoSpeak ? (
+                      <Volume2 className="size-4" aria-hidden />
+                    ) : (
+                      <VolumeX className="size-4" aria-hidden />
+                    )}
+                  </motion.span>
+                </AnimatePresence>
+              </MotionButton>
+            </motion.div>
+            <motion.div className="flex items-center" variants={staggerItem}>
+              <MotionButton
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isStreaming}
+                whileHover={{ scale: 1.1 }}
+                whileTap={{ scale: 0.9 }}
+                transition={springSnappy}
+                className={cn(
+                  "flex size-8 shrink-0 items-center justify-center rounded-full transition-colors outline-none disabled:opacity-50",
+                  TEXT_SECONDARY,
+                  HOVER_SURFACE,
+                  "hover:text-[#ececee]",
+                )}
+                aria-label="Attach files"
+              >
+                <Plus className="size-[18px]" aria-hidden />
+              </MotionButton>
+            </motion.div>
+          </motion.div>
 
           {/* attachment chips */}
           <AnimatePresence>
@@ -1110,11 +1176,26 @@ export function ChatInput({
                 exit={{ opacity: 0, height: 0 }}
                 className="flex flex-wrap gap-2 px-3 pt-3"
               >
-                {attachments.map((a) => {
+                <AnimatePresence>
+                {attachments.map((a, i) => {
                   const att = a.attachment;
                   return (
-                    <span
+                    <motion.span
                       key={a.localId}
+                      initial={{ opacity: 0, scale: 0.8, y: 8 }}
+                      animate={{
+                        opacity: 1,
+                        scale: 1,
+                        y: 0,
+                        transition: { ...springPop, delay: Math.min(i * 0.04, 0.4) },
+                      }}
+                      exit={{
+                        opacity: 0,
+                        scale: 0.8,
+                        y: 4,
+                        transition: { duration: 0.16, ease: "easeOut" },
+                      }}
+                      whileHover={{ y: -2 }}
                       className="group relative flex h-14 items-center gap-2 rounded-xl border border-[#26262a] bg-[#1a1a1d] pl-2 pr-7"
                     >
                       {att?.kind === "image" ? (
@@ -1153,17 +1234,21 @@ export function ChatInput({
                           <span className="text-[11px] text-[#9d9da4]">attached</span>
                         )}
                       </span>
-                      <button
+                      <MotionButton
                         type="button"
                         onClick={() => removeAttachment(a.localId)}
+                        whileHover={{ scale: 1.15 }}
+                        whileTap={{ scale: 0.85 }}
+                        transition={springSnappy}
                         className="absolute right-1 top-1 flex size-5 items-center justify-center rounded-full bg-[#26262a] text-[#9d9da4] transition-colors hover:text-[#ececee]"
                         aria-label={`Remove ${att?.name ?? "attachment"}`}
                       >
                         <X className="size-3" aria-hidden />
-                      </button>
-                    </span>
+                      </MotionButton>
+                    </motion.span>
                   );
                 })}
+                </AnimatePresence>
               </motion.div>
             )}
           </AnimatePresence>
@@ -1185,9 +1270,23 @@ export function ChatInput({
             onClick={adjustHeight}
           />
 
-          {/* bottom action row — model, console, voice, send */}
+          {/* bottom action row — model, char count, console, voice, send */}
           <div className="flex items-center gap-1 px-3 pb-3 pt-1">
             <ModelPicker compact />
+
+            <AnimatePresence>
+              {draft.length > 0 && (
+                <motion.span
+                  initial={{ opacity: 0, y: 3 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, transition: { duration: 0.15 } }}
+                  className={cn("shrink-0 text-[11px] tabular-nums", TEXT_MUTED)}
+                  aria-hidden
+                >
+                  {draft.length}
+                </motion.span>
+              )}
+            </AnimatePresence>
 
             <div className="min-w-0 flex-1" />
 
@@ -1205,12 +1304,15 @@ export function ChatInput({
             />
 
             {/* Live console jump */}
-            <button
+            <MotionButton
               type="button"
               onClick={() => {
                 useUiStore.getState().setArtifactTab("console");
                 useUiStore.getState().setArtifactPanelOpen(true);
               }}
+              whileHover={{ scale: 1.08 }}
+              whileTap={{ scale: 0.92 }}
+              transition={springSnappy}
               className={cn(
                 "flex size-9 shrink-0 items-center justify-center rounded-full transition-colors outline-none",
                 TEXT_SECONDARY,
@@ -1220,12 +1322,14 @@ export function ChatInput({
               aria-label="Open live console"
             >
               <Terminal className="size-[18px]" aria-hidden />
-            </button>
+            </MotionButton>
 
             {recording ? (
-              <button
+              <MotionButton
                 type="button"
                 onClick={stopRecording}
+                whileTap={{ scale: 0.9 }}
+                transition={springSnappy}
                 className="flex size-9 shrink-0 items-center justify-center rounded-full text-red-500 transition-colors hover:bg-red-500/10 hover:text-red-400 outline-none"
                 aria-label="Stop voice capture"
               >
@@ -1236,12 +1340,15 @@ export function ChatInput({
                   />
                   <Square className="relative size-3 fill-current" aria-hidden />
                 </span>
-              </button>
+              </MotionButton>
             ) : (
-              <button
+              <MotionButton
                 type="button"
                 onClick={() => void startRecording()}
                 disabled={transcribing}
+                whileHover={{ scale: 1.08 }}
+                whileTap={{ scale: 0.92 }}
+                transition={springSnappy}
                 className={cn(
                   "flex size-9 shrink-0 items-center justify-center rounded-full transition-colors outline-none",
                   TEXT_SECONDARY,
@@ -1255,7 +1362,7 @@ export function ChatInput({
                 ) : (
                   <Mic className="size-[18px]" aria-hidden />
                 )}
-              </button>
+              </MotionButton>
             )}
 
             {isStreaming ? (
@@ -1276,6 +1383,8 @@ export function ChatInput({
                 disabled={!canSend}
                 aria-label="Send message"
                 className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#ececee] text-black shadow-md transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-[#e0763c]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#17171a] disabled:bg-[#26262a] disabled:text-[#6e6e76] disabled:shadow-none"
+                initial={{ rotate: canSend ? -12 : 0 }}
+                animate={{ rotate: 0, transition: springPop }}
                 whileHover={{ scale: 1.06 }}
                 whileTap={{ scale: 0.9 }}
                 transition={springSnappy}
@@ -1291,11 +1400,15 @@ export function ChatInput({
         </div>
         </GlowRing>
 
-        <p className={cn("mt-2 text-center text-[11px]", TEXT_MUTED)}>
+        <motion.p
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.5, delay: 0.35, ease: "easeOut" }}
+          className={cn("mt-2 text-center text-[11px]", TEXT_MUTED)}>
           PhysiX plans, researches the live web, visits and reads sites, runs
           commands in its VM and builds APK · EXE · JAR — then hosts the result.
           Owned by Chauhan Muzammil.
-        </p>
+        </motion.p>
       </div>
     </div>
   );

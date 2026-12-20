@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { GlowRing, slideInLeft, springSnappy } from "@/lib/motion";
+import { GlowRing, scaleIn, slideInLeft, springSnappy } from "@/lib/motion";
 import {
   ArrowLeft,
   Check,
@@ -269,40 +269,63 @@ export function PluginsView() {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Plug className="size-4.5 text-primary" aria-hidden />
-            <span className="text-lg font-semibold">Plugins</span>
-            <Badge variant="secondary" className="ml-1">
-              100+ integrations
-            </Badge>
-          </DialogTitle>
-          <DialogDescription>
-            Connect the tools Android Agent operates for you. Your keys stay on your account.
-          </DialogDescription>
-        </DialogHeader>
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, ease: "easeOut" }}
+        >
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Plug className="size-4.5 text-primary" aria-hidden />
+              <span className="text-lg font-semibold">Plugins</span>
+              <Badge variant="secondary" className="ml-1">
+                100+ integrations
+              </Badge>
+            </DialogTitle>
+            <DialogDescription>
+              Connect the tools Android Agent operates for you. Your keys stay on your account.
+            </DialogDescription>
+          </DialogHeader>
+        </motion.div>
 
         {plugin ? (
           // ------------------------ Detail / auth view ------------------------
           <>
-            <div className="flex items-center justify-between">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="-ml-2 h-7 px-2 text-muted-foreground hover:text-foreground"
-                onClick={backToList}
-              >
-                <ArrowLeft className="size-3.5" aria-hidden />
-                All plugins
-              </Button>
-            </div>
+            <motion.div
+              initial={{ opacity: 0, x: -10 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={springSnappy}
+              className="flex items-center justify-between"
+            >
+              <motion.span whileHover={{ x: -2 }} whileTap={{ scale: 0.96 }} className="inline-flex">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="-ml-2 h-7 px-2 text-muted-foreground hover:text-foreground"
+                  onClick={backToList}
+                >
+                  <ArrowLeft className="size-3.5" aria-hidden />
+                  All plugins
+                </Button>
+              </motion.span>
+            </motion.div>
 
             <ScrollArea className="min-h-0 flex-1 pr-2">
-              <div className="space-y-4 py-1">
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ ...springSnappy, delay: 0.04 }}
+                className="space-y-4 py-1"
+              >
                 <div className="flex items-start gap-3">
-                  <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10">
+                  <motion.span
+                    initial={{ scale: 0.5, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ ...springSnappy, delay: 0.08 }}
+                    className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10"
+                  >
                     <PluginIcon name={plugin.icon} className="size-5 text-primary" />
-                  </span>
+                  </motion.span>
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
                       {plugin.name}
@@ -336,20 +359,29 @@ export function PluginsView() {
                       What Android Agent can do with it
                     </p>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {plugin.actions.map((a) => (
-                        <span
+                      {plugin.actions.map((a, i) => (
+                        <motion.span
                           key={a.id}
                           title={a.description}
+                          initial={{ opacity: 0, scale: 0.85 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          transition={{ duration: 0.25, delay: Math.min(i * 0.04, 0.35) }}
+                          whileHover={{ y: -2 }}
                           className="rounded-full border bg-card px-2 py-0.5 text-[10px] text-muted-foreground"
                         >
                           {a.name}
-                        </span>
+                        </motion.span>
                       ))}
                     </div>
                   </div>
                 )}
 
-                <div className="rounded-xl border bg-card p-3">
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ ...springSnappy, delay: 0.12 }}
+                  className="rounded-xl border bg-card p-3"
+                >
                   <p className="text-xs font-medium">Authentication</p>
                   {plugin.keyless ? (
                     <p className="mt-2 flex items-center gap-1.5 text-xs text-emerald-500">
@@ -358,8 +390,14 @@ export function PluginsView() {
                     </p>
                   ) : (
                     <div className="mt-2 space-y-3">
-                      {plugin.fields.map((f) => (
-                        <div key={f.name} className="space-y-1.5">
+                      {plugin.fields.map((f, i) => (
+                        <motion.div
+                          key={f.name}
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.3, delay: Math.min(i * 0.06, 0.35) }}
+                          className="space-y-1.5"
+                        >
                           <Label htmlFor={`plugin-field-${plugin.id}-${f.name}`} className="text-xs">
                             {f.label}
                           </Label>
@@ -372,7 +410,7 @@ export function PluginsView() {
                             autoComplete="off"
                             aria-label={f.label}
                           />
-                        </div>
+                        </motion.div>
                       ))}
                     </div>
                   )}
@@ -399,8 +437,8 @@ export function PluginsView() {
                       </>
                     )}
                   </div>
-                </div>
-              </div>
+                </motion.div>
+              </motion.div>
             </ScrollArea>
           </>
         ) : (
@@ -496,35 +534,49 @@ export function PluginsView() {
               )}
 
               {!loading && !catalog && error && (
-                <div className="py-10 text-center">
+                <motion.div variants={scaleIn} initial="hidden" animate="show" className="py-10 text-center">
                   <p className="text-sm font-medium text-destructive">Could not load plugins.</p>
                   <p className="mx-auto mt-1 max-w-sm text-xs text-muted-foreground">{error}</p>
                   <Button variant="outline" size="sm" className="mt-3" onClick={() => void load()}>
-                    <RefreshCw className="size-3.5" aria-hidden />
+                    <motion.span whileHover={{ rotate: 120 }} className="inline-flex">
+                      <RefreshCw className="size-3.5" aria-hidden />
+                    </motion.span>
                     Retry
                   </Button>
-                </div>
+                </motion.div>
               )}
 
               {catalog && (
                 <>
                   {error && (
-                    <p className="mb-2 flex items-center gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
+                    <motion.p
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.25 }}
+                      className="mb-2 flex items-center gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive"
+                    >
                       {error} — showing saved results.
-                      <button
+                      <motion.button
                         type="button"
                         onClick={() => void load()}
+                        whileHover={{ scale: 1.05 }}
+                        whileTap={{ scale: 0.95 }}
                         className="ml-auto inline-flex items-center gap-1 font-medium underline underline-offset-2"
                       >
                         <RefreshCw className="size-3" aria-hidden />
                         Retry
-                      </button>
-                    </p>
+                      </motion.button>
+                    </motion.p>
                   )}
                   {shown.length === 0 ? (
-                    <div className="py-10 text-center text-sm text-muted-foreground">
+                    <motion.div
+                      variants={scaleIn}
+                      initial="hidden"
+                      animate="show"
+                      className="py-10 text-center text-sm text-muted-foreground"
+                    >
                       No plugins match. Try different keywords or another category.
-                    </div>
+                    </motion.div>
                   ) : (
                     <motion.div
                       className="grid gap-2 py-1 sm:grid-cols-2"
@@ -543,6 +595,7 @@ export function PluginsView() {
                             damping: 26,
                           }}
                           whileHover={{ y: -3 }}
+                          whileTap={{ scale: 0.98 }}
                           onClick={() => openDetail(p)}
                           className="hover-glow flex items-start gap-3 rounded-xl border bg-card p-3 text-left transition-colors hover:border-primary/40 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
@@ -586,13 +639,18 @@ export function PluginsView() {
               )}
             </ScrollArea>
 
-            <div className="flex items-center justify-between border-t pt-3 text-[11px] text-muted-foreground">
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, delay: 0.15 }}
+              className="flex items-center justify-between border-t pt-3 text-[11px] text-muted-foreground"
+            >
               <span>
                 {shown.length} plugin{shown.length === 1 ? "" : "s"}
                 {category ? ` in ${category}` : ""}
               </span>
               <span>{configuredCount > 0 ? `${configuredCount} connected` : "Pick one to get started"}</span>
-            </div>
+            </motion.div>
           </>
         )}
       </DialogContent>

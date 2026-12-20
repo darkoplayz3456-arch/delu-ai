@@ -1,10 +1,10 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { Cloud, Copy, ExternalLink, Globe, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { HoverLift, LiveDot, StaggerList, staggerItem } from "@/lib/motion";
+import { EASE, HoverLift, LiveDot, scaleIn, StaggerList, staggerItem } from "@/lib/motion";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -65,43 +65,63 @@ export function CloudView({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85dvh] overflow-hidden sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Cloud className="size-4.5 text-primary" aria-hidden />
-            Cloud
-          </DialogTitle>
-          <DialogDescription>
-            Everything Android Agent has deployed for you — real, live URLs anyone can open.
-            Ask the agent to &ldquo;publish the site&rdquo; and it lands here.
-          </DialogDescription>
-        </DialogHeader>
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, ease: EASE }}
+        >
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Cloud className="size-4.5 text-primary" aria-hidden />
+              Cloud
+            </DialogTitle>
+            <DialogDescription>
+              Everything Android Agent has deployed for you — real, live URLs anyone can open.
+              Ask the agent to &ldquo;publish the site&rdquo; and it lands here.
+            </DialogDescription>
+          </DialogHeader>
+        </motion.div>
 
         <div className="max-h-[60dvh] space-y-2.5 overflow-y-auto pr-1">
           {sitesQuery.isLoading && (
             <div className="space-y-2 py-2">
               {Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="h-16 animate-pulse rounded-xl bg-muted/50" />
+                <motion.div
+                  key={i}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: [0.35, 1, 0.35] }}
+                  transition={{ duration: 1.4, repeat: Infinity, delay: i * 0.15, ease: "easeInOut" }}
+                  className="h-16 rounded-xl bg-muted/50"
+                />
               ))}
             </div>
           )}
 
           {sitesQuery.isError && (
-            <p className="py-4 text-center text-sm text-destructive">Could not load your sites.</p>
+            <motion.p
+              variants={scaleIn}
+              initial="hidden"
+              animate="show"
+              className="py-4 text-center text-sm text-destructive"
+            >
+              Could not load your sites.
+            </motion.p>
           )}
 
           {!sitesQuery.isLoading && sites.length === 0 && (
-            <div className="py-10 text-center">
+            <motion.div variants={scaleIn} initial="hidden" animate="show" className="py-10 text-center">
               <Globe className="mx-auto size-8 text-muted-foreground/40" aria-hidden />
               <p className="mt-3 text-sm font-medium">Nothing in the cloud yet</p>
               <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
                 Build a website in any chat, then ask Android Agent to publish it — it gets a
                 permanent link and shows up here.
               </p>
-            </div>
+            </motion.div>
           )}
 
           {sites.length > 0 && (
             <StaggerList className="space-y-2.5" stagger={0.045}>
+              <AnimatePresence initial={false}>
               {sites.map((site) => {
                 const statusTone =
                   site.status === "error"
@@ -110,7 +130,12 @@ export function CloudView({
                       ? "amber"
                       : "green";
                 return (
-                  <motion.div key={site.id} variants={staggerItem} initial="hidden">
+                  <motion.div
+                    key={site.id}
+                    variants={staggerItem}
+                    initial="hidden"
+                    exit={{ opacity: 0, scale: 0.94, transition: { duration: 0.2 } }}
+                  >
                     <HoverLift className="hover-glow flex items-center gap-3 rounded-xl border bg-card p-3.5">
                       <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                         <Globe className="size-4.5" aria-hidden />
@@ -175,6 +200,7 @@ export function CloudView({
                   </motion.div>
                 );
               })}
+              </AnimatePresence>
             </StaggerList>
           )}
         </div>

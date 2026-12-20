@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/auth';
 import { wsWrite, wsDelete, wsRead } from '@/lib/workspace';
-import { vmList, vmMkdir, vmUsedBytes, vmFileCount, vmAllRows } from '@/lib/vmfs';
+import { vmList, vmMkdir, vmUsedBytes, vmFileCount, vmAllRows, vmMove, vmCopy } from '@/lib/vmfs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -89,5 +89,33 @@ export async function DELETE(req: NextRequest) {
   const path = req.nextUrl.searchParams.get('path');
   if (!path) return NextResponse.json({ ok: false, error: 'path is required' }, { status: 400 });
   const res = await wsDelete(user.id, path);
+  return NextResponse.json(res, { status: res.ok ? 200 : 400 });
+}
+
+// Rename / move / duplicate — powers the file manager actions.
+// PATCH { action: 'move' | 'copy', from, to }
+export async function PATCH(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  const body = (await req.json().catch(() => ({}))) as {
+    action?: 'move' | 'copy';
+    from?: string;
+    to?: string;
+  };
+
+  const from = (body.from ?? '').trim().replace(/^\/+|\/+$/g, '');
+  const to = (body.to ?? '').trim().replace(/^\/+|\/+$/g, '');
+  if (!from || !to) {
+    return NextResponse.json({ ok: false, error: 'from and to are required' }, { status: 400 });
+  }
+  if (from.split('/').includes('..') || to.split('/').includes('..')) {
+    return NextResponse.json({ ok: false, error: 'path cannot contain ".."' }, { status: 400 });
+  }
+  if (to === from || to.startsWith(`${from}/`)) {
+    return NextResponse.json({ ok: false, error: 'destination cannot be inside the source' }, { status: 400 });
+  }
+
+  const res = body.action === 'copy' ? await vmCopy(user.id, from, to) : await vmMove(user.id, from, to);
   return NextResponse.json(res, { status: res.ok ? 200 : 400 });
 }

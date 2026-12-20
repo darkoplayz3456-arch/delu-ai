@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   CalendarClock,
   ChevronDown,
@@ -15,7 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { LiveDot, Reveal, springSnappy } from "@/lib/motion";
+import { EASE, fadeIn, LiveDot, Reveal, springPop, springSnappy, staggerContainer } from "@/lib/motion";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -109,8 +109,14 @@ function CreateTaskForm({ onDone }: { onDone: () => void }) {
   };
 
   return (
-    <form onSubmit={onSubmit} className="space-y-3">
-      <div className="space-y-1.5">
+    <motion.form
+      onSubmit={onSubmit}
+      variants={staggerContainer(0.05, 0.02)}
+      initial="hidden"
+      animate="show"
+      className="space-y-3"
+    >
+      <motion.div variants={fadeIn} className="space-y-1.5">
         <Label htmlFor="sched-title">Title</Label>
         <Input
           id="sched-title"
@@ -119,9 +125,9 @@ function CreateTaskForm({ onDone }: { onDone: () => void }) {
           placeholder="Morning news digest"
           maxLength={120}
         />
-      </div>
+      </motion.div>
 
-      <div className="space-y-1.5">
+      <motion.div variants={fadeIn} className="space-y-1.5">
         <Label htmlFor="sched-prompt">What should Android Agent do?</Label>
         <Textarea
           id="sched-prompt"
@@ -131,9 +137,9 @@ function CreateTaskForm({ onDone }: { onDone: () => void }) {
           className="min-h-20 resize-none"
           maxLength={8000}
         />
-      </div>
+      </motion.div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <motion.div variants={fadeIn} className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label>Schedule</Label>
           <Select value={kind} onValueChange={(v) => setKind(v as ScheduleKind)}>
@@ -183,9 +189,9 @@ function CreateTaskForm({ onDone }: { onDone: () => void }) {
             </Select>
           </div>
         )}
-      </div>
+      </motion.div>
 
-      <div className="flex justify-end gap-2 pt-1">
+      <motion.div variants={fadeIn} className="flex justify-end gap-2 pt-1">
         <Button type="button" variant="outline" onClick={onDone}>
           Cancel
         </Button>
@@ -197,8 +203,8 @@ function CreateTaskForm({ onDone }: { onDone: () => void }) {
           )}
           Schedule
         </Button>
-      </div>
-    </form>
+      </motion.div>
+    </motion.form>
   );
 }
 
@@ -300,11 +306,31 @@ function TaskCard({ task, index = 0 }: { task: ScheduledTaskView; index?: number
               disabled={patch.isPending}
               aria-label={task.status === "active" ? "Pause task" : "Resume task"}
             >
-              {task.status === "active" ? (
-                <Pause className="size-4" aria-hidden />
-              ) : (
-                <Play className="size-4" aria-hidden />
-              )}
+              <AnimatePresence mode="wait" initial={false}>
+                {task.status === "active" ? (
+                  <motion.span
+                    key="pause"
+                    initial={{ scale: 0.4, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    exit={{ scale: 0.4, opacity: 0 }}
+                    transition={springPop}
+                    className="flex"
+                  >
+                    <Pause className="size-4" aria-hidden />
+                  </motion.span>
+                ) : (
+                  <motion.span
+                    key="play"
+                    initial={{ scale: 0.4, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    exit={{ scale: 0.4, opacity: 0 }}
+                    transition={springPop}
+                    className="flex"
+                  >
+                    <Play className="size-4" aria-hidden />
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </Button>
           )}
           <Button
@@ -347,11 +373,20 @@ function TaskCard({ task, index = 0 }: { task: ScheduledTaskView; index?: number
               aria-hidden
             />
           </button>
-          {showResult && (
-            <p className="mt-1.5 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg bg-muted/50 p-2.5 text-xs leading-relaxed text-muted-foreground oc-scroll">
-              {task.lastResult}
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {showResult && (
+              <motion.p
+                key="result"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.2, ease: EASE }}
+                className="mt-1.5 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg bg-muted/50 p-2.5 text-xs leading-relaxed text-muted-foreground oc-scroll"
+              >
+                {task.lastResult}
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
       )}
     </motion.div>
@@ -384,39 +419,74 @@ export function ScheduledView({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85dvh] overflow-hidden sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <CalendarClock className="size-4.5 text-primary" aria-hidden />
-            Scheduled
-          </DialogTitle>
-          <DialogDescription>
-            Schedule autonomous runs — Android Agent executes them with its real tools and stores the
-            results here. Runs fire while the app is open (or via external cron).
-          </DialogDescription>
-        </DialogHeader>
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, ease: EASE }}
+        >
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CalendarClock className="size-4.5 text-primary" aria-hidden />
+              Scheduled
+            </DialogTitle>
+            <DialogDescription>
+              Schedule autonomous runs — Android Agent executes them with its real tools and stores the
+              results here. Runs fire while the app is open (or via external cron).
+            </DialogDescription>
+          </DialogHeader>
+        </motion.div>
 
         <div className="max-h-[60dvh] space-y-3 overflow-y-auto pr-1 oc-scroll">
+          <AnimatePresence mode="wait" initial={false}>
           {creating ? (
-            <CreateTaskForm onDone={() => setCreating(false)} />
+            <motion.div
+              key="create-form"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.28, ease: EASE }}
+            >
+              <CreateTaskForm onDone={() => setCreating(false)} />
+            </motion.div>
           ) : (
-            <>
-              <Button onClick={() => setCreating(true)} className="w-full gap-2">
-                <Plus className="size-4" aria-hidden />
-                New scheduled run
-              </Button>
+            <motion.div
+              key="task-list"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.28, ease: EASE }}
+              className="space-y-3"
+            >
+              <motion.div whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.98 }} transition={springSnappy} className="w-full">
+                <Button onClick={() => setCreating(true)} className="w-full gap-2">
+                  <Plus className="size-4" aria-hidden />
+                  New scheduled run
+                </Button>
+              </motion.div>
 
               {tasksQuery.isLoading && (
                 <div className="space-y-2 py-2">
                   {Array.from({ length: 3 }).map((_, i) => (
-                    <div key={i} className="h-20 animate-pulse rounded-xl bg-muted/50" />
+                    <motion.div
+                      key={i}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: [0.35, 1, 0.35] }}
+                      transition={{ duration: 1.4, repeat: Infinity, delay: i * 0.15, ease: "easeInOut" }}
+                      className="h-20 rounded-xl bg-muted/50"
+                    />
                   ))}
                 </div>
               )}
 
               {tasksQuery.isError && (
-                <p className="py-4 text-center text-sm text-destructive">
+                <motion.p
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.3 }}
+                  className="py-4 text-center text-sm text-destructive"
+                >
                   Could not load scheduled tasks.
-                </p>
+                </motion.p>
               )}
 
               {!tasksQuery.isLoading && tasks.length === 0 && (
@@ -437,8 +507,9 @@ export function ScheduledView({
                   ))}
                 </div>
               )}
-            </>
+            </motion.div>
           )}
+          </AnimatePresence>
         </div>
       </DialogContent>
     </Dialog>

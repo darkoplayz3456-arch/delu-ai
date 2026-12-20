@@ -9,32 +9,51 @@ import {
   ListTodo,
 } from "lucide-react";
 import { useState } from "react";
+import { AnimatedNumber, ProgressBar, springPop } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import type { PlanTask } from "@/lib/types";
 
 function StatusIcon({ status, running }: { status: PlanTask["status"]; running: boolean }) {
   if (status === "completed") {
     return (
-      <span className="flex size-[18px] shrink-0 items-center justify-center rounded-full border border-emerald-500/50 bg-emerald-500/10 text-emerald-500">
+      <motion.span
+        key="completed"
+        initial={{ scale: 0.4, opacity: 0, rotate: -90 }}
+        animate={{ scale: 1, opacity: 1, rotate: 0 }}
+        transition={springPop}
+        className="flex size-[18px] shrink-0 items-center justify-center rounded-full border border-emerald-500/50 bg-emerald-500/10 text-emerald-500"
+      >
         <Check className="size-3" aria-hidden />
-      </span>
+      </motion.span>
     );
   }
   if (status === "in_progress") {
     return (
-      <span className="flex size-[18px] shrink-0 items-center justify-center rounded-full text-primary">
+      <motion.span
+        key="in_progress"
+        initial={{ scale: 0.5, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={springPop}
+        className="flex size-[18px] shrink-0 items-center justify-center rounded-full text-primary"
+      >
         {running ? (
           <Loader2 className="size-[15px] animate-spin" aria-hidden />
         ) : (
           <span className="size-[10px] rounded-full border-2 border-primary" aria-hidden />
         )}
-      </span>
+      </motion.span>
     );
   }
   return (
-    <span className="flex size-[18px] shrink-0 items-center justify-center rounded-full text-muted-foreground/50">
+    <motion.span
+      key="planned"
+      initial={{ scale: 0.5, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={springPop}
+      className="flex size-[18px] shrink-0 items-center justify-center rounded-full text-muted-foreground/50"
+    >
       <Circle className="size-[15px]" aria-hidden />
-    </span>
+    </motion.span>
   );
 }
 
@@ -56,10 +75,12 @@ export function PlanPanel({
       transition={{ duration: 0.25, ease: "easeOut" }}
       className="mb-6 overflow-hidden rounded-2xl border bg-card shadow-sm"
     >
-      <button
+      <motion.button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
+        whileHover={{ y: -1 }}
+        whileTap={{ scale: 0.99 }}
         className="flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <ListTodo
@@ -71,7 +92,7 @@ export function PlanPanel({
         />
         <span className="text-[15px] font-semibold tracking-tight">Plan</span>
         <span className="ml-auto shrink-0 text-[13px] text-muted-foreground">
-          {doneCount} of {tasks.length} complete
+          <AnimatedNumber value={doneCount} /> of {tasks.length} complete
         </span>
         <ChevronDown
           className={cn(
@@ -80,7 +101,17 @@ export function PlanPanel({
           )}
           aria-hidden
         />
-      </button>
+      </motion.button>
+
+      <motion.div
+        initial={{ opacity: 0, scaleX: 0 }}
+        animate={{ opacity: 1, scaleX: 1 }}
+        transition={{ duration: 0.5, delay: 0.15, ease: "easeOut" }}
+        style={{ transformOrigin: "left" }}
+        className="mx-4 mb-1"
+      >
+        <ProgressBar percent={tasks.length ? (doneCount / tasks.length) * 100 : 0} />
+      </motion.div>
 
       <AnimatePresence initial={false}>
         {open && (
@@ -112,9 +143,14 @@ export function PlanPanel({
                   {t.title}
                 </span>
                 {running && t.title === current && (
-                  <span className="shrink-0 text-[11px] font-medium text-primary">
+                  <motion.span
+                    initial={{ opacity: 0, x: 6 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.25 }}
+                    className="shrink-0 text-[11px] font-medium text-primary"
+                  >
                     building this…
-                  </span>
+                  </motion.span>
                 )}
               </motion.li>
             ))}

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { EASE, Reveal, springSoft, ViewTransition } from "@/lib/motion";
+import { EASE, fadeUp, Reveal, slideInRight, springPop, springSnappy, springSoft, ViewTransition } from "@/lib/motion";
 import {
   Activity,
   LogOut,
@@ -75,51 +75,58 @@ function UserMenu() {
   };
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-9 rounded-full"
-          aria-label="Account menu"
-        >
-          <span
-            className="flex size-7 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground"
-            aria-hidden
+    <motion.div
+      className="inline-flex"
+      whileHover={{ scale: 1.06 }}
+      whileTap={{ scale: 0.94 }}
+      transition={springSnappy}
+    >
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-9 rounded-full"
+            aria-label="Account menu"
           >
-            {initial}
-          </span>
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
-        <DropdownMenuLabel className="flex flex-col">
-          <span className="flex items-center gap-1.5 truncate text-sm font-medium">
-            {displayName}
-          </span>
-          {user?.email && !isDeviceEmail(user.email) && (
-            <span className="truncate text-xs font-normal text-muted-foreground">
-              {user.email}
+            <span
+              className="flex size-7 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground"
+              aria-hidden
+            >
+              {initial}
             </span>
-          )}
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => setUsageOpen(true)}>
-          <Activity className="size-4" aria-hidden />
-          Usage dashboard
-        </DropdownMenuItem>
-        {installEvt && (
-          <DropdownMenuItem onClick={() => void installApp()}>
-            <Smartphone className="size-4" aria-hidden />
-            Install app (Android / Desktop)
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-56">
+          <DropdownMenuLabel className="flex flex-col">
+            <span className="flex items-center gap-1.5 truncate text-sm font-medium">
+              {displayName}
+            </span>
+            {user?.email && !isDeviceEmail(user.email) && (
+              <span className="truncate text-xs font-normal text-muted-foreground">
+                {user.email}
+              </span>
+            )}
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => setUsageOpen(true)}>
+            <Activity className="size-4" aria-hidden />
+            Usage dashboard
           </DropdownMenuItem>
-        )}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => void signOut()}>
-          <LogOut className="size-4" aria-hidden />
-          Sign out
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+          {installEvt && (
+            <DropdownMenuItem onClick={() => void installApp()}>
+              <Smartphone className="size-4" aria-hidden />
+              Install app (Android / Desktop)
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => void signOut()}>
+            <LogOut className="size-4" aria-hidden />
+            Sign out
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </motion.div>
   );
 }
 
@@ -140,16 +147,23 @@ function UsageBadge() {
       : `${msgs} today`;
 
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className="h-9 gap-1.5 rounded-full px-2.5 font-mono text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
-      onClick={() => setUsageOpen(true)}
-      aria-label="Open usage dashboard"
+    <motion.div
+      className="inline-flex"
+      whileHover={{ scale: 1.04 }}
+      whileTap={{ scale: 0.95 }}
+      transition={springSnappy}
     >
-      <Activity className="size-4 shrink-0" aria-hidden />
-      <span className="hidden tabular-nums sm:inline">{label}</span>
-    </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-9 gap-1.5 rounded-full px-2.5 font-mono text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
+        onClick={() => setUsageOpen(true)}
+        aria-label="Open usage dashboard"
+      >
+        <Activity className="size-4 shrink-0" aria-hidden />
+        <span className="hidden tabular-nums sm:inline">{label}</span>
+      </Button>
+    </motion.div>
   );
 }
 
@@ -196,40 +210,72 @@ function ChatAppInner() {
 
   const chatColumn = (
     <div className="flex h-full min-w-0 flex-1 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-1 px-2 sm:gap-1.5 sm:px-3">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-9 rounded-full text-muted-foreground hover:text-foreground lg:hidden"
-          onClick={() => setMobileSidebarOpen(true)}
-          aria-label="Open conversations"
+      <motion.header
+        className="flex h-14 shrink-0 items-center gap-1 px-2 sm:gap-1.5 sm:px-3"
+        variants={fadeUp}
+        initial="hidden"
+        animate="show"
+      >
+        <motion.div
+          className="inline-flex lg:hidden"
+          whileHover={{ scale: 1.06 }}
+          whileTap={{ scale: 0.94 }}
+          transition={springSnappy}
         >
-          <PanelLeft className="size-4.5" aria-hidden />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="hidden size-9 rounded-full text-muted-foreground hover:text-foreground lg:inline-flex"
-          onClick={toggleSidebar}
-          aria-label={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-9 rounded-full text-muted-foreground hover:text-foreground lg:hidden"
+            onClick={() => setMobileSidebarOpen(true)}
+            aria-label="Open conversations"
+          >
+            <PanelLeft className="size-4.5" aria-hidden />
+          </Button>
+        </motion.div>
+        <motion.div
+          className="hidden lg:inline-flex"
+          whileHover={{ scale: 1.06 }}
+          whileTap={{ scale: 0.94 }}
+          transition={springSnappy}
         >
-          <PanelLeft className="size-4.5" aria-hidden />
-        </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hidden size-9 rounded-full text-muted-foreground hover:text-foreground lg:inline-flex"
+            onClick={toggleSidebar}
+            aria-label={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
+          >
+            <PanelLeft className="size-4.5" aria-hidden />
+          </Button>
+        </motion.div>
 
         {!isHome && (
           <>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="hidden size-9 rounded-full text-muted-foreground hover:text-foreground sm:inline-flex"
-              onClick={onNewChat}
-              aria-label="Start a new chat"
+            <motion.div
+              className="hidden sm:inline-flex"
+              whileHover={{ scale: 1.06 }}
+              whileTap={{ scale: 0.94 }}
+              transition={springSnappy}
             >
-              <SquarePen className="size-4.5" aria-hidden />
-            </Button>
-            <h1 className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground/90">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="hidden size-9 rounded-full text-muted-foreground hover:text-foreground sm:inline-flex"
+                onClick={onNewChat}
+                aria-label="Start a new chat"
+              >
+                <SquarePen className="size-4.5" aria-hidden />
+              </Button>
+            </motion.div>
+            <motion.h1
+              key={runtime.title ?? "New chat"}
+              className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground/90"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.3, ease: EASE }}
+            >
               {runtime.title ?? "New chat"}
-            </h1>
+            </motion.h1>
           </>
         )}
         {isHome && <div className="min-w-0 flex-1" />}
@@ -240,30 +286,45 @@ function ChatAppInner() {
 
         {!isHome && (
           <>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-9 rounded-full text-muted-foreground hover:text-foreground lg:hidden"
-              onClick={() => setArtifactSheetOpen(true)}
-              aria-label="Open files panel"
+            <motion.div
+              className="inline-flex lg:hidden"
+              whileHover={{ scale: 1.06 }}
+              whileTap={{ scale: 0.94 }}
+              transition={springSnappy}
             >
-              <PanelRight className="size-4.5" aria-hidden />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className={cn(
-                "hidden size-9 rounded-full text-muted-foreground hover:text-foreground lg:inline-flex",
-                artifactPanelOpen && "text-primary",
-              )}
-              onClick={() => setArtifactPanelOpen(!artifactPanelOpen)}
-              aria-label={artifactPanelOpen ? "Hide files panel" : "Show files panel"}
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-9 rounded-full text-muted-foreground hover:text-foreground lg:hidden"
+                onClick={() => setArtifactSheetOpen(true)}
+                aria-label="Open files panel"
+              >
+                <PanelRight className="size-4.5" aria-hidden />
+              </Button>
+            </motion.div>
+            <motion.div
+              className="hidden lg:inline-flex"
+              whileHover={{ scale: 1.06 }}
+              whileTap={{ scale: 0.94 }}
+              animate={{ scale: artifactPanelOpen ? 1.12 : 1 }}
+              transition={springPop}
             >
-              <PanelRight className="size-4.5" aria-hidden />
-            </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  "hidden size-9 rounded-full text-muted-foreground hover:text-foreground lg:inline-flex",
+                  artifactPanelOpen && "text-primary",
+                )}
+                onClick={() => setArtifactPanelOpen(!artifactPanelOpen)}
+                aria-label={artifactPanelOpen ? "Hide files panel" : "Show files panel"}
+              >
+                <PanelRight className="size-4.5" aria-hidden />
+              </Button>
+            </motion.div>
           </>
         )}
-      </header>
+      </motion.header>
 
       <ViewTransition
         viewKey={isHome ? "home" : "chat"}
@@ -313,15 +374,24 @@ function ChatAppInner() {
       className="flex h-dvh w-full overflow-hidden bg-background"
     >
       {/* Desktop sidebar */}
-      {!sidebarCollapsed && (
-        <aside className="hidden w-[260px] shrink-0 border-r lg:block">
-          <Sidebar
-            activeId={runtime.conversationId}
-            onSelect={onSelect}
-            onNewChat={onNewChat}
-          />
-        </aside>
-      )}
+      <AnimatePresence>
+        {!sidebarCollapsed && (
+          <motion.aside
+            key="desktop-sidebar"
+            className="hidden w-[260px] shrink-0 border-r lg:block"
+            initial={{ opacity: 0, x: -24 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -24, transition: { duration: 0.2, ease: EASE } }}
+            transition={springSoft}
+          >
+            <Sidebar
+              activeId={runtime.conversationId}
+              onSelect={onSelect}
+              onNewChat={onNewChat}
+            />
+          </motion.aside>
+        )}
+      </AnimatePresence>
 
       {/* Mobile sidebar (overlay sheet) */}
       <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
@@ -346,7 +416,14 @@ function ChatAppInner() {
           </ResizablePanel>
           <ResizableHandle withHandle />
           <ResizablePanel defaultSize={36} minSize={22}>
-            <ArtifactPanel attachments={attachments} />
+            <motion.div
+              className="h-full"
+              variants={slideInRight}
+              initial="hidden"
+              animate="show"
+            >
+              <ArtifactPanel attachments={attachments} />
+            </motion.div>
           </ResizablePanel>
         </ResizablePanelGroup>
       ) : (
@@ -362,7 +439,9 @@ function ChatAppInner() {
             <SheetTitle>Files, console and workspace</SheetTitle>
             <SheetDescription>Agent artifacts panel</SheetDescription>
           </SheetHeader>
-          <ArtifactPanel attachments={attachments} />
+          <motion.div className="h-full" variants={slideInRight} initial="hidden" animate="show">
+            <ArtifactPanel attachments={attachments} />
+          </motion.div>
         </SheetContent>
       </Sheet>
 

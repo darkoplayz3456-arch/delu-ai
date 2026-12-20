@@ -84,6 +84,8 @@ export function streamChat(
   handlers: StreamChatHandlers,
 ): StreamChatHandle {
   const controller = new AbortController();
+  // Shared so the catch block can always clear the idle watchdog safely.
+  const idleTimerRef: { current: ReturnType<typeof setInterval> | undefined } = { current: undefined };
 
   void (async () => {
     try {
@@ -123,6 +125,8 @@ export function streamChat(
           handlers.onIdle?.(idleFor);
         }
       }, 10_000);
+      // visible to the catch block below (ReferenceError guard)
+      idleTimerRef.current = idleTimer;
 
       const processChunk = (chunk: string) => {
         lastFrameAt = Date.now();
@@ -155,9 +159,13 @@ export function streamChat(
       // flush any final buffered frame without a trailing "\n\n"
       if (buffer.trim()) processChunk("\n\n");
       clearInterval(idleTimer);
+      idleTimerRef.current = undefined;
       handlers.onDone?.();
     } catch (err) {
-      clearInterval(idleTimer);
+      if (idleTimerRef.current) {
+        clearInterval(idleTimerRef.current);
+        idleTimerRef.current = undefined;
+      }
       if (err instanceof DOMException && err.name === "AbortError") {
         handlers.onDone?.();
         return;

@@ -1,9 +1,10 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { motion, type Variants } from "framer-motion";
 import { AppWindow, Globe, ImageIcon, TerminalSquare } from "lucide-react";
 import ChatInput from "@/components/agent/ChatInput";
 import type { AttachmentRef } from "@/lib/types";
+import { EASE, springSnappy, springSoft, staggerContainer } from "@/lib/motion";
 
 const SUGGESTIONS: { icon: typeof Globe; title: string; desc: string; prompt: string }[] = [
   {
@@ -36,6 +37,27 @@ const SUGGESTIONS: { icon: typeof Globe; title: string; desc: string; prompt: st
   },
 ];
 
+// Word-level hero reveal: each word rises and un-blurs in sequence.
+const HERO_WORDS = ["Create", "anything", "you", "can", "imagine."];
+
+const heroWord: Variants = {
+  hidden: { opacity: 0, y: 16, filter: "blur(6px)" },
+  show: { opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: 0.5, ease: EASE } },
+};
+
+// Suggestion card entrance (staggered by the grid) + hover-lift gesture label.
+const cardVariants: Variants = {
+  hidden: { opacity: 0, y: 14 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.4, ease: "easeOut" } },
+  hover: { y: -3, transition: springSnappy },
+};
+
+// Card icon micro-motion, triggered by the card's whileHover="hover" label.
+const cardIconVariants: Variants = {
+  show: { rotate: 0, scale: 1, transition: springSnappy },
+  hover: { rotate: -8, scale: 1.12, transition: springSnappy },
+};
+
 export function HomeView({
   draft,
   onDraftChange,
@@ -52,7 +74,13 @@ export function HomeView({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
       {/* Near-black stage with the signature dot-grid field fading at the edges */}
-      <div className="dot-grid" aria-hidden />
+      <motion.div
+        className="dot-grid"
+        aria-hidden
+        initial={{ opacity: 0, scale: 1.02 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.9, ease: "easeOut" }}
+      />
 
       <div className="relative mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center gap-8 px-4 pb-6 pt-12 sm:gap-10 sm:pt-16">
         <motion.p
@@ -61,17 +89,27 @@ export function HomeView({
           transition={{ duration: 0.5, ease: "easeOut" }}
           className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground sm:text-[11px]"
         >
-          <span className="size-1.5 rounded-full bg-brand" aria-hidden />
+          <motion.span
+            className="size-1.5 rounded-full bg-brand"
+            aria-hidden
+            animate={{ scale: [1, 1.7, 1], opacity: [1, 0.6, 1] }}
+            transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+          />
           Your personal autonomous agent
         </motion.p>
 
         <motion.h1
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: "easeOut" }}
+          initial="hidden"
+          animate="show"
+          variants={staggerContainer(0.07, 0.08)}
           className="font-serif-display text-center text-[clamp(2.2rem,6vw,3.5rem)] font-semibold leading-[1.12] tracking-[-0.02em] text-foreground"
         >
-          Create anything you can imagine.
+          {HERO_WORDS.map((word, i) => (
+            <motion.span key={word} className="inline-block" variants={heroWord}>
+              {word}
+              {i < HERO_WORDS.length - 1 ? "\u00A0" : ""}
+            </motion.span>
+          ))}
         </motion.h1>
 
         <motion.p
@@ -87,6 +125,7 @@ export function HomeView({
           className="grid w-full grid-cols-2 gap-3 lg:grid-cols-4"
           initial="hidden"
           animate="show"
+          variants={staggerContainer(0.05, 0.1)}
         >
           {SUGGESTIONS.map((c, i) => {
             const Icon = c.icon;
@@ -94,20 +133,20 @@ export function HomeView({
               <motion.button
                 key={c.title}
                 type="button"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{
-                  duration: 0.35,
-                  delay: 0.1 + Math.min(i * 0.02, 0.3),
-                  ease: "easeOut",
-                }}
+                variants={cardVariants}
+                whileHover="hover"
+                whileTap={{ scale: 0.985 }}
+                transition={springSoft}
                 onClick={() => onDraftChange(c.prompt)}
-                className="group flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[#333338] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="group flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 text-left transition-colors duration-200 hover:border-[#333338] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label={`${c.title} — ${c.desc}`}
               >
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors group-hover:text-foreground">
+                <motion.span
+                  variants={cardIconVariants}
+                  className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors group-hover:text-foreground"
+                >
                   <Icon className="size-4" aria-hidden />
-                </span>
+                </motion.span>
                 <span className="min-w-0">
                   <span className="block text-sm font-medium text-foreground">
                     {c.title}

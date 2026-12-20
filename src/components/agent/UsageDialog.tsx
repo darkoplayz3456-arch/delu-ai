@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { AnimatedNumber, ProgressBar, springSoft } from "@/lib/motion";
+import { AnimatedNumber, EASE, ProgressBar, springSoft } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { useUsageStore, useUiStore, type UsageDay } from "@/lib/store";
 
@@ -76,6 +76,8 @@ function DailyChart({ days }: { days: UsageDay[] }) {
             initial={{ height: 4 }}
             animate={{ height: `${h}%` }}
             transition={{ duration: 0.35, ease: "easeOut" }}
+            whileHover={{ scaleY: 1.15 }}
+            style={{ transformOrigin: "bottom" }}
             className="group relative flex-1 rounded-t-sm bg-primary/35 hover:bg-primary/60"
             title={`${d.date}: ${d.messages} runs · ${d.toolCalls} tools · ${fmtTokens(d.tokens)} tokens`}
           >
@@ -157,7 +159,12 @@ export function UsageDialog() {
         </div>
 
         {/* 14-day chart */}
-        <div className="rounded-xl border bg-card p-3">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.2, ease: EASE }}
+          className="rounded-xl border bg-card p-3"
+        >
           <p className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
             <Clock className="size-3.5" aria-hidden />
             Last 14 days — agent activity
@@ -166,19 +173,30 @@ export function UsageDialog() {
             {summary?.daily?.length ? (
               <DailyChart days={summary.daily} />
             ) : (
-              <p className="py-6 text-center text-xs text-muted-foreground">
+              <motion.p
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.4, delay: 0.3 }}
+                className="py-6 text-center text-xs text-muted-foreground"
+              >
                 No activity yet — send your first message.
-              </p>
+              </motion.p>
             )}
           </div>
           <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
             <span>{summary?.daily?.[0]?.date.slice(5) ?? ""}</span>
             <span>today</span>
           </div>
-        </div>
+        </motion.div>
 
         {/* This month summary */}
-        <div className="flex items-center justify-between rounded-xl border bg-muted/40 px-3 py-2.5">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.28, ease: EASE }}
+          whileHover={{ y: -2 }}
+          className="flex items-center justify-between rounded-xl border bg-muted/40 px-3 py-2.5"
+        >
           <div>
             <p className="text-xs font-medium">This month</p>
             <p className="text-[10px] text-muted-foreground">
@@ -189,16 +207,27 @@ export function UsageDialog() {
           <p className="font-mono text-sm font-semibold tabular-nums">
             <AnimatedNumber value={month?.tokens ?? 0} format={fmtTokens} /> tokens
           </p>
-        </div>
+        </motion.div>
 
         {/* Top tools */}
         {!!summary?.topTools?.length && (
-          <div className="space-y-1.5">
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45, delay: 0.34, ease: EASE }}
+            className="space-y-1.5"
+          >
             <p className="text-xs font-medium">Most-used tools (30 days)</p>
-            {summary.topTools.slice(0, 5).map((t) => {
+            {summary.topTools.slice(0, 5).map((t, i) => {
               const max = summary.topTools[0].calls || 1;
               return (
-                <div key={t.tool} className="flex items-center gap-2">
+                <motion.div
+                  key={t.tool}
+                  initial={{ opacity: 0, x: -10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.3, delay: Math.min(i * 0.05, 0.4), ease: EASE }}
+                  className="flex items-center gap-2"
+                >
                   <span className="w-28 shrink-0 truncate font-mono text-[11px] text-muted-foreground">
                     {t.tool}
                   </span>
@@ -206,19 +235,31 @@ export function UsageDialog() {
                   <span className="w-8 shrink-0 text-right font-mono text-[11px] tabular-nums">
                     {t.calls}
                   </span>
-                </div>
+                </motion.div>
               );
             })}
-          </div>
+          </motion.div>
         )}
 
         {/* Recent events */}
-        <div className="space-y-1">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.4, ease: EASE }}
+          className="space-y-1"
+        >
           <p className="text-xs font-medium">Recent activity</p>
           <ScrollArea className="max-h-40 rounded-xl border bg-card">
             <div className="divide-y">
-              {(summary?.recent ?? []).map((r) => (
-                <div key={r.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
+              {(summary?.recent ?? []).map((r, i) => (
+                <motion.div
+                  key={r.id}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.3, delay: Math.min(i * 0.04, 0.5), ease: EASE }}
+                  whileHover={{ x: 2 }}
+                  className="flex items-center justify-between gap-2 px-3 py-1.5"
+                >
                   <div className="min-w-0">
                     <p className="truncate text-xs font-medium">
                       {KIND_LABELS[r.kind] ?? r.kind}
@@ -236,16 +277,21 @@ export function UsageDialog() {
                   >
                     {r.tokensIn + r.tokensOut > 0 ? fmtTokens(r.tokensIn + r.tokensOut) : "—"}
                   </span>
-                </div>
+                </motion.div>
               ))}
               {!summary?.recent?.length && (
-                <p className="py-4 text-center text-xs text-muted-foreground">
+                <motion.p
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.35, delay: 0.2, ease: EASE }}
+                  className="py-4 text-center text-xs text-muted-foreground"
+                >
                   No usage recorded yet.
-                </p>
+                </motion.p>
               )}
             </div>
           </ScrollArea>
-        </div>
+        </motion.div>
       </DialogContent>
     </Dialog>
   );

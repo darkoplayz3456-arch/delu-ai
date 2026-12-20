@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { authHeaders } from "@/lib/auth-token";
+import { EASE, springPop } from "@/lib/motion";
 
 export interface HostedSiteInfo {
   id: string;
@@ -112,18 +113,29 @@ export function HostingDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Globe className="size-5 text-primary" aria-hidden />
-            Website hosting
-          </DialogTitle>
-          <DialogDescription>
-            Publish your workspace as a live site anyone can open. Free: 1 site · Pro: 5 · Max: 20.
-          </DialogDescription>
-        </DialogHeader>
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, ease: EASE }}
+        >
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Globe className="size-5 text-primary" aria-hidden />
+              Website hosting
+            </DialogTitle>
+            <DialogDescription>
+              Publish your workspace as a live site anyone can open. Free: 1 site · Pro: 5 · Max: 20.
+            </DialogDescription>
+          </DialogHeader>
+        </motion.div>
 
         {/* publish form */}
-        <div className="flex gap-2">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.06, ease: EASE }}
+          className="flex gap-2"
+        >
           <div className="relative flex-1">
             <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-xs text-muted-foreground">
               /s/
@@ -137,31 +149,48 @@ export function HostingDialog({ open, onOpenChange }: { open: boolean; onOpenCha
               maxLength={40}
             />
           </div>
-          <Button
-            size="sm"
-            className="h-9 gap-1.5"
-            onClick={() => void publish()}
-            disabled={publishing || used >= quota}
-          >
+          <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }} transition={springPop} className="inline-flex">
+            <Button
+              size="sm"
+              className="h-9 gap-1.5"
+              onClick={() => void publish()}
+              disabled={publishing || used >= quota}
+            >
             {publishing ? (
               <Loader2 className="size-3.5 animate-spin" aria-hidden />
             ) : (
               <Plus className="size-3.5" aria-hidden />
             )}
-            Publish
-          </Button>
-        </div>
-        <p className="text-[11px] text-muted-foreground">
+              Publish
+            </Button>
+          </motion.div>
+        </motion.div>
+        <motion.p
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.4, delay: 0.18 }}
+          className="text-[11px] text-muted-foreground"
+        >
           Publishes the workspace with its index.html (or first HTML file). {used}/{quota} slots used.
-        </p>
+        </motion.p>
 
         <ScrollArea className="max-h-56">
           <div className="space-y-2 pr-2">
             <AnimatePresence initial={false}>
               {loading && !data && (
-                <div className="flex justify-center py-6">
+                <motion.div
+                  key="loading"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1, scale: [1, 1.12, 1] }}
+                  exit={{ opacity: 0 }}
+                  transition={{
+                    opacity: { duration: 0.2 },
+                    scale: { duration: 1.4, repeat: Infinity, ease: "easeInOut" },
+                  }}
+                  className="flex justify-center py-6"
+                >
                   <Loader2 className="size-5 animate-spin text-primary" aria-hidden />
-                </div>
+                </motion.div>
               )}
               {data?.sites.map((site) => (
                 <motion.div
@@ -170,6 +199,7 @@ export function HostingDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.97 }}
+                  whileHover={{ y: -2 }}
                   className="rounded-lg border bg-muted/40 p-2.5"
                 >
                   <div className="flex items-center gap-2">
@@ -179,11 +209,31 @@ export function HostingDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                         site.status === "ACTIVE" ? "bg-emerald-500/15 text-emerald-500" : "bg-muted text-muted-foreground",
                       )}
                     >
-                      {site.status === "ACTIVE" ? (
-                        <Globe className="size-3.5" aria-hidden />
-                      ) : (
-                        <Unplug className="size-3.5" aria-hidden />
-                      )}
+                      <AnimatePresence mode="wait" initial={false}>
+                        {site.status === "ACTIVE" ? (
+                          <motion.span
+                            key="active"
+                            initial={{ scale: 0.4, opacity: 0, rotate: -45 }}
+                            animate={{ scale: 1, opacity: 1, rotate: 0 }}
+                            exit={{ scale: 0.4, opacity: 0, rotate: 45 }}
+                            transition={springPop}
+                            className="flex"
+                          >
+                            <Globe className="size-3.5" aria-hidden />
+                          </motion.span>
+                        ) : (
+                          <motion.span
+                            key="inactive"
+                            initial={{ scale: 0.4, opacity: 0, rotate: -45 }}
+                            animate={{ scale: 1, opacity: 1, rotate: 0 }}
+                            exit={{ scale: 0.4, opacity: 0, rotate: 45 }}
+                            transition={springPop}
+                            className="flex"
+                          >
+                            <Unplug className="size-3.5" aria-hidden />
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-mono text-xs font-semibold">/s/{site.slug}</p>
@@ -207,11 +257,31 @@ export function HostingDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                       onClick={() => void copyUrl(site)}
                       aria-label="Copy live URL"
                     >
-                      {copied === site.id ? (
-                        <Check className="size-3.5 text-emerald-500" aria-hidden />
-                      ) : (
-                        <Copy className="size-3.5" aria-hidden />
-                      )}
+                      <AnimatePresence mode="wait" initial={false}>
+                        {copied === site.id ? (
+                          <motion.span
+                            key="copied"
+                            initial={{ scale: 0.4, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0.4, opacity: 0 }}
+                            transition={springPop}
+                            className="flex"
+                          >
+                            <Check className="size-3.5 text-emerald-500" aria-hidden />
+                          </motion.span>
+                        ) : (
+                          <motion.span
+                            key="copy"
+                            initial={{ scale: 0.4, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0.4, opacity: 0 }}
+                            transition={springPop}
+                            className="flex"
+                          >
+                            <Copy className="size-3.5" aria-hidden />
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
                     </Button>
                     <Button
                       size="icon"
@@ -227,9 +297,14 @@ export function HostingDialog({ open, onOpenChange }: { open: boolean; onOpenCha
               ))}
             </AnimatePresence>
             {data && data.sites.length === 0 && (
-              <p className="py-4 text-center text-xs text-muted-foreground">
+              <motion.p
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ duration: 0.35, delay: 0.15 }}
+                className="py-4 text-center text-xs text-muted-foreground"
+              >
                 No sites hosted yet — build a web page with the agent, then hit Publish.
-              </p>
+              </motion.p>
             )}
           </div>
         </ScrollArea>

@@ -2,24 +2,27 @@ import { db } from './db';
 import { vmAllRows, vmReadText, vmWriteFile } from './vmfs';
 
 /**
- * Daytona cloud sandbox — OPTIONAL provider for a REAL cloud Linux VM.
+ * Daytona cloud sandbox — a REAL cloud Linux VM per user (ubuntu, true shell,
+ * real Node/Python/gcc, pip/npm/apt installs work). This module talks to the
+ * production Daytona API:
  *
- * Activated only when a Daytona API key is configured (env DAYTONA_API_KEY,
- * or the deployment-wide AppSetting "daytona_api_key" saved from Settings).
- * When enabled and the built-in VM is not available (e.g. serverless
- * deployments), the agent's shell/code tools run inside a real Ubuntu VM with
- * true root, apt, real Node/Python — no interpreter emulation.
+ *   Control plane   https://app.daytona.io/api          (org API key bearer)
+ *   Toolbox proxy   https://proxy.app.daytona.io/toolbox/{id}  (exec + files)
  *
- * Every failure degrades gracefully: callers fall back to the built-in
- * sandbox paths, so a bad key or Daytona outage can never break the product.
+ * The sandbox snapshot is `daytona-medium` (2 vCPU / 8 GB RAM / large disk).
+ * Commands run as user `daytona` with HOME /home/daytona; the agent workspace
+ * is /home/daytona/workspace. Every failure degrades gracefully — callers
+ * fall back to the built-in sandbox, so an outage can never break the app.
  */
 
-const API_BASE = (process.env.DAYTONA_API_URL || 'https://api.daytona.io/api/v1').replace(/\/$/, '');
+const API_BASE = (process.env.DAYTONA_API_URL || 'https://app.daytona.io/api').replace(/\/$/, '');
+const PROXY = 'https://proxy.app.daytona.io/toolbox';
+const SNAPSHOT = process.env.DAYTONA_SNAPSHOT || 'daytona-medium';
+const SBX_USER = 'daytona';
+const WORKSPACE = `/home/${SBX_USER}/workspace`;
 const KEY_SETTING = 'daytona_api_key';
 const SANDBOX_SETTING_PREFIX = 'daytona_sandbox_';
-const WORKSPACE = '/root/workspace';
-const SYNC_MARKER = '/root/.agent-sync-stamp';
-const EXEC_TIMEOUT_MS = 240_000;
+const LABEL_APP = 'android-agent';
 
 export interface DaytonaExecResult {
   ok: boolean;
@@ -54,21 +57,26 @@ export async function clearDaytonaKey(): Promise<void> {
   await db.appSetting.deleteMany({ where: { key: KEY_SETTING } });
 }
 
-async function daytonaFetch(
-  key: string,
-  path: string,
-  init: RequestInit & { timeoutMs?: number } = {},
-): Promise<Response> {
+async function daytonaFetch(key: string, path: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<Response> {
   const { timeoutMs = 30_000, ...rest } = init;
   return fetch(`${API_BASE}${path}`, {
     ...rest,
     headers: {
       Authorization: `Bearer ${key}`,
-      'Content-Type': 'application/json',
+      ...(rest.body && typeof rest.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
       ...(rest.headers ?? {}),
     },
     signal: AbortSignal.timeout(timeoutMs),
   });
+}
+
+async function jsonOf<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return text as unknown as T;
+  }
 }
 
 /** Verifies a key by listing sandboxes (cheap authenticated GET). */
@@ -111,140 +119,188 @@ export async function deleteSandbox(userId: string): Promise<void> {
   if (!key) return;
   const id = await readSandboxId(userId);
   if (!id) return;
-  await daytonaFetch(key, `/sandbox/${id}`, { method: 'DELETE', timeoutMs: 30_000 }).catch(() => {});
+  await daytonaFetch(key, `/sandbox/${id}`, { method: 'DELETE', timeoutMs: 60_000 }).catch(() => {});
   await db.appSetting.deleteMany({ where: { key: sandboxSettingKey(userId) } }).catch(() => {});
 }
 
 interface SandboxDto {
   id?: string;
+  name?: string;
   state?: string;
+  cpu?: number;
+  memory?: number;
+  disk?: number;
+  snapshot?: string;
+  snapshotName?: string;
+  toolboxProxyUrl?: string;
 }
 
-async function waitForRunning(key: string, id: string): Promise<boolean> {
-  for (let i = 0; i < 40; i++) {
-    const res = await daytonaFetch(key, `/sandbox/${id}`, { timeoutMs: 15_000 }).catch(() => null);
-    if (!res || !res.ok) return false;
-    const dto = (await res.json().catch(() => ({}))) as SandboxDto;
-    const state = (dto.state ?? '').toLowerCase();
-    if (state === 'started' || state === 'running') return true;
-    if (state === 'error' || state === 'failed') return false;
-    await new Promise((r) => setTimeout(r, 1500));
+interface SandboxListDto {
+  items?: SandboxDto[];
+}
+
+async function getSandbox(key: string, id: string): Promise<SandboxDto | null> {
+  const res = await daytonaFetch(key, `/sandbox/${id}`, { timeoutMs: 20_000 }).catch(() => null);
+  if (!res || !res.ok) return null;
+  return jsonOf<SandboxDto>(res);
+}
+
+function isRunning(dto: SandboxDto | null): boolean {
+  const state = (dto?.state ?? '').toLowerCase();
+  return state === 'started' || state === 'running';
+}
+
+async function waitRunning(key: string, id: string, maxPolls = 50): Promise<boolean> {
+  for (let i = 0; i < maxPolls; i++) {
+    const dto = await getSandbox(key, id);
+    if (isRunning(dto)) return true;
+    const state = (dto?.state ?? '').toLowerCase();
+    if (state === 'error' || state === 'failed' || state.includes('error')) return false;
+    await new Promise((r) => setTimeout(r, 2000));
   }
   return false;
 }
 
-/** Ensures a running sandbox for this user; returns { id, key } or null. */
+async function startSandbox(key: string, id: string): Promise<boolean> {
+  await daytonaFetch(key, `/sandbox/${id}/start`, { method: 'POST', timeoutMs: 90_000 }).catch(() => {});
+  return waitRunning(key, id);
+}
+
+/**
+ * Ensures a running sandbox for this user. Reuse order:
+ *  1. remembered sandbox id (start it if stopped)
+ *  2. any sandbox labeled app=android-agent + user=<userId>
+ *  3. create a fresh daytona-medium sandbox
+ *  4. if the org memory quota blocks creation (10 GiB tier limit → only one
+ *     VM alive), adopt the org's existing running sandbox instead of failing.
+ */
 async function ensureSandbox(userId: string): Promise<{ key: string; id: string } | null> {
   const { key } = await getDaytonaKey();
   if (!key) return null;
 
-  // Reuse a remembered sandbox if it is (or can be) started.
+  // 1. remembered
   const existingId = await readSandboxId(userId);
   if (existingId) {
-    const res = await daytonaFetch(key, `/sandbox/${existingId}`, { timeoutMs: 15_000 }).catch(() => null);
-    if (res && res.ok) {
-      const dto = (await res.json().catch(() => ({}))) as SandboxDto;
+    const dto = await getSandbox(key, existingId);
+    if (dto && isRunning(dto)) return { key, id: existingId };
+    if (dto) {
       const state = (dto.state ?? '').toLowerCase();
-      if (state === 'started' || state === 'running') return { key, id: existingId };
-      if (state === 'stopped' || state === 'archived' || state === 'created') {
-        await daytonaFetch(key, `/sandbox/${existingId}/start`, { method: 'POST', timeoutMs: 30_000 }).catch(() => {});
-        if (await waitForRunning(key, existingId)) return { key, id: existingId };
-        return null;
+      if (['stopped', 'archived', 'created', 'paused', 'restoring', 'starting'].includes(state)) {
+        if (await startSandbox(key, existingId)) return { key, id: existingId };
       }
     }
   }
 
-  // Create a fresh sandbox (labels tie it to this deployment + user).
+  // 2. labeled sandbox for this user
+  try {
+    const res = await daytonaFetch(key, `/sandbox?labels=${encodeURIComponent(JSON.stringify({ [LABEL_APP]: 'true', user: userId }))}`, { timeoutMs: 20_000 });
+    if (res.ok) {
+      const list = await jsonOf<SandboxListDto>(res);
+      const mine = (list.items ?? []).find((s) => s.id);
+      if (mine?.id) {
+        await writeSandboxId(userId, mine.id);
+        if (isRunning(mine)) return { key, id: mine.id };
+        if (await startSandbox(key, mine.id)) return { key, id: mine.id };
+      }
+    }
+  } catch {
+    /* label query unsupported → keep going */
+  }
+
+  // 3. create fresh
   const createRes = await daytonaFetch(key, '/sandbox', {
     method: 'POST',
-    timeoutMs: 30_000,
+    timeoutMs: 120_000,
     body: JSON.stringify({
-      labels: { app: 'android-agent', user: userId },
-      env: { HOME: '/root', DEBIAN_FRONTEND: 'noninteractive' },
+      snapshot: SNAPSHOT,
+      user: SBX_USER,
+      env: { HOME: `/home/${SBX_USER}`, DEBIAN_FRONTEND: 'noninteractive' },
+      labels: { [LABEL_APP]: 'true', user: userId },
+      public: true,
       automaticDeletion: false,
     }),
   }).catch(() => null);
-  if (!createRes || !createRes.ok) {
-    // Some API versions require a snapshot; retry with the common base image.
-    const retry = await daytonaFetch(key, '/sandbox', {
-      method: 'POST',
-      timeoutMs: 30_000,
-      body: JSON.stringify({
-        snapshot: 'ubuntu:24.04',
-        labels: { app: 'android-agent', user: userId },
-        automaticDeletion: false,
-      }),
-    }).catch(() => null);
-    if (!retry || !retry.ok) return null;
-    return await finalizeCreate(key, userId, retry);
-  }
-  return await finalizeCreate(key, userId, createRes);
-}
 
-async function finalizeCreate(key: string, userId: string, res: Response): Promise<{ key: string; id: string } | null> {
-  const dto = (await res.json().catch(() => ({}))) as SandboxDto;
-  const id = dto.id;
-  if (!id) return null;
-  await writeSandboxId(userId, id);
-  if (await waitForRunning(key, id)) return { key, id };
-  // not started yet — try an explicit start
-  await daytonaFetch(key, `/sandbox/${id}/start`, { method: 'POST', timeoutMs: 30_000 }).catch(() => {});
-  if (await waitForRunning(key, id)) return { key, id };
+  if (createRes && createRes.ok) {
+    const dto = await jsonOf<SandboxDto>(createRes);
+    if (dto.id) {
+      await writeSandboxId(userId, dto.id);
+      if (isRunning(dto) || (await waitRunning(key, dto.id)) || (await startSandbox(key, dto.id))) return { key, id: dto.id };
+    }
+  } else if (createRes) {
+    const errText = await createRes.text().catch(() => '');
+    // 4. org quota (10 GiB) — adopt the existing running sandbox instead of failing
+    if (/memory limit|quota|limit exceeded/i.test(errText)) {
+      const list = await jsonOf<SandboxListDto>(await daytonaFetch(key, '/sandbox', { timeoutMs: 20_000 }));
+      const anyRunning = (list.items ?? []).find((s) => isRunning(s) && s.id);
+      if (anyRunning?.id) {
+        await writeSandboxId(userId, anyRunning.id);
+        return { key, id: anyRunning.id };
+      }
+      // nothing running — start the first stopped one
+      const stopped = (list.items ?? []).find((s) => s.id);
+      if (stopped?.id && (await startSandbox(key, stopped.id))) {
+        await writeSandboxId(userId, stopped.id);
+        return { key, id: stopped.id };
+      }
+    }
+  }
   return null;
 }
 
-// ---------------- exec ----------------
+// ---------------- toolbox: exec + files ----------------
 
-interface ExecDto {
-  exitCode?: number;
-  result?: string;
-  output?: string;
-  stdout?: string;
-}
-
-/** One command in the sandbox. Files must already be synced by the caller. */
-async function execInSandbox(
-  key: string,
-  id: string,
-  command: string,
-  cwd: string = WORKSPACE,
-): Promise<DaytonaExecResult> {
-  const body = JSON.stringify({ command, cwd, env: { HOME: '/root', TERM: 'dumb', NO_COLOR: '1' } });
-  let res = await daytonaFetch(key, `/sandbox/${id}/exec`, {
+async function toolboxExec(key: string, id: string, command: string, cwd: string, timeoutSec = 240): Promise<DaytonaExecResult> {
+  const res = await fetch(`${PROXY}/${id}/process/execute`, {
     method: 'POST',
-    timeoutMs: EXEC_TIMEOUT_MS,
-    body,
-  }).catch((e) => ({ ok: false, status: 0, error: e } as unknown as Response));
-
-  if (!res || !(res as Response).ok) {
-    // Older API shape: POST /sandbox/{id}/commands/execute
-    const alt = await daytonaFetch(key, `/sandbox/${id}/commands/execute`, {
-      method: 'POST',
-      timeoutMs: EXEC_TIMEOUT_MS,
-      body,
-    }).catch(() => null);
-    if (alt && alt.ok) res = alt;
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ command, cwd, envs: { TERM: 'dumb', NO_COLOR: '1', HOME: `/home/${SBX_USER}` }, timeout: timeoutSec }),
+    signal: AbortSignal.timeout((timeoutSec + 40) * 1000),
+  }).catch((e) => null);
+  if (!res || !res.ok) {
+    const status = res?.status ?? 0;
+    const detail = res ? await res.text().catch(() => '') : 'network error';
+    return { ok: false, output: '', exitCode: null, error: `toolbox exec failed (HTTP ${status}): ${detail.slice(0, 200)}` };
   }
-
-  if (!res || !(res as Response).ok) {
-    const status = (res as Response & { status?: number })?.status ?? 0;
-    return { ok: false, output: '', exitCode: null, error: `Daytona exec failed (HTTP ${status})` };
-  }
-  const dto = (await (res as Response).json().catch(() => ({}))) as ExecDto;
+  const dto = await jsonOf<{ exitCode?: number; result?: string; stdout?: string; output?: string }>(res);
   const exitCode = typeof dto.exitCode === 'number' ? dto.exitCode : null;
-  const output = dto.result ?? dto.output ?? dto.stdout ?? '';
-  return { ok: exitCode === null ? true : exitCode === 0, output, exitCode };
+  return { ok: exitCode === null ? true : exitCode === 0, output: dto.result ?? dto.stdout ?? dto.output ?? '', exitCode };
 }
 
-// ---------------- workspace sync (VFS <-> sandbox, base64 over exec) ----------------
+/** Uploads one VFS text file into the sandbox (multipart, /files/upload-v2). */
+async function toolboxUploadFile(key: string, id: string, destAbs: string, content: string): Promise<boolean> {
+  const form = new FormData();
+  form.append('file', new Blob([content], { type: 'application/octet-stream' }), destAbs.split('/').pop() ?? 'file');
+  const res = await fetch(`${PROXY}/${id}/files/upload-v2?path=${encodeURIComponent(destAbs)}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}` },
+    body: form,
+    signal: AbortSignal.timeout(60_000),
+  }).catch(() => null);
+  return !!res && res.ok;
+}
 
-const SYNC_UP_MAX_FILES = 70;
-const SYNC_UP_MAX_TOTAL = 10 * 1024 * 1024;
+/** Downloads one file from the sandbox as text (best-effort). */
+async function toolboxDownloadText(key: string, id: string, absPath: string): Promise<string | null> {
+  const res = await fetch(`${PROXY}/${id}/files/download?path=${encodeURIComponent(absPath)}`, {
+    headers: { Authorization: `Bearer ${key}` },
+    signal: AbortSignal.timeout(60_000),
+  }).catch(() => null);
+  if (!res || !res.ok) return null;
+  const text = await res.text().catch(() => null);
+  if (text === null || text.includes('\u0000')) return null;
+  return text;
+}
+
+// ---------------- workspace sync (VFS <-> sandbox, real files API) ----------------
+
+const SYNC_UP_MAX_FILES = 60;
+const SYNC_UP_MAX_TOTAL = 8 * 1024 * 1024;
 const SKIP_PATTERNS = [/^node_modules\//, /^\.git\//, /^__pycache__\//, /^\.next\//];
 
-/** Pushes VFS workspace files into the sandbox before a command runs. */
 async function syncUp(key: string, id: string, userId: string): Promise<void> {
   try {
+    await toolboxExec(key, id, `mkdir -p ${WORKSPACE}`, `/home/${SBX_USER}`, 30);
     const rows = await vmAllRows(userId);
     const files = rows
       .filter((r) => !r.isDir && !r.binary && !SKIP_PATTERNS.some((p) => p.test(r.path)))
@@ -252,26 +308,21 @@ async function syncUp(key: string, id: string, userId: string): Promise<void> {
       .slice(0, SYNC_UP_MAX_FILES);
 
     let total = 0;
-    const batch: string[] = [];
-    const batches: string[][] = [];
     for (const f of files) {
       if (total + f.size > SYNC_UP_MAX_TOTAL) break;
       const r = await vmReadText(userId, f.path);
       if (!r.ok || r.text === undefined) continue;
-      const b64 = Buffer.from(r.text, 'utf8').toString('base64');
-      const dir = f.path.includes('/') ? `mkdir -p "${WORKSPACE}/${f.path.slice(0, f.path.lastIndexOf('/'))}"` : '';
-      batch.push([dir, `printf '%s' '${b64}' | base64 -d > "${WORKSPACE}/${f.path}"`].filter(Boolean).join(' && '));
-      total += f.size;
-      if (total > 400_000) {
-        batches.push(batch.splice(0).join(' && '));
-        total = 0;
+      const dest = `${WORKSPACE}/${f.path}`;
+      const dir = f.path.includes('/') ? dest.slice(0, dest.lastIndexOf('/')) : '';
+      if (dir) await toolboxExec(key, id, `mkdir -p "${dir}"`, WORKSPACE, 15).catch(() => {});
+      const ok = await toolboxUploadFile(key, id, dest, r.text);
+      if (!ok) {
+        // fallback: base64 over exec
+        const b64 = Buffer.from(r.text, 'utf8').toString('base64');
+        await toolboxExec(key, id, `printf '%s' '${b64}' | base64 -d > "${dest}"`, WORKSPACE, 60).catch(() => {});
       }
+      total += f.size;
     }
-    if (batch.length) batches.push(batch.join(' && '));
-    for (const b of batches.slice(0, 6)) {
-      await execInSandbox(key, id, b).catch(() => {});
-    }
-    await execInSandbox(key, id, `touch ${SYNC_MARKER}`).catch(() => {});
   } catch {
     /* best-effort */
   }
@@ -281,31 +332,25 @@ const DOWN_SKIP = [/^node_modules\//, /^\.git\//, /^__pycache__\//, /^\.cache\//
 const TEXT_EXT = /\.(txt|md|json|js|jsx|ts|tsx|css|html|htm|xml|yml|yaml|csv|sh|py|c|h|cpp|java|kt|rs|go|toml|ini|env|cfg|log|sql|svg)$/i;
 const MAX_DOWN_FILES = 40;
 
-/** Pulls text files the command created/modified back into the VFS. */
 async function syncDown(key: string, id: string, userId: string): Promise<void> {
   try {
-    const list = await execInSandbox(
+    const list = await toolboxExec(
       key,
       id,
-      `find ${WORKSPACE} -type f -newer ${SYNC_MARKER} -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/__pycache__/*' -size -768k 2>/dev/null | head -60`,
+      `find ${WORKSPACE} -type f -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/__pycache__/*' -not -path '*/.cache/*' -size -768k -mmin -1440 2>/dev/null | head -60`,
+      `/home/${SBX_USER}`,
+      45,
     );
-    if (!list.output.trim()) return;
-    const paths = list.output
+    const paths = (list.output || '')
       .split('\n')
       .map((p) => p.trim().slice(WORKSPACE.length + 1))
       .filter((p) => p && !DOWN_SKIP.some((r) => r.test(p)) && TEXT_EXT.test(p))
       .slice(0, MAX_DOWN_FILES);
 
     for (const p of paths) {
-      const r = await execInSandbox(key, id, `base64 -w0 "${WORKSPACE}/${p}"`).catch(() => null);
-      if (!r || !r.output) continue;
-      try {
-        const text = Buffer.from(r.output.replace(/\s+/g, ''), 'base64').toString('utf8');
-        if (text.includes('\u0000')) continue; // not text after all
-        await vmWriteFile(userId, p, text);
-      } catch {
-        /* skip unreadable */
-      }
+      const text = await toolboxDownloadText(key, id, `${WORKSPACE}/${p}`);
+      if (text === null) continue;
+      await vmWriteFile(userId, p, text).catch(() => {});
     }
   } catch {
     /* best-effort */
@@ -323,13 +368,16 @@ export interface DaytonaRunResult {
 
 /** Full run_shell path through Daytona (sync up → exec → sync down). */
 export async function daytonaShell(userId: string, command: string): Promise<DaytonaRunResult> {
-  const { key, source } = await getDaytonaKey();
+  const { key } = await getDaytonaKey();
   if (!key) return { ok: false, output: '', used: false };
   try {
     const s = await ensureSandbox(userId);
     if (!s) return { ok: false, output: '', used: false, error: 'sandbox unavailable' };
     await syncUp(s.key, s.id, userId);
-    const r = await execInSandbox(s.key, s.id, command);
+    const r = await toolboxExec(s.key, s.id, command, WORKSPACE, 240);
+    if (r.error && !r.output) {
+      return { ok: false, output: r.output, used: true, error: r.error };
+    }
     await syncDown(s.key, s.id, userId);
     return {
       ok: r.ok,
@@ -343,11 +391,7 @@ export async function daytonaShell(userId: string, command: string): Promise<Day
 }
 
 /** Runs real Node/Python code inside the sandbox (for cloud run_* tools). */
-export async function daytonaRunCode(
-  userId: string,
-  kind: 'javascript' | 'python',
-  code: string,
-): Promise<DaytonaRunResult> {
+export async function daytonaRunCode(userId: string, kind: 'javascript' | 'python', code: string): Promise<DaytonaRunResult> {
   const { key } = await getDaytonaKey();
   if (!key) return { ok: false, output: '', used: false };
   try {
@@ -355,11 +399,14 @@ export async function daytonaRunCode(
     if (!s) return { ok: false, output: '', used: false, error: 'sandbox unavailable' };
     const ext = kind === 'python' ? 'py' : 'js';
     const runner = kind === 'python' ? 'python3' : 'node';
-    const target = `/tmp/.agent-run-${Date.now()}.${ext}`;
-    const b64 = Buffer.from(code, 'utf8').toString('base64');
-    await execInSandbox(s.key, s.id, `printf '%s' '${b64}' | base64 -d > "${target}"`);
-    const r = await execInSandbox(s.key, s.id, `cd ${WORKSPACE} && ${runner} "${target}"`, WORKSPACE);
-    await execInSandbox(s.key, s.id, `rm -f "${target}"`).catch(() => {});
+    const target = `${WORKSPACE}/.agent-run-${Date.now()}.${ext}`;
+    const ok = await toolboxUploadFile(s.key, s.id, target, code);
+    if (!ok) {
+      const b64 = Buffer.from(code, 'utf8').toString('base64');
+      await toolboxExec(s.key, s.id, `printf '%s' '${b64}' | base64 -d > "${target}"`, WORKSPACE, 60);
+    }
+    const r = await toolboxExec(s.key, s.id, `${runner} "${target}"`, WORKSPACE, 240);
+    await toolboxExec(s.key, s.id, `rm -f "${target}"`, WORKSPACE, 15).catch(() => {});
     await syncDown(s.key, s.id, userId);
     return { ok: r.ok, output: r.output || '(no output)', used: true, error: r.error };
   } catch (e) {
@@ -372,13 +419,13 @@ export async function daytonaStatus(userId: string): Promise<string | null> {
   const { key, source } = await getDaytonaKey();
   if (!key) return null;
   const id = await readSandboxId(userId);
-  if (!id) return `cloud sandbox: Daytona configured (${source} key) — no sandbox created yet (created on first use)`;
+  if (!id) return `cloud VM: Daytona connected (${source} key) — VM is created automatically on first use (2 vCPU / 8 GB RAM)`;
   try {
-    const res = await daytonaFetch(key, `/sandbox/${id}`, { timeoutMs: 15_000 });
-    if (!res.ok) return `cloud sandbox: Daytona configured — sandbox ${id.slice(0, 8)}… (unreachable)`;
-    const dto = (await res.json().catch(() => ({}))) as SandboxDto;
-    return `cloud sandbox: Daytona real cloud Linux VM — sandbox ${id.slice(0, 8)}… state ${dto.state ?? 'unknown'} (true root, apt, real runtimes)`;
+    const dto = await getSandbox(key, id);
+    if (!dto) return `cloud VM: Daytona configured — VM ${id.slice(0, 8)}… (unreachable)`;
+    const spec = dto.cpu ? `${dto.cpu} vCPU / ${dto.memory ?? '?'} GB RAM` : '8 GB RAM';
+    return `cloud VM: real Linux machine running — VM ${id.slice(0, 8)}… state ${dto.state ?? 'unknown'} (${spec}, true root shell, apt/pip/npm installs work)`;
   } catch {
-    return `cloud sandbox: Daytona configured — sandbox ${id.slice(0, 8)}… (status check failed)`;
+    return `cloud VM: Daytona configured — VM ${id.slice(0, 8)}… (status check failed)`;
   }
 }

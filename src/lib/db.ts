@@ -1,18 +1,19 @@
 import { PrismaClient } from '@prisma/client'
-import { readFileSync } from 'fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'fs'
 import path from 'path'
 
 /**
- * Shared writable data root for FILES (uploads, sandbox workspace, dev servers).
- * - Sandbox/dev: <project>/db
- * - Serverless (Vercel): DELU_DATA_DIR=/tmp/delu-data — the only writable dir.
+ * Database + shared writable data root.
  *
- * The DATABASE itself lives in Neon Postgres so every deployment shares the
- * same data. The sandbox environment injects a legacy sqlite DATABASE_URL
- * (file:...) into every process — because the Prisma client is generated for
- * postgres, we resolve a postgres:// URL with priority: shell env first, then
- * the project .env file. This keeps both the Vercel deployment and the local
- * sandbox preview pointed at the same shared database.
+ * Local dev / sandbox: everything lives under <project>/db — DATABASE_URL is a
+ * plain sqlite file (db/custom.db). No Neon, no external service, no manual
+ * setup: `bun run db:push` and go.
+ *
+ * Serverless (Vercel): the only writable dir is /tmp, so on cold start we seed
+ * the bundled repo snapshot db/custom.db into DELU_DATA_DIR (=/tmp/delu-data)
+ * if it is not already there, and point Prisma at that writable copy. Warm
+ * instances keep their data; the repo-committed snapshot is the durable
+ * baseline that every deployment starts from.
  */
 export const DATA_ROOT = process.env.DELU_DATA_DIR || path.join(process.cwd(), 'db')
 
@@ -30,15 +31,47 @@ function readEnvFileUrl(): string | undefined {
   return undefined
 }
 
-function resolveDatabaseUrl(): string {
-  const shell = process.env.DATABASE_URL ?? ''
-  if (shell.startsWith('postgres://') || shell.startsWith('postgresql://')) return shell
-  const fromFile = readEnvFileUrl()
-  if (fromFile && (fromFile.startsWith('postgres://') || fromFile.startsWith('postgresql://'))) {
-    return fromFile
+/**
+ * On serverless, seed the bundled sqlite snapshot into the writable data dir
+ * and return its file: URL. Returns undefined when not applicable (local dev
+ * resolves DATABASE_URL from .env like always).
+ */
+function resolveServerlessSqlite(): string | undefined {
+  if (!process.env.DELU_DATA_DIR && !process.env.VERCEL) return undefined;
+
+  const dataDir = DATA_ROOT;
+  const target = path.join(dataDir, 'custom.db');
+  try {
+    mkdirSync(dataDir, { recursive: true });
+    if (!existsSync(target)) {
+      // Bundled snapshot travels inside the serverless bundle (see
+      // outputFileTracingIncludes in next.config). Try the traced path first,
+      // then cwd-relative fallbacks.
+      const candidates = [
+        path.join(process.cwd(), 'db', 'custom.db'),
+        path.join(process.cwd(), '..', 'db', 'custom.db'),
+        path.join(process.cwd(), '..', '..', 'db', 'custom.db'),
+      ];
+      const bundled = candidates.find((c) => existsSync(c));
+      if (bundled) copyFileSync(bundled, target);
+    }
+    return `file:${target}`;
+  } catch {
+    return undefined;
   }
-  // last resort — let Prisma resolve from env (will raise a clear error)
-  return shell
+}
+
+function resolveDatabaseUrl(): string {
+  // Serverless: writable seeded sqlite copy wins (never touches Neon).
+  const serverless = resolveServerlessSqlite();
+  if (serverless) return serverless;
+
+  // Local: prefer the sqlite file URL from .env (db/custom.db).
+  const fromFile = readEnvFileUrl();
+  if (fromFile && fromFile.startsWith('file:')) return fromFile;
+
+  // Shell env last (explicit override).
+  return process.env.DATABASE_URL ?? '';
 }
 
 const rawClient = new PrismaClient({

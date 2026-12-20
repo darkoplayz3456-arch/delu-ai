@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   BrainCircuit,
   Check,
@@ -56,7 +56,7 @@ import {
 import type { CustomProvider, ProviderId } from "@/lib/types";
 import { authHeaders } from "@/lib/auth-token";
 import { useSettingsStore, useUiStore } from "@/lib/store";
-import { EASE, HoverLift } from "@/lib/motion";
+import { EASE, HoverLift, springPop } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { EngineStatus } from "@/components/agent/EngineStatus";
 
@@ -180,11 +180,16 @@ function ModelSection({
         {PROVIDER_ORDER.map((p) => {
           const active = provider === p;
           return (
-            <button
+            <motion.button
               key={p}
               type="button"
               role="radio"
               aria-checked={active}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.3, delay: Math.min(PROVIDER_ORDER.indexOf(p) * 0.05, 0.3), ease: EASE }}
+              whileHover={{ scale: 1.04, y: -1 }}
+              whileTap={{ scale: 0.96 }}
               onClick={() => onProviderChange(p)}
               className={cn(
                 "flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors outline-none",
@@ -200,7 +205,7 @@ function ModelSection({
                 />
               )}
               {PROVIDER_LABELS[p]}
-            </button>
+            </motion.button>
           );
         })}
       </div>
@@ -251,7 +256,11 @@ function ModelSection({
           </div>
 
           {/* Deep reasoning */}
-          <div className={cn("flex items-center justify-between gap-4 rounded-2xl p-3", CARD)}>
+          <motion.div
+            whileHover={{ y: -1 }}
+            transition={springPop}
+            className={cn("flex items-center justify-between gap-4 rounded-2xl p-3", CARD)}
+          >
             <div className="flex items-start gap-2.5">
               <BrainCircuit className={cn("mt-0.5 size-4 shrink-0", TEXT_SECONDARY)} aria-hidden />
               <div>
@@ -269,7 +278,7 @@ function ModelSection({
               onCheckedChange={onDeepThinkChange}
               aria-label="Toggle deep reasoning mode"
             />
-          </div>
+          </motion.div>
         </div>
       ) : (
         <div className="space-y-3">
@@ -495,7 +504,16 @@ function CustomProvidersCard() {
           </Button>
         </div>
 
+        <AnimatePresence initial={false}>
         {adding && (
+          <motion.div
+            key="add-provider-form"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.28, ease: EASE }}
+            className="overflow-hidden"
+          >
           <div className={cn("mt-3 space-y-2 rounded-xl border border-[#26262a] bg-[#141416] p-2.5")}>
             <Input
               value={label}
@@ -554,7 +572,10 @@ function CustomProvidersCard() {
               </Button>
             </div>
             {testResult && (
-              <p
+              <motion.p
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.25, ease: EASE }}
                 className={cn(
                   "text-xs leading-relaxed",
                   testResult.ok ? "text-emerald-400" : "text-red-400",
@@ -562,17 +583,24 @@ function CustomProvidersCard() {
                 role="status"
               >
                 {testResult.message}
-              </p>
+              </motion.p>
             )}
           </div>
+          </motion.div>
         )}
+        </AnimatePresence>
       </div>
 
       {customProviders.length > 0 && (
         <div className="space-y-1.5">
-          {customProviders.map((p) => (
-            <HoverLift
+          {customProviders.map((p, i) => (
+            <motion.div
               key={p.id}
+              initial={{ opacity: 0, x: -12 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.35, delay: Math.min(i * 0.05, 0.4), ease: EASE }}
+            >
+            <HoverLift
               lift={1.5}
               className={cn("flex items-center gap-2 rounded-2xl px-2.5 py-2", CARD)}
             >
@@ -607,6 +635,7 @@ function CustomProvidersCard() {
                 <Trash2 className="size-3.5 text-red-400" aria-hidden />
               </Button>
             </HoverLift>
+            </motion.div>
           ))}
         </div>
       )}
@@ -857,10 +886,17 @@ function ProjectsSection() {
             <span className={cn("text-xs", TEXT_MUTED)}>Loading projects…</span>
           </div>
         ) : (
-          projects.map((p) => (
-            <div key={p.id} className={cn("rounded-2xl p-3", CARD)}>
+          projects.map((p, i) => (
+            <motion.div
+              key={p.id}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.3, delay: Math.min(i * 0.04, 0.4), ease: EASE }}
+              whileHover={{ y: -2 }}
+              className={cn("rounded-2xl p-3", CARD)}
+            >
               {editingId === p.id ? (
-                <div className="space-y-2">
+                <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease: EASE }} className="space-y-2">
                   <Input
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
@@ -898,9 +934,9 @@ function ProjectsSection() {
                       Save
                     </Button>
                   </div>
-                </div>
+                </motion.div>
               ) : (
-                <div className="flex items-center gap-2.5">
+                <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease: EASE }} className="flex items-center gap-2.5">
                   <span
                     aria-hidden
                     className="size-2.5 shrink-0 rounded-full"
@@ -937,9 +973,9 @@ function ProjectsSection() {
                       <Trash2 className="size-3.5 text-red-400" aria-hidden />
                     )}
                   </Button>
-                </div>
+                </motion.div>
               )}
-            </div>
+            </motion.div>
           ))
         )}
         {projects !== null && projects.length === 0 && (
@@ -966,13 +1002,17 @@ function ProjectsSection() {
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1.5" role="radiogroup" aria-label="Project color">
             {PROJECT_COLORS.map((c) => (
-              <button
+              <motion.button
                 key={c}
                 type="button"
                 role="radio"
                 aria-checked={newColor === c}
                 aria-label={`Color ${c}`}
                 onClick={() => setNewColor(newColor === c ? null : c)}
+                animate={{ scale: newColor === c ? 1.2 : 1 }}
+                whileHover={{ scale: 1.3 }}
+                whileTap={{ scale: 0.85 }}
+                transition={springPop}
                 className={cn(
                   "size-4 rounded-full transition-transform outline-none",
                   newColor === c ? "scale-110 ring-2 ring-[#ececee]/70" : "hover:scale-110",
@@ -1109,18 +1149,25 @@ function CloudSandboxCard() {
               it, the built-in VM and cloud interpreter are used.
             </p>
           </div>
-          <span
-            className={cn(
-              "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium",
-              enabled === null
-                ? "bg-[#26262a] text-[#9d9da4]"
-                : enabled
-                  ? "bg-emerald-500/15 text-emerald-400"
-                  : "bg-[#26262a] text-[#9d9da4]",
-            )}
-          >
-            {enabled === null ? "checking…" : enabled ? `active (${source})` : "not configured"}
-          </span>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span
+              key={enabled === null ? "checking" : enabled ? "active" : "inactive"}
+              initial={{ opacity: 0, scale: 0.85 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.85 }}
+              transition={springPop}
+              className={cn(
+                "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium",
+                enabled === null
+                  ? "bg-[#26262a] text-[#9d9da4]"
+                  : enabled
+                    ? "bg-emerald-500/15 text-emerald-400"
+                    : "bg-[#26262a] text-[#9d9da4]",
+              )}
+            >
+              {enabled === null ? "checking…" : enabled ? `active (${source})` : "not configured"}
+            </motion.span>
+          </AnimatePresence>
         </div>
 
         <div className="mt-3 flex items-center gap-2">
@@ -1280,9 +1327,12 @@ function LocalComputerCard() {
       {/* Connected PCs */}
       {pcs && pcs.length > 0 && (
         <div className="space-y-1.5">
-          {pcs.map((p) => (
-            <div
+          {pcs.map((p, i) => (
+            <motion.div
               key={p.code}
+              initial={{ opacity: 0, x: -8 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.3, delay: Math.min(i * 0.05, 0.35), ease: EASE }}
               className="flex items-center gap-2 rounded-xl border border-[#26262a] bg-[#141416] px-2.5 py-1.5"
             >
               <span
@@ -1301,7 +1351,7 @@ function LocalComputerCard() {
               >
                 {p.connected ? "connected" : "offline"}
               </span>
-            </div>
+            </motion.div>
           ))}
         </div>
       )}
@@ -1334,9 +1384,14 @@ function LocalComputerCard() {
       {/* Token list */}
       {tokens && tokens.length > 0 && (
         <div className="space-y-1.5">
-          {tokens.map((t) => (
-            <HoverLift
+          {tokens.map((t, i) => (
+            <motion.div
               key={t.id}
+              initial={{ opacity: 0, x: -12 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.35, delay: Math.min(i * 0.05, 0.4), ease: EASE }}
+            >
+            <HoverLift
               lift={1.5}
               className="space-y-1.5 rounded-xl border border-[#26262a] bg-[#141416] px-2.5 py-2"
             >
@@ -1409,6 +1464,7 @@ function LocalComputerCard() {
                 </a>
               </div>
             </HoverLift>
+            </motion.div>
           ))}
         </div>
       )}
@@ -1521,14 +1577,19 @@ function SettingsForm() {
   return (
     <div className="flex max-h-[85dvh] flex-col">
       {/* Sticky header */}
-      <div className="sticky top-0 z-10 shrink-0 border-b border-[#26262a] bg-[#141416]/95 px-5 pb-3 pt-5 backdrop-blur">
+      <motion.div
+        initial={{ opacity: 0, y: -10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, ease: EASE }}
+        className="sticky top-0 z-10 shrink-0 border-b border-[#26262a] bg-[#141416]/95 px-5 pb-3 pt-5 backdrop-blur"
+      >
         <DialogHeader>
           <DialogTitle className={cn("text-lg", TEXT)}>Settings</DialogTitle>
           <DialogDescription className={cn("text-[13px]", TEXT_MUTED)}>
             Model, instructions, projects and connected devices for Android Agent.
           </DialogDescription>
         </DialogHeader>
-      </div>
+      </motion.div>
 
       {/* Scrollable body */}
       <div className="oc-scroll min-h-0 flex-1 space-y-8 overflow-y-auto px-5 py-5">
@@ -1584,9 +1645,11 @@ function SettingsForm() {
       {/* Sticky footer */}
       <div className="sticky bottom-0 z-10 shrink-0 border-t border-[#26262a] bg-[#141416]/95 px-5 py-3 backdrop-blur">
         <div className="flex items-center justify-end gap-2">
-          <Button variant="outline" className={cn("h-9", BTN_OUTLINE)} onClick={() => setOpen(false)}>
-            Close
-          </Button>
+          <motion.div whileHover={{ y: -1 }} whileTap={{ scale: 0.97 }} transition={springPop} className="inline-flex">
+            <Button variant="outline" className={cn("h-9", BTN_OUTLINE)} onClick={() => setOpen(false)}>
+              Close
+            </Button>
+          </motion.div>
           <motion.div whileTap={{ scale: 0.97 }} transition={{ type: "spring", stiffness: 520, damping: 32 }} className="inline-flex">
             <Button onClick={save} className={cn("h-9 gap-1.5", BTN_PRIMARY)}>
               <Save className="size-4" aria-hidden />

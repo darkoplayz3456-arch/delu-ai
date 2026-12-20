@@ -357,7 +357,7 @@ async function preloadModules(ctx: ShellCtx, entryCode: string): Promise<Preload
   const readFileText = async (p: string): Promise<string | null> => {
     const r = await vmReadFile(userId, p);
     if (!r.ok || r.isDir) return null;
-    return r.binary ? Buffer.from(r.content ?? '', 'base64').toString('utf8') : r.text ?? '';
+    return r.binary ? Buffer.from(r.content ?? '', 'base64').toString('utf8') : (r.content ?? '');
   };
 
   const findFile = async (base: string): Promise<string | null> => {
@@ -1393,7 +1393,7 @@ async function execSimple(ctx: ShellCtx, pc: ParsedCommand): Promise<string> {
             if (r.isDir) return `${cmd}: is a directory`;
             const buf = Buffer.from(r.content ?? '', r.binary ? 'base64' : 'utf8');
             if (r.binary && buf.subarray(0, 4).equals(ELF_MAGIC)) return execVfsBinary(ctx, p, [cmd, ...args]);
-            const text = r.binary ? '' : r.text ?? '';
+            const text = r.binary ? '' : (r.content ?? '');
             if (text.startsWith('#!') || p.endsWith('.sh')) {
               const lines = text.split('\n').filter((l) => l.trim() && !l.trim().startsWith('#'));
               const outs: string[] = [];

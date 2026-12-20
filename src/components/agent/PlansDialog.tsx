@@ -13,7 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { authHeaders } from "@/lib/auth-token";
-import { AnimatedNumber, springSnappy } from "@/lib/motion";
+import { AnimatedNumber, EASE, springSnappy } from "@/lib/motion";
 import { useAuthStore, useUiStore } from "@/lib/store";
 import { PLANS, planDef, type PlanDef, type PlanId } from "@/lib/usage-constants";
 import { cn } from "@/lib/utils";
@@ -62,6 +62,7 @@ function PlanCard({
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ type: "spring", stiffness: 260, damping: 26, delay: Math.min(index * 0.07, 0.35) }}
+      whileHover={{ y: -4 }}
       className={cn(
         "relative flex flex-col rounded-2xl border bg-card p-5",
         plan.id === "PRO" && "gradient-border-card",
@@ -72,12 +73,14 @@ function PlanCard({
       <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
         <div className={cn("absolute inset-0 bg-gradient-to-br", plan.accent)} />
         <div className="plan-texture absolute inset-0" />
-        <div
+        <motion.div
           className="absolute inset-0"
           style={{
             backgroundImage:
               "radial-gradient(120% 80% at 50% 0%, rgba(255,255,255,0.08) 0%, transparent 70%)",
           }}
+          animate={{ opacity: [0.6, 1, 0.6] }}
+          transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
         />
       </div>
 
@@ -85,14 +88,17 @@ function PlanCard({
         {/* Fixed-height badge slot keeps the three cards aligned */}
         <div className="mb-3 h-5">
           {plan.badge && (
-            <span
+            <motion.span
+              initial={{ scale: 0.5, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ ...springSnappy, delay: 0.2 + Math.min(index * 0.07, 0.35) }}
               className={cn(
                 "inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
                 BADGE_TONE[plan.id],
               )}
             >
               {plan.badge}
-            </span>
+            </motion.span>
           )}
         </div>
 
@@ -109,14 +115,17 @@ function PlanCard({
         </p>
 
         <ul className="mt-3 flex-1 space-y-1.5">
-          {plan.perks.map((perk) => (
-            <li
+          {plan.perks.map((perk, perkIndex) => (
+            <motion.li
               key={perk}
+              initial={{ opacity: 0, x: -8 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.3, delay: 0.25 + perkIndex * 0.05, ease: EASE }}
               className="flex items-start gap-1.5 text-xs text-muted-foreground"
             >
               <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-500" aria-hidden />
               <span>{perk}</span>
-            </li>
+            </motion.li>
           ))}
         </ul>
 
@@ -140,7 +149,7 @@ function PlanCard({
             Current plan
           </Button>
         ) : (
-          <motion.div whileTap={{ scale: 0.97 }} transition={springSnappy} className="mt-4 w-full">
+          <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }} transition={springSnappy} className="mt-4 w-full">
             <Button
               size="sm"
               className="w-full"
@@ -201,16 +210,18 @@ export function PlansDialog() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-3xl">
         <style>{PLAN_TEXTURE_CSS}</style>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Crown className="size-5 text-primary" aria-hidden />
-            Upgrade Android Agent
-          </DialogTitle>
-          <DialogDescription>
-            Android Agent is usage-based: every plan unlocks more agent autonomy. Checkout is
-            instant in this preview.
-          </DialogDescription>
-        </DialogHeader>
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: EASE }}>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Crown className="size-5 text-primary" aria-hidden />
+              Upgrade Android Agent
+            </DialogTitle>
+            <DialogDescription>
+              Android Agent is usage-based: every plan unlocks more agent autonomy. Checkout is
+              instant in this preview.
+            </DialogDescription>
+          </DialogHeader>
+        </motion.div>
 
         <div className="grid gap-3 sm:grid-cols-3">
           {PLANS.map((plan, i) => (
@@ -225,11 +236,16 @@ export function PlansDialog() {
           ))}
         </div>
 
-        <p className="text-center text-[11px] text-muted-foreground">
+        <motion.p
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.5, ease: EASE }}
+          className="text-center text-[11px] text-muted-foreground"
+        >
           Sandbox preview: checkout is instant and free — no card required. Attach
           Stripe or Razorpay in <span className="font-mono">/api/plans/checkout</span>{" "}
           for real payments.
-        </p>
+        </motion.p>
       </DialogContent>
     </Dialog>
   );

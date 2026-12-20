@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import "@xterm/xterm/css/xterm.css";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -10,19 +10,25 @@ import type { OnMount } from "@monaco-editor/react";
 import {
   Archive,
   ArrowLeft,
+  ArrowUpDown,
+  Braces,
   Check,
   ChevronRight,
   Clock,
   Cloud,
+  Copy,
   Download,
   ExternalLink,
   FileCode,
+  FileJson,
   FilePlus2,
   FileText,
   Film,
+  Folder,
   FolderOpen,
   FolderPlus,
   Globe,
+  Hash,
   Image as ImageIcon,
   Loader2,
   Monitor,
@@ -33,6 +39,7 @@ import {
   RefreshCw,
   Rocket,
   Save,
+  Search,
   Smartphone,
   Sparkles,
   Square,
@@ -40,6 +47,7 @@ import {
   Terminal,
   TerminalSquare,
   Trash2,
+  Upload,
   Waypoints,
   X,
   type LucideIcon,
@@ -865,6 +873,27 @@ const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
 
 const EDITABLE_MAX_BYTES = 200 * 1024;
 
+const EXT_ICON_STYLES: Array<{
+  exts: string[];
+  icon: LucideIcon;
+  color: string;
+}> = [
+  { exts: ["ts", "tsx"], icon: Braces, color: "text-sky-400" },
+  { exts: ["js", "jsx", "mjs", "cjs"], icon: FileCode, color: "text-amber-300" },
+  { exts: ["json"], icon: FileJson, color: "text-lime-300" },
+  { exts: ["py"], icon: FileCode, color: "text-emerald-300" },
+  { exts: ["html", "htm"], icon: Globe, color: "text-orange-300" },
+  { exts: ["css", "scss", "less"], icon: FileCode, color: "text-fuchsia-300" },
+  { exts: ["md", "txt", "rst"], icon: FileText, color: "text-zinc-200" },
+  { exts: ["sh", "bash", "zsh"], icon: TerminalSquare, color: "text-emerald-400" },
+  { exts: ["sql", "db", "sqlite"], icon: Hash, color: "text-rose-300" },
+  { exts: ["java", "kt", "smali"], icon: FileCode, color: "text-red-300" },
+  { exts: ["rs"], icon: FileCode, color: "text-orange-400" },
+  { exts: ["go"], icon: FileCode, color: "text-cyan-300" },
+  { exts: ["yaml", "yml", "toml", "ini", "cfg", "env"], icon: FileText, color: "text-violet-300" },
+  { exts: ["apk", "jar", "exe", "bin", "so", "dex"], icon: Archive, color: "text-red-400" },
+];
+
 function VmFileIcon({
   node,
   className,
@@ -873,12 +902,18 @@ function VmFileIcon({
   className?: string;
 }) {
   if (node.isDir) {
-    return <FolderOpen className={cn(className, "text-[#e0763c]/80")} aria-hidden />;
+    return <Folder className={cn(className, "text-[#e0763c]/90")} aria-hidden />;
   }
   const kind = vmMediaKind({ path: node.path, mime: node.mime ?? undefined });
   if (kind === "image") return <ImageIcon className={cn(className, "text-[#d9a441]")} aria-hidden />;
   if (kind === "video") return <Film className={cn(className, "text-[#d9a441]")} aria-hidden />;
   if (kind === "audio") return <Music className={cn(className, "text-[#d9a441]")} aria-hidden />;
+  const ext = node.path.includes(".") ? node.path.split(".").pop()!.toLowerCase() : "";
+  const styled = EXT_ICON_STYLES.find((s) => s.exts.includes(ext));
+  if (styled) {
+    const Icon = styled.icon;
+    return <Icon className={cn(className, styled.color)} aria-hidden />;
+  }
   if (node.binary) {
     return <FileText className={cn(className, "text-[#9d9da4]")} aria-hidden />;
   }
@@ -888,6 +923,7 @@ function VmFileIcon({
 function VmTreeRow({
   node,
   depth,
+  index,
   expanded,
   editorPath,
   deletingPath,
@@ -896,9 +932,13 @@ function VmTreeRow({
   onEdit,
   onDownload,
   onDelete,
+  onRename,
+  onDuplicate,
+  onCopyPath,
 }: {
   node: VmTreeNode;
   depth: number;
+  index: number;
   expanded: Set<string>;
   editorPath: string | null;
   deletingPath: string | null;
@@ -907,14 +947,22 @@ function VmTreeRow({
   onEdit: (node: VmTreeNode) => void;
   onDownload: (node: VmTreeNode) => void;
   onDelete: (node: VmTreeNode) => void;
+  onRename: (node: VmTreeNode) => void;
+  onDuplicate: (node: VmTreeNode) => void;
+  onCopyPath: (node: VmTreeNode) => void;
 }) {
   if (node.isDir) {
     const open = expanded.has(node.path);
     return (
       <div>
-        <button
+        <motion.button
           type="button"
           onClick={() => onToggleDir(node.path)}
+          initial={{ opacity: 0, x: -8 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.22, delay: Math.min(index * 0.025, 0.4), ease: "easeOut" }}
+          whileHover={{ x: 2 }}
+          whileTap={{ scale: 0.985 }}
           className="flex w-full items-center gap-1.5 rounded-md py-1.5 text-left text-sm transition-colors hover:bg-[#1a1a1e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           style={{ paddingLeft: `${depth * 14 + 8}px`, paddingRight: "8px" }}
           aria-expanded={open}
@@ -922,33 +970,55 @@ function VmTreeRow({
         >
           <ChevronRight
             className={cn(
-              "size-3.5 shrink-0 text-[#9d9da4] transition-transform",
+              "size-3.5 shrink-0 text-[#9d9da4] transition-transform duration-200",
               open && "rotate-90",
             )}
             aria-hidden
           />
           <VmFileIcon node={node} className="size-3.5 shrink-0" />
           <span className="min-w-0 flex-1 truncate text-[#ececee]">{node.name}</span>
-          <span className="shrink-0 text-[10px] tabular-nums text-[#9d9da4]">
+          <motion.span
+            key={node.children.length}
+            initial={{ scale: 1.3, color: "#e0763c" }}
+            animate={{ scale: 1, color: "" }}
+            transition={{ duration: 0.3 }}
+            className="shrink-0 text-[10px] tabular-nums text-[#9d9da4]"
+          >
             {node.children.length}
-          </span>
-        </button>
-        {open &&
-          node.children.map((child) => (
-            <VmTreeRow
-              key={child.path}
-              node={child}
-              depth={depth + 1}
-              expanded={expanded}
-              editorPath={editorPath}
-              deletingPath={deletingPath}
-              onToggleDir={onToggleDir}
-              onOpen={onOpen}
-              onEdit={onEdit}
-              onDownload={onDownload}
-              onDelete={onDelete}
-            />
-          ))}
+          </motion.span>
+        </motion.button>
+        <AnimatePresence initial={false}>
+          {open && (
+            <motion.div
+              key="children"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.2, ease: "easeOut" }}
+              className="overflow-hidden"
+            >
+              {node.children.map((child, i) => (
+                <VmTreeRow
+                  key={child.path}
+                  node={child}
+                  depth={depth + 1}
+                  index={i}
+                  expanded={expanded}
+                  editorPath={editorPath}
+                  deletingPath={deletingPath}
+                  onToggleDir={onToggleDir}
+                  onOpen={onOpen}
+                  onEdit={onEdit}
+                  onDownload={onDownload}
+                  onDelete={onDelete}
+                  onRename={onRename}
+                  onDuplicate={onDuplicate}
+                  onCopyPath={onCopyPath}
+                />
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     );
   }
@@ -958,16 +1028,21 @@ function VmTreeRow({
   const deleting = deletingPath === node.path;
 
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0, x: -8 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ duration: 0.22, delay: Math.min(index * 0.025, 0.4), ease: "easeOut" }}
       className={cn(
         "group flex items-center gap-1 pr-1.5 transition-colors",
         isEditorFile && "bg-[#141416]",
       )}
       style={{ paddingLeft: `${depth * 14 + 22}px` }}
     >
-      <button
+      <motion.button
         type="button"
         onClick={() => onOpen(node)}
+        whileHover={{ x: 2 }}
+        whileTap={{ scale: 0.985 }}
         className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pl-1.5 text-left text-sm transition-colors hover:bg-[#1a1a1e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`Open ${node.path}`}
       >
@@ -992,7 +1067,7 @@ function VmTreeRow({
         <span className="shrink-0 text-[10px] tabular-nums text-[#9d9da4]">
           {formatBytes(node.size)}
         </span>
-      </button>
+      </motion.button>
       <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
         {editable && (
           <button
@@ -1005,6 +1080,33 @@ function VmTreeRow({
             <Pencil className="size-3.5" aria-hidden />
           </button>
         )}
+        <button
+          type="button"
+          onClick={() => onRename(node)}
+          className="flex size-6 items-center justify-center rounded-md text-[#9d9da4] transition-colors hover:bg-[#26262a] hover:text-[#ececee]"
+          aria-label={`Rename or move ${node.name}`}
+          title="Rename / move"
+        >
+          <ArrowUpDown className="size-3.5" aria-hidden />
+        </button>
+        <button
+          type="button"
+          onClick={() => onDuplicate(node)}
+          className="flex size-6 items-center justify-center rounded-md text-[#9d9da4] transition-colors hover:bg-[#26262a] hover:text-[#ececee]"
+          aria-label={`Duplicate ${node.name}`}
+          title="Duplicate"
+        >
+          <Copy className="size-3.5" aria-hidden />
+        </button>
+        <button
+          type="button"
+          onClick={() => onCopyPath(node)}
+          className="flex size-6 items-center justify-center rounded-md text-[#9d9da4] transition-colors hover:bg-[#26262a] hover:text-[#ececee]"
+          aria-label={`Copy path of ${node.name}`}
+          title="Copy path"
+        >
+          <Hash className="size-3.5" aria-hidden />
+        </button>
         <button
           type="button"
           onClick={() => onDownload(node)}
@@ -1029,7 +1131,7 @@ function VmTreeRow({
           )}
         </button>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -1037,6 +1139,8 @@ interface VmEditorFile {
   path: string;
   initial: string;
 }
+
+type VmSortKey = "name" | "size" | "recent";
 
 function VmFilesToolbar({
   loading,
@@ -1052,6 +1156,12 @@ function VmFilesToolbar({
   onCancelComposer,
   canHostSite,
   onHostSite,
+  search,
+  onSearchChange,
+  sort,
+  onSortChange,
+  onUpload,
+  uploading,
 }: {
   loading: boolean;
   onRefresh: () => void;
@@ -1066,6 +1176,12 @@ function VmFilesToolbar({
   onCancelComposer: () => void;
   canHostSite: boolean;
   onHostSite: () => void;
+  search: string;
+  onSearchChange: (value: string) => void;
+  sort: VmSortKey;
+  onSortChange: (key: VmSortKey) => void;
+  onUpload: (files: FileList | null) => void;
+  uploading: boolean;
 }) {
   const pct =
     usage && usage.quota > 0 ? Math.min(100, (usage.used / usage.quota) * 100) : 0;
@@ -1093,6 +1209,29 @@ function VmFilesToolbar({
           <FolderPlus className="size-3.5" aria-hidden />
           New folder
         </Button>
+        <label
+          className={cn(
+            "flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs text-[#9d9da4] transition-colors hover:bg-[#1a1a1e] hover:text-[#ececee]",
+            uploading && "pointer-events-none opacity-60",
+          )}
+          aria-label="Upload files from your computer"
+        >
+          {uploading ? (
+            <Loader2 className="size-3.5 animate-spin" aria-hidden />
+          ) : (
+            <Upload className="size-3.5" aria-hidden />
+          )}
+          Upload
+          <input
+            type="file"
+            multiple
+            className="sr-only"
+            onChange={(e) => {
+              onUpload(e.target.files);
+              e.currentTarget.value = "";
+            }}
+          />
+        </label>
         <Button
           size="sm"
           variant="ghost"
@@ -1121,49 +1260,103 @@ function VmFilesToolbar({
         </span>
       </div>
 
-      {composer && (
-        <div className="mt-2 flex items-center gap-1.5">
-          <Input
-            autoFocus
-            value={composerValue}
-            onChange={(e) => onComposerValueChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") onCreate();
-              if (e.key === "Escape") onCancelComposer();
-            }}
-            placeholder={
-              composer === "folder"
-                ? "folder path, e.g. src/components"
-                : "file path, e.g. src/app.js"
-            }
-            className="h-7 border-[#26262a] bg-[#141416] font-mono text-xs text-[#ececee] placeholder:text-[#6b6b73] focus-visible:ring-[#e0763c]/50"
-            aria-label="New entry path"
+      {/* Search + sort row */}
+      <div className="mt-2 flex items-center gap-1.5">
+        <div className="relative min-w-0 flex-1">
+          <Search
+            className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-[#6b6b73]"
+            aria-hidden
           />
-          <Button
-            size="sm"
-            className="h-7 shrink-0 gap-1.5"
-            onClick={onCreate}
-            disabled={creating || !composerValue.trim()}
-            aria-label="Create entry"
-          >
-            {creating ? (
-              <Loader2 className="size-3.5 animate-spin" aria-hidden />
-            ) : (
-              <Check className="size-3.5" aria-hidden />
-            )}
-            Create
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 shrink-0"
-            onClick={onCancelComposer}
-            aria-label="Cancel creating"
-          >
-            Cancel
-          </Button>
+          <Input
+            value={search}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="Search files…"
+            className="h-7 border-[#26262a] bg-[#141416] pl-8 pr-7 font-mono text-xs text-[#ececee] placeholder:text-[#6b6b73] focus-visible:ring-[#e0763c]/50"
+            aria-label="Search workspace files"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => onSearchChange("")}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#6b6b73] transition-colors hover:text-[#ececee]"
+              aria-label="Clear search"
+            >
+              <X className="size-3.5" aria-hidden />
+            </button>
+          )}
         </div>
-      )}
+        <Select value={sort} onValueChange={(v) => onSortChange(v as VmSortKey)}>
+          <SelectTrigger
+            className="h-7 w-28 shrink-0 border-[#26262a] bg-[#141416] text-xs text-[#9d9da4]"
+            aria-label="Sort files"
+          >
+            <span className="flex items-center gap-1.5">
+              <ArrowUpDown className="size-3" aria-hidden />
+              <SelectValue />
+            </span>
+          </SelectTrigger>
+          <SelectContent className="border-[#26262a] bg-[#141416] text-xs">
+            <SelectItem value="name" className="text-[#ececee]">Name</SelectItem>
+            <SelectItem value="size" className="text-[#ececee]">Size</SelectItem>
+            <SelectItem value="recent" className="text-[#ececee]">Recent</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <AnimatePresence initial={false}>
+        {composer && (
+          <motion.div
+            key="composer"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: "easeOut" }}
+            className="overflow-hidden"
+          >
+            <div className="mt-2 flex items-center gap-1.5 pt-1">
+              <Input
+                autoFocus
+                value={composerValue}
+                onChange={(e) => onComposerValueChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") onCreate();
+                  if (e.key === "Escape") onCancelComposer();
+                }}
+                placeholder={
+                  composer === "folder"
+                    ? "folder path, e.g. src/components"
+                    : "file path, e.g. src/app.js"
+                }
+                className="h-7 border-[#26262a] bg-[#141416] font-mono text-xs text-[#ececee] placeholder:text-[#6b6b73] focus-visible:ring-[#e0763c]/50"
+                aria-label="New entry path"
+              />
+              <Button
+                size="sm"
+                className="h-7 shrink-0 gap-1.5"
+                onClick={onCreate}
+                disabled={creating || !composerValue.trim()}
+                aria-label="Create entry"
+              >
+                {creating ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <Check className="size-3.5" aria-hidden />
+                )}
+                Create
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 shrink-0"
+                onClick={onCancelComposer}
+                aria-label="Cancel creating"
+              >
+                Cancel
+              </Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {usage && usage.quota > 0 && (
         <div className="mt-2 flex items-center gap-2">
@@ -1175,12 +1368,14 @@ function VmFilesToolbar({
             aria-valuemax={100}
             aria-label="VM disk usage"
           >
-            <div
+            <motion.div
               className={cn(
-                "h-full rounded-full transition-[width]",
+                "h-full rounded-full",
                 pct > 90 ? "bg-destructive" : "bg-[#e0763c]",
               )}
-              style={{ width: `${pct}%` }}
+              initial={{ width: 0 }}
+              animate={{ width: `${pct}%` }}
+              transition={{ type: "spring", stiffness: 120, damping: 22 }}
             />
           </div>
           <span className="shrink-0 font-mono text-[10px] tabular-nums text-[#9d9da4]">
@@ -1206,6 +1401,13 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
   const [composer, setComposer] = useState<"file" | "folder" | null>(null);
   const [composerValue, setComposerValue] = useState("");
   const [creating, setCreating] = useState(false);
+
+  // smart file manager: search / sort / rename / duplicate / upload
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<VmSortKey>("name");
+  const [renaming, setRenaming] = useState<{ from: string; to: string } | null>(null);
+  const [movingEntry, setMovingEntry] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
   const [deletingPath, setDeletingPath] = useState<string | null>(null);
   const [imagePreview, setImagePreview] = useState<{ path: string; name: string } | null>(null);
@@ -1255,6 +1457,44 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
   const hasHtml = useMemo(
     () => (entries ?? []).some((e) => !e.isDir && e.path.toLowerCase().endsWith(".html")),
     [entries],
+  );
+
+  // Search matches across the full path list; sorted per the sort key.
+  const searchMatches = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q || !entries) return [];
+    return entries
+      .filter((e) => !e.isDir && e.path.toLowerCase().includes(q))
+      .sort((a, b) => a.path.localeCompare(b.path))
+      .slice(0, 60);
+  }, [entries, search]);
+
+  const sortTreeRec = useCallback(
+    (nodes: VmTreeNode[]): VmTreeNode[] => {
+      const dirs = nodes.filter((n) => n.isDir);
+      const files = nodes.filter((n) => !n.isDir);
+      const cmp: Record<VmSortKey, (a: VmTreeNode, b: VmTreeNode) => number> = {
+        name: (a, b) => a.name.localeCompare(b.name),
+        size: (a, b) => b.size - a.size,
+        recent: (a, b) => {
+          const ta = entries?.find((e) => e.path === a.path)?.updatedAt ?? "";
+          const tb = entries?.find((e) => e.path === b.path)?.updatedAt ?? "";
+          return tb.localeCompare(ta);
+        },
+      };
+      dirs.sort(cmp.name);
+      files.sort(cmp[sort]);
+      dirs.forEach((d) => {
+        d.children = sortTreeRec(d.children);
+      });
+      return [...dirs, ...files];
+    },
+    [sort, entries],
+  );
+
+  const sortedTree = useMemo(
+    () => (sort === "name" ? tree : sortTreeRec(tree)),
+    [tree, sort, sortTreeRec],
   );
 
   const toggleDir = useCallback((path: string) => {
@@ -1502,6 +1742,131 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
     }
   }, []);
 
+  // ---- rename / move ----
+  const startRename = useCallback((node: VmTreeNode) => {
+    setRenaming({ from: node.path, to: node.path });
+  }, []);
+
+  const commitRename = useCallback(async () => {
+    const cur = renaming;
+    if (!cur || movingEntry) return;
+    const to = cur.to.trim().replace(/^\/+|\/+$/g, "");
+    if (!to || to === cur.from) {
+      setRenaming(null);
+      return;
+    }
+    if (to.split("/").some((s) => s === "." || s === "..")) {
+      toast.error("Path cannot contain '.' or '..' segments");
+      return;
+    }
+    setMovingEntry(true);
+    try {
+      const res = await fetch("/api/vm/files", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ action: "move", from: cur.from, to }),
+      });
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      if (!res.ok || !data?.ok) throw new Error(data?.error ?? "Rename failed");
+      toast.success(`Moved to ${to}`);
+      setRenaming(null);
+      if (editorFile) {
+        if (editorFile.path === cur.from) {
+          setEditorFile({ ...editorFile, path: to });
+        } else if (editorFile.path.startsWith(`${cur.from}/`)) {
+          setEditorFile({ ...editorFile, path: to + editorFile.path.slice(cur.from.length) });
+        }
+      }
+      bumpWorkspaceVersion();
+      await loadTree();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Rename failed");
+    } finally {
+      setMovingEntry(false);
+    }
+  }, [renaming, movingEntry, editorFile, bumpWorkspaceVersion, loadTree]);
+
+  // ---- duplicate ----
+  const duplicateEntry = useCallback(
+    async (node: VmTreeNode) => {
+      const idx = node.name.lastIndexOf(".");
+      const base = idx > 0 ? node.name.slice(0, idx) : node.name;
+      const ext = idx > 0 ? node.name.slice(idx) : "";
+      const parent = node.path.includes("/") ? node.path.slice(0, node.path.lastIndexOf("/")) : "";
+      const candidate = `${parent ? `${parent}/` : ""}${base}-copy${ext}`;
+      try {
+        const res = await fetch("/api/vm/files", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", ...authHeaders() },
+          body: JSON.stringify({ action: "copy", from: node.path, to: candidate }),
+        });
+        const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+        if (!res.ok || !data?.ok) throw new Error(data?.error ?? "Copy failed");
+        toast.success(`Duplicated → ${candidate}`);
+        bumpWorkspaceVersion();
+        await loadTree();
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Copy failed");
+      }
+    },
+    [bumpWorkspaceVersion, loadTree],
+  );
+
+  // ---- copy path ----
+  const copyPath = useCallback((node: VmTreeNode) => {
+    void navigator.clipboard
+      .writeText(node.path)
+      .then(() => toast.success(`Copied ${node.path}`))
+      .catch(() => toast.error("Could not copy the path"));
+  }, []);
+
+  // ---- upload from computer ----
+  const uploadFiles = useCallback(
+    async (files: FileList | null) => {
+      if (!files || !files.length) return;
+      setUploading(true);
+      let okCount = 0;
+      try {
+        for (const file of Array.from(files).slice(0, 20)) {
+          const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+          const target = rel.replace(/^\/+/, "").replace(/\.\.\//g, "");
+          const isText =
+            file.size <= 200 * 1024 &&
+            (/^text\//.test(file.type) || /\.(txt|md|json|js|jsx|ts|tsx|css|html|xml|yml|yaml|csv|sh|py|c|h|cpp|java|kt|rs|go|toml|ini|env|cfg|log|sql|svg)$/i.test(file.name));
+          const body: Record<string, string> = { path: target };
+          if (isText) {
+            body.content = await file.text();
+          } else {
+            const buf = await file.arrayBuffer();
+            let binary = "";
+            const bytes = new Uint8Array(buf);
+            const chunk = 0x8000;
+            for (let i = 0; i < bytes.length; i += chunk) {
+              binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+            }
+            body.binaryBase64 = btoa(binary);
+          }
+          const res = await fetch("/api/vm/files", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...authHeaders() },
+            body: JSON.stringify(body),
+          });
+          const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+          if (res.ok && data?.ok) okCount++;
+          else toast.error(`${target}: ${data?.error ?? "upload failed"}`);
+        }
+        if (okCount) toast.success(`Uploaded ${okCount} file${okCount === 1 ? "" : "s"}`);
+        bumpWorkspaceVersion();
+        await loadTree();
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Upload failed");
+      } finally {
+        setUploading(false);
+      }
+    },
+    [bumpWorkspaceVersion, loadTree],
+  );
+
   if (imagePreview) {
     return (
       <div className="flex h-full flex-col bg-[#0a0a0b]">
@@ -1541,28 +1906,63 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
     );
   }
 
+  const renderRow = (node: VmTreeNode, index: number) => (
+    <VmTreeRow
+      key={node.path}
+      node={node}
+      depth={0}
+      index={index}
+      expanded={expanded}
+      editorPath={editorFile?.path ?? null}
+      deletingPath={deletingPath}
+      onToggleDir={toggleDir}
+      onOpen={openEntry}
+      onEdit={(n) => void openInEditor(n.path)}
+      onDownload={(n) => void downloadEntry(n)}
+      onDelete={(n) => void deleteEntry(n)}
+      onRename={startRename}
+      onDuplicate={(n) => void duplicateEntry(n)}
+      onCopyPath={copyPath}
+    />
+  );
+
+  const searchResultsList = search.trim() ? (
+    <div className="py-1" role="list" aria-label="Search results">
+      <p className="px-2 pb-1 pt-1.5 text-[10px] uppercase tracking-widest text-[#6b6b73]">
+        {searchMatches.length} match{searchMatches.length === 1 ? "" : "es"}
+      </p>
+      {searchMatches.map((entry, i) => {
+        const node: VmTreeNode = {
+          name: entry.path,
+          path: entry.path,
+          isDir: false,
+          size: entry.size,
+          binary: entry.binary,
+          mime: entry.mime ?? null,
+          children: [],
+        };
+        return (
+          <motion.div
+            key={entry.path}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, delay: Math.min(i * 0.02, 0.3) }}
+          >
+            {renderRow(node, i)}
+          </motion.div>
+        );
+      })}
+    </div>
+  ) : null;
+
   const treeList = (
     <div className="py-1" role="tree" aria-label="VM workspace files">
-      {tree.map((node) => (
-        <VmTreeRow
-          key={node.path}
-          node={node}
-          depth={0}
-          expanded={expanded}
-          editorPath={editorFile?.path ?? null}
-          deletingPath={deletingPath}
-          onToggleDir={toggleDir}
-          onOpen={openEntry}
-          onEdit={(n) => void openInEditor(n.path)}
-          onDownload={(n) => void downloadEntry(n)}
-          onDelete={(n) => void deleteEntry(n)}
-        />
-      ))}
+      {sortedTree.map((node, i) => renderRow(node, i))}
     </div>
   );
 
   const emptyState =
-    entries !== null && tree.length === 0 ? (
+    entries !== null && tree.length === 0 && !search.trim() ? (
       <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
         <FolderOpen className="size-8 text-[#6b6b73]" aria-hidden />
         <p className="text-sm font-medium text-[#ececee]">Your VM workspace is empty</p>
@@ -1570,6 +1970,11 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
           Create a file or folder above, or ask the agent to build something — everything it
           writes lands here and persists across sessions.
         </p>
+      </div>
+    ) : search.trim() && searchMatches.length === 0 ? (
+      <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
+        <Search className="size-8 text-[#6b6b73]" aria-hidden />
+        <p className="text-sm font-medium text-[#ececee]">No files match "{search}"</p>
       </div>
     ) : null;
 
@@ -1598,7 +2003,64 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
         }}
         canHostSite={hasHtml && vmStatus?.mode === "native"}
         onHostSite={() => setHostingOpen(true)}
+        search={search}
+        onSearchChange={setSearch}
+        sort={sort}
+        onSortChange={setSort}
+        onUpload={(files) => void uploadFiles(files)}
+        uploading={uploading}
       />
+
+      <AnimatePresence initial={false}>
+        {renaming && (
+          <motion.div
+            key="rename"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: "easeOut" }}
+            className="overflow-hidden border-b border-[#26262a] bg-[#141416]"
+          >
+            <div className="flex items-center gap-1.5 px-2.5 py-2">
+              <ArrowUpDown className="size-3.5 shrink-0 text-[#e0763c]" aria-hidden />
+              <Input
+                autoFocus
+                value={renaming.to}
+                onChange={(e) => setRenaming({ ...renaming, to: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void commitRename();
+                  if (e.key === "Escape") setRenaming(null);
+                }}
+                className="h-7 border-[#26262a] bg-[#0d0d0f] font-mono text-xs text-[#ececee] focus-visible:ring-[#e0763c]/50"
+                aria-label="New path"
+              />
+              <Button
+                size="sm"
+                className="h-7 shrink-0 gap-1.5"
+                onClick={() => void commitRename()}
+                disabled={movingEntry}
+                aria-label="Confirm rename"
+              >
+                {movingEntry ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <Check className="size-3.5" aria-hidden />
+                )}
+                Move
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 shrink-0"
+                onClick={() => setRenaming(null)}
+                aria-label="Cancel rename"
+              >
+                Cancel
+              </Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {editorFile ? (
         <div className="flex min-h-0 flex-1 flex-col">
@@ -1606,7 +2068,7 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
           <div className="flex h-[40%] min-h-0 flex-col">
             <ScrollArea className="min-h-0 flex-1">
               <div className="p-1.5">
-                {loadingState ?? treeList}
+                {loadingState ?? (search.trim() ? searchResultsList : treeList)}
                 <SessionUploads uploads={attachments} />
               </div>
             </ScrollArea>
@@ -1700,7 +2162,7 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
       ) : (
         <ScrollArea className="min-h-0 flex-1">
           <div className="p-1.5">
-            {loadingState ?? emptyState ?? treeList}
+            {loadingState ?? emptyState ?? (search.trim() ? searchResultsList : treeList)}
             <SessionUploads uploads={attachments} />
           </div>
         </ScrollArea>

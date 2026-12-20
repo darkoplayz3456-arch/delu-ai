@@ -194,7 +194,14 @@ export function AuthScreen() {
         {/* Brand — serif wordmark with the brand dot */}
         <motion.div variants={scaleIn} className="mb-8 flex flex-col items-center gap-3 text-center">
           <h1 className="font-serif-display text-[2.75rem] font-semibold leading-none tracking-[-0.02em] text-foreground">
-            PhysiX<span className="text-brand">.</span>
+            PhysiX
+            <motion.span
+              className="text-brand"
+              animate={{ opacity: [1, 0.35, 1] }}
+              transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
+            >
+              .
+            </motion.span>
           </h1>
           <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted-foreground">
             Android Agent
@@ -207,6 +214,7 @@ export function AuthScreen() {
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.15, ease: EASE }}
+          whileHover={{ y: -2 }}
           className="relative rounded-2xl border border-border bg-card/90 p-6 shadow-xl shadow-black/40 backdrop-blur"
         >
           {pending ? (
@@ -436,6 +444,8 @@ export function AuthScreen() {
                   setMode("instant");
                   setError(null);
                 }}
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.97 }}
                 className="w-full text-center text-[12px] text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline"
                 variants={staggerItem}
               >

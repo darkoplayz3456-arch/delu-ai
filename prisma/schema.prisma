@@ -2,12 +2,11 @@ generator client {
   provider = "prisma-client-js"
 }
 
+// SQLite file database — zero external service, zero manual setup.
+// Lives at db/custom.db (see .env DATABASE_URL). No Neon, no Postgres.
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
   url      = env("DATABASE_URL")
-  // Delu owns the "delu" schema — the shared Neon project also hosts other
-  // apps in the public schema, so we never touch their tables.
-  schemas  = ["delu"]
 }
 
 model User {
@@ -36,8 +35,6 @@ model User {
   projects           Project[]
   vmFiles            VmFile[]
   vmStates           VmState[]
-
-  @@schema("delu")
 }
 
 // Agent long-term memory (Manus-style): durable facts, preferences and
@@ -50,7 +47,6 @@ model AgentMemory {
   createdAt DateTime @default(now())
 
   @@index([userId, createdAt])
-  @@schema("delu")
 }
 
 // One row per measurable agent action (message run, tool call, tokens).
@@ -67,7 +63,6 @@ model UsageEvent {
 
   @@index([userId, createdAt])
   @@index([userId, kind])
-  @@schema("delu")
 }
 
 // Long-lived tokens used by the Delu CLI / desktop connector to pair a PC.
@@ -82,7 +77,6 @@ model ConnectorToken {
   createdAt  DateTime  @default(now())
 
   @@index([userId])
-  @@schema("delu")
 }
 
 model HostedSite {
@@ -96,7 +90,6 @@ model HostedSite {
   updatedAt DateTime @updatedAt
 
   @@index([userId])
-  @@schema("delu")
 }
 
 model Session {
@@ -108,7 +101,6 @@ model Session {
   createdAt DateTime @default(now())
 
   @@index([userId])
-  @@schema("delu")
 }
 
 model Conversation {
@@ -121,8 +113,6 @@ model Conversation {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   messages  Message[]
-
-  @@schema("delu")
 }
 
 // Projects: optional folders of conversations, each with its own standing
@@ -140,7 +130,6 @@ model Project {
   conversations Conversation[]
 
   @@index([userId, updatedAt])
-  @@schema("delu")
 }
 
 // Per-user virtual machine file system (durable, works on every deployment).
@@ -160,7 +149,6 @@ model VmFile {
 
   @@unique([userId, path])
   @@index([userId, updatedAt])
-  @@schema("delu")
 }
 
 // Small per-user VM state bag: cwd, env vars, installed packages, run metadata.
@@ -172,8 +160,6 @@ model VmState {
   pkgsJson    String   @default("{}") // { npm: [...], pip: [...], apt: [...] }
   historyJson String   @default("[]")
   updatedAt   DateTime @updatedAt
-
-  @@schema("delu")
 }
 
 model Message {
@@ -188,7 +174,6 @@ model Message {
   createdAt      DateTime     @default(now())
 
   @@index([conversationId, createdAt])
-  @@schema("delu")
 }
 
 model StoredFile {
@@ -200,8 +185,6 @@ model StoredFile {
   storagePath String // relative path to the stored file
   entries     String? // JSON: ZipEntryInfo[] (for zip archives)
   createdAt   DateTime @default(now())
-
-  @@schema("delu")
 }
 
 // Scheduled agent runs (Manus-style): one-time reminders or recurring jobs
@@ -225,7 +208,6 @@ model ScheduledTask {
 
   @@index([userId, status])
   @@index([status, nextRunAt])
-  @@schema("delu")
 }
 
 // Plugin integrations (GitHub, Gmail, Slack, ...): the user's own API keys
@@ -241,7 +223,6 @@ model PluginKey {
   createdAt DateTime @default(now())
 
   @@unique([userId, pluginId])
-  @@schema("delu")
 }
 
 // Deployment-wide settings (key/value). Used for infra-level config such as
@@ -250,6 +231,4 @@ model AppSetting {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
-
-  @@schema("delu")
 }

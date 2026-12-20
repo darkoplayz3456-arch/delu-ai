@@ -52,7 +52,7 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { slideInLeft, springSnappy, staggerContainer, staggerItem } from "@/lib/motion";
+import { EASE, fadeUp, fadeIn, LiveDot, slideInLeft, springPop, springSnappy, staggerContainer, staggerItem } from "@/lib/motion";
 import { authHeaders } from "@/lib/auth-token";
 import type { ConversationSummary } from "@/lib/types";
 import { useAuthStore, useUsageStore, useUiStore } from "@/lib/store";
@@ -65,16 +65,23 @@ export function ThemeToggle() {
   const { setTheme } = useTheme();
 
   return (
-    <Button
-      variant="ghost"
-      size="icon"
-      className="size-8"
-      onClick={() => setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark")}
-      aria-label="Toggle theme"
+    <motion.div
+      className="inline-flex"
+      whileHover={{ scale: 1.06 }}
+      whileTap={{ scale: 0.92 }}
+      transition={springSnappy}
     >
-      <Sun className="size-4 hidden dark:block" aria-hidden />
-      <Moon className="size-4 dark:hidden" aria-hidden />
-    </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="size-8"
+        onClick={() => setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark")}
+        aria-label="Toggle theme"
+      >
+        <Sun className="size-4 hidden dark:block" aria-hidden />
+        <Moon className="size-4 dark:hidden" aria-hidden />
+      </Button>
+    </motion.div>
   );
 }
 
@@ -96,6 +103,7 @@ function NavItem({
       type="button"
       onClick={onClick}
       variants={slideInLeft}
+      whileHover={{ x: 2, transition: springSnappy }}
       whileTap={{ scale: 0.97 }}
       className={cn(
         "flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[14px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -242,33 +250,48 @@ export function Sidebar({
   return (
     <div className="flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground">
       {/* Brand */}
-      <div className="flex items-center gap-2.5 px-4 pb-2 pt-4">
-        <span
+      <motion.div
+        className="flex items-center gap-2.5 px-4 pb-2 pt-4"
+        variants={fadeUp}
+        initial="hidden"
+        animate="show"
+      >
+        <motion.span
           className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#e0763c] to-[#b34d1f] shadow-sm"
+          initial={{ scale: 0.6, opacity: 0, rotate: -8 }}
+          animate={{ scale: 1, opacity: 1, rotate: 0 }}
+          transition={springPop}
+          whileHover={{ scale: 1.1, rotate: -5 }}
           aria-hidden
         >
           <Bot className="size-[18px] text-white" />
-        </span>
+        </motion.span>
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-semibold leading-tight tracking-tight">
             PhysiX
           </span>
           <span className="block text-[11px] leading-tight text-muted-foreground">
+            <LiveDot tone="green" className="mr-1.5" />
             Android Agent
           </span>
         </span>
-      </div>
+      </motion.div>
 
       {/* New chat — the primary action, a white pill */}
       <div className="px-3 pt-2">
-        <button
+        <motion.button
           type="button"
           onClick={onNewChat}
           className="flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-primary text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, ease: EASE, delay: 0.08 }}
+          whileHover={{ scale: 1.015 }}
+          whileTap={{ scale: 0.97 }}
         >
           <Plus className="size-4" aria-hidden />
           New chat
-        </button>
+        </motion.button>
       </div>
 
       {/* Primary nav */}
@@ -304,25 +327,25 @@ export function Sidebar({
             animate="show"
           >
             {conversationsQuery.isLoading && (
-              <div className="space-y-2 px-1 pt-1">
+              <motion.div className="space-y-2 px-1 pt-1" variants={fadeIn}>
                 {Array.from({ length: 6 }).map((_, i) => (
                   <Skeleton key={i} className="h-9 w-full rounded-lg" />
                 ))}
-              </div>
+              </motion.div>
             )}
 
             {conversationsQuery.isError && (
-              <p className="px-2 py-4 text-xs text-destructive">
+              <motion.p className="px-2 py-4 text-xs text-destructive" variants={fadeIn}>
                 Could not load conversations.
-              </p>
+              </motion.p>
             )}
 
             {!conversationsQuery.isLoading &&
               !conversationsQuery.isError &&
               recents.length === 0 && (
-                <p className="px-2 py-6 text-center text-xs text-muted-foreground">
+                <motion.p className="px-2 py-6 text-center text-xs text-muted-foreground" variants={fadeIn}>
                   No conversations yet.
-                </p>
+                </motion.p>
               )}
 
             {recents.map((c) => {
@@ -332,6 +355,7 @@ export function Sidebar({
                   key={c.id}
                   variants={staggerItem}
                   whileHover={{ x: 3, transition: springSnappy }}
+                  whileTap={{ scale: 0.99 }}
                   className={cn(
                     "group relative flex items-center rounded-xl transition-colors",
                     active ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/60",
@@ -398,21 +422,32 @@ export function Sidebar({
       </nav>
 
       {/* Profile footer */}
-      <div className="border-t border-sidebar-border p-2.5">
+      <motion.div
+        className="border-t border-sidebar-border p-2.5"
+        variants={fadeUp}
+        initial="hidden"
+        animate="show"
+      >
         <div className="flex items-center gap-1">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button
+              <motion.button
                 type="button"
                 className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-1.5 text-left transition-colors hover:bg-sidebar-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                whileHover={{ scale: 1.01 }}
+                whileTap={{ scale: 0.98 }}
+                transition={springSnappy}
                 aria-label="Account menu"
               >
-                <span
+                <motion.span
                   className="flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-secondary text-xs font-semibold text-foreground"
+                  initial={{ scale: 0.6, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={springPop}
                   aria-hidden
                 >
                   {displayName.charAt(0).toUpperCase()}
-                </span>
+                </motion.span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium leading-tight">
                     {displayName}
@@ -421,7 +456,7 @@ export function Sidebar({
                     {usageLabel}
                   </span>
                 </span>
-              </button>
+              </motion.button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" side="top" className="w-60">
               <DropdownMenuItem onClick={() => setSkillsOpen(true)}>
@@ -446,20 +481,27 @@ export function Sidebar({
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-9 shrink-0 text-muted-foreground hover:text-foreground"
-            onClick={() => setSettingsOpen(true)}
-            aria-label="Settings"
+          <motion.div
+            className="inline-flex"
+            whileHover={{ scale: 1.06 }}
+            whileTap={{ scale: 0.94 }}
+            transition={springSnappy}
           >
-            <Settings className="size-4.5" aria-hidden />
-          </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-9 shrink-0 text-muted-foreground hover:text-foreground"
+              onClick={() => setSettingsOpen(true)}
+              aria-label="Settings"
+            >
+              <Settings className="size-4.5" aria-hidden />
+            </Button>
+          </motion.div>
         </div>
-        <p className="pb-0.5 pt-1.5 text-center text-[10px] text-faint">
+        <motion.p className="pb-0.5 pt-1.5 text-center text-[10px] text-faint" variants={fadeIn}>
           PhysiX — owned by Chauhan Muzammil
-        </p>
-      </div>
+        </motion.p>
+      </motion.div>
 
       {/* Rename dialog */}
       <Dialog open={!!renaming} onOpenChange={(o) => !o && setRenaming(null)}>
