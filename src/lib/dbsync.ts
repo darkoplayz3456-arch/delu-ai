@@ -169,9 +169,9 @@ function sqliteType(field: DmmfField): string {
 /** Scalar default literal for DDL (client-generated defaults like cuid/now get none). */
 function sqliteDefault(field: DmmfField): string {
   if (!field.hasDefaultValue) return ''
-  const d = field.default as unknown as { name?: string; value?: unknown } | undefined
-  if (!d || typeof d === 'object') return '' // cuid/uuid/now/autoincrement — client-side
-  const v: unknown = d.value
+  const raw: unknown = (field as unknown as { default?: unknown }).default
+  if (raw === null || raw === undefined || typeof raw === 'object') return '' // cuid/uuid/now/autoincrement — client-side
+  const v = raw as string | boolean | number
   if (typeof v === 'string') return ` DEFAULT '${v.replace(/'/g, "''")}'`
   if (typeof v === 'boolean') return ` DEFAULT ${v ? 1 : 0}`
   if (typeof v === 'number') return ` DEFAULT ${v}`
