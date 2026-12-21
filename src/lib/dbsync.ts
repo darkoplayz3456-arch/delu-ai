@@ -124,10 +124,7 @@ export function markDbDirty(): void {
  */
 export async function flushDbNow(db: PrismaClient, localPath: string): Promise<void> {
   if (!process.env.BLOB_READ_WRITE_TOKEN) return
-  for (let i = 0; i < 12 && pushInFlight; i++) {
-    await new Promise((r) => setTimeout(r, 250))
-  }
-  await flushDb(db, localPath)
+  await flushDb(db, localPath, true)
 }
 
 /**
@@ -201,8 +198,16 @@ async function mergeRemoteInto(db: PrismaClient, localPath: string): Promise<'me
   }
 }
 
-async function flushDb(db: PrismaClient, localPath: string): Promise<void> {
-  if (pushInFlight) return
+async function flushDb(db: PrismaClient, localPath: string, waitForInFlight = false): Promise<void> {
+  if (pushInFlight) {
+    if (!waitForInFlight) return
+    // The caller NEEDS this write to reach the store (durable-before-freeze):
+    // wait out the in-flight poller flush instead of skipping, then push —
+    // otherwise the lambda freezes with the newest writes still local-only.
+    for (let i = 0; i < 60 && pushInFlight; i++) {
+      await new Promise((r) => setTimeout(r, 250))
+    }
+  }
   pushInFlight = true
   try {
     // MERGE IS MANDATORY: union-merge the newest remote snapshot first. If the
