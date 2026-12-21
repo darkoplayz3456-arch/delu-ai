@@ -120,7 +120,7 @@ export async function POST(req: NextRequest) {
 
   // Auto-title from the first user message
   let titleUpdated: string | undefined;
-  if (conversation.title === 'New chat') {
+  if (resolved.title === 'New chat') {
     const base =
       message.trim().slice(0, 60) ||
       attachments[0]?.name ||
