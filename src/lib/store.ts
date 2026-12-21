@@ -109,6 +109,8 @@ export interface AuthUser {
   id: string;
   email: string;
   name: string | null;
+  /** 'ADMIN' for the super admin — gates the admin panel entry. */
+  role?: string;
 }
 
 export type AuthStatus = 'loading' | 'authed' | 'guest';

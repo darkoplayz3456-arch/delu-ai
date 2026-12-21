@@ -160,6 +160,7 @@ async function authDevicePOST(req: NextRequest) {
       email: user.email,
       name: user.name,
       plan: user.plan ?? 'FREE',
+      role: (user as typeof user & { role?: string }).role ?? 'USER',
     },
     token,
   });
@@ -232,7 +233,7 @@ async function authLoginPOST(req: NextRequest) {
 
   const { token, expiresAt } = createSession(user);
   const res = NextResponse.json({
-    user: { id: user.id, email: user.email, name: user.name, plan: user.plan ?? 'FREE' },
+    user: { id: user.id, email: user.email, name: user.name, plan: user.plan ?? 'FREE', role: (user as typeof user & { role?: string }).role ?? 'USER' },
     token,
   });
   res.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(expiresAt));
@@ -366,7 +367,7 @@ async function authRegisterPOST(req: NextRequest) {
 
   const { token, expiresAt } = createSession(user);
   const res = NextResponse.json({
-    user: { id: user.id, email: user.email, name: user.name, plan: user.plan ?? 'FREE' },
+    user: { id: user.id, email: user.email, name: user.name, plan: user.plan ?? 'FREE', role: (user as typeof user & { role?: string }).role ?? 'USER' },
     token,
   });
   res.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(expiresAt));

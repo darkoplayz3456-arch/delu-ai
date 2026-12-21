@@ -134,7 +134,7 @@ export async function ensureUserRow(input: {
   email: string;
   name?: string | null;
   passwordHash?: string;
-}): Promise<{ id: string; email: string; name: string | null; plan: string }> {
+}): Promise<{ id: string; email: string; name: string | null; plan: string; role: string }> {
   const email = input.email.trim().toLowerCase();
   const user = await db.user.upsert({
     where: { email },
@@ -145,9 +145,9 @@ export async function ensureUserRow(input: {
       passwordHash: input.passwordHash ?? '',
     },
     update: {},
-    select: { id: true, email: true, name: true, plan: true },
+    select: { id: true, email: true, name: true, plan: true, role: true },
   });
-  return { id: user.id, email: user.email, name: user.name, plan: user.plan ?? 'FREE' };
+  return { id: user.id, email: user.email, name: user.name, plan: user.plan ?? 'FREE', role: user.role ?? 'USER' };
 }
 
 // ---------------- validation ----------------
