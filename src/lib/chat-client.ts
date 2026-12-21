@@ -88,18 +88,26 @@ export function streamChat(
   const idleTimerRef: { current: ReturnType<typeof setInterval> | undefined } = { current: undefined };
 
   void (async () => {
-    try {
-      const res = await fetch("/api/chat", {
+    let res: Response | null = null;
+    // "Conversation not found" 404 race: the conversation was just created on
+    // another serverless instance whose durable snapshot this one hasn't merged
+    // yet. The server force-refreshes internally; give the whole request two
+    // extra shots before surfacing the error to the user.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 1500 * attempt));
+      res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({ ...body, conversationId: body.conversationId ?? undefined }),
         signal: controller.signal,
       });
-
-      if (!res.ok || !res.body) {
-        let message = `Request failed (HTTP ${res.status})`;
+      if (res.status !== 404) break;
+    }
+    try {
+      if (!res || !res.ok || !res.body) {
+        let message = `Request failed (HTTP ${res?.status ?? 0})`;
         try {
-          const data = (await res.json()) as { error?: string };
+          const data = (await res?.json()) as { error?: string };
           if (data?.error) message = data.error;
         } catch {
           // keep default message

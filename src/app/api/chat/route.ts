@@ -90,24 +90,25 @@ export async function POST(req: NextRequest) {
     settings = { ...settings, model: DEFAULT_MODEL_ID };
   }
 
-  const conversation = await db.conversation
-    .findFirst({
+  const findConversation = () =>
+    db.conversation.findFirst({
       where: { id: conversationId, userId: user.id },
       include: { project: { select: { name: true, instructions: true } } },
-    })
-    // Multi-instance race: the conversation may have been created seconds ago
-    // on another instance whose blob snapshot this lambda hasn't merged yet.
-    // Force-merge the newest snapshot and retry ONCE before giving up — this
-    // was the "conversation not found" error on large/first prompts.
-    .catch(() => null);
-  const resolved =
-    conversation ??
-    (await forceRefreshDb().then(() =>
-      db.conversation.findFirst({
-        where: { id: conversationId, userId: user.id },
-        include: { project: { select: { name: true, instructions: true } } },
-      }),
-    ));
+    });
+  // Multi-instance race: the conversation may have been created seconds ago on
+  // another instance whose durable snapshot this lambda hasn't merged yet.
+  // With the GitHub transport a merge takes a few seconds — retry the
+  // force-refresh loop up to 4 times (≈10s) before giving up. This was the
+  // "conversation not found" error on large/first prompts.
+  let conversation = await findConversation().catch(() => null);
+  if (!conversation) {
+    for (let attempt = 0; attempt < 4 && !conversation; attempt++) {
+      await forceRefreshDb();
+      await new Promise((r) => setTimeout(r, 700 + attempt * 900));
+      conversation = await findConversation().catch(() => null);
+    }
+  }
+  const resolved = conversation;
   if (!resolved) return jsonError('Conversation not found — please start a new chat', 404);
 
   // Standing instructions: user-level (Settings) + project-level (this conversation's project).
