@@ -243,6 +243,32 @@ async function ensureSqliteSchema(db: PrismaClient): Promise<boolean> {
       }
     }
     if (changed) await db.$queryRawUnsafe('PRAGMA wal_checkpoint(TRUNCATE)').catch(() => {})
+
+    // UNION-MERGE UNIQUE-CONSTRAINT HEALING: separate instances can each create
+    // a row for the same email (different ids) — the union merge keeps BOTH and
+    // per-file unique indexes cannot catch it. Repoint relations to the
+    // surviving row and delete the duplicates (sessions first, then ownership).
+    // Keep: role=ADMIN row for the super-admin email, else the newest row.
+    try {
+      const dupes = await db.$queryRawUnsafe<{ email: string; ids: string; keep: string }[]>(
+        `SELECT email, GROUP_CONCAT(id) AS ids,
+                (SELECT id FROM User u2 WHERE u2.email = u1.email ORDER BY (u2.role = 'ADMIN') DESC, u2.updatedAt DESC LIMIT 1) AS keep
+           FROM User u1 GROUP BY email HAVING COUNT(*) > 1`,
+      )
+      for (const d of dupes) {
+        const dropIds = d.ids.split(',').filter((id) => id !== d.keep)
+        for (const drop of dropIds) {
+          await db.$queryRawUnsafe(`UPDATE Session SET userId = '${d.keep}' WHERE userId = '${drop}'`)
+          for (const rel of ['Conversation', 'AgentMemory', 'UsageEvent', 'ConnectorToken', 'HostedSite', 'PluginKey', 'ScheduledTask', 'Project', 'VmFile', 'VmState', 'Warning', 'SecurityEvent']) {
+            await db.$queryRawUnsafe(`UPDATE ${rel} SET userId = '${d.keep}' WHERE userId = '${drop}'`).catch(() => {})
+          }
+          await db.$queryRawUnsafe(`DELETE FROM User WHERE id = '${drop}'`)
+          changed = true
+        }
+      }
+    } catch (e) {
+      console.warn('[dbsync] user dedupe skipped:', e instanceof Error ? e.message.slice(0, 120) : e)
+    }
     return changed
   } catch (e) {
     console.warn('[dbsync] schema patch failed (continuing):', e instanceof Error ? e.message.slice(0, 160) : e)
