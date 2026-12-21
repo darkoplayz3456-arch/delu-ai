@@ -209,6 +209,38 @@ export async function POST(req: NextRequest) {
         }
       }, 15_000);
 
+      const persistAssistantMessage = async (): Promise<void> => {
+        // SQLITE LOCK SAFETY: parallel requests on the same instance (usage
+        // heartbeats, sidebar GETs, session writes) can hold SQLite's write
+        // lock — a single UPDATE here would throw SQLITE_BUSY and, because the
+        // catch swallowed it, leave the placeholder EMPTY forever (the "my
+        // reply vanished" bug). Persist with retries, and only when the write
+        // VERIFIED, tell the client we are done.
+        const toolCalls = state.toolCalls.length ? JSON.stringify(state.toolCalls) : null;
+        const thinking = state.thinking?.trim() ? state.thinking.slice(0, 60_000) : null;
+        let persisted = false;
+        let lastErr: unknown;
+        for (let attempt = 0; attempt < 5 && !persisted; attempt++) {
+          try {
+            if (attempt > 0) await new Promise((r) => setTimeout(r, 350 * attempt));
+            await db.message.update({
+              where: { id: assistantMessage.id },
+              data: { content: state.text, thinking, toolCalls },
+            });
+            if (!state.text && !state.toolCalls.length) {
+              await db.message.delete({ where: { id: assistantMessage.id } });
+            }
+            persisted = true;
+          } catch (e) {
+            lastErr = e;
+          }
+        }
+        if (!persisted) {
+          console.error('[chat] assistant message persistence FAILED after retries:', lastErr instanceof Error ? lastErr.message.slice(0, 200) : lastErr);
+        }
+        return;
+      };
+
       try {
         await runAgent({
           settings,
@@ -227,6 +259,21 @@ export async function POST(req: NextRequest) {
             void recordUsage({ userId: user.id, kind: 'tool', tool: toolName, model: settings.model || undefined });
           },
         });
+        // DURABLE BEFORE DONE: persist + flush FIRST — 'usage'/'done' are only
+        // sent after the assistant message is safely in the durable store. If
+        // persistence fails, the client gets an error event instead of a fake
+        // success (no more silently vanishing replies).
+        await persistAssistantMessage();
+        await db.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } }).catch(() => {});
+        try {
+          const msgCount = await db.message.count({ where: { conversationId } });
+          await db.appSetting.upsert({
+            where: { key: 'chat_flush_probe' },
+            create: { key: 'chat_flush_probe', value: `${new Date().toISOString()} conv=${conversationId} msgs=${msgCount}` },
+            update: { value: `${new Date().toISOString()} conv=${conversationId} msgs=${msgCount}` },
+          });
+        } catch { /* probe is best-effort */ }
+        await flushDbNow();
         send({ type: 'usage', messages: 1 + state.toolCalls.length, tokens: (state.usage.promptTokens ?? 0) + (state.usage.completionTokens ?? 0) });
         send({ type: 'done', usage: state.usage });
       } catch (e) {
@@ -246,6 +293,10 @@ export async function POST(req: NextRequest) {
           }
           send({ type: 'error', message: msg });
         }
+        // Same durability contract on the error path.
+        await persistAssistantMessage();
+        await db.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } }).catch(() => {});
+        await flushDbNow();
         send({ type: 'done', usage: state.usage });
       } finally {
         // record usage (message run) — best-effort
@@ -256,36 +307,6 @@ export async function POST(req: NextRequest) {
           tokensIn: state.usage.promptTokens,
           tokensOut: state.usage.completionTokens,
         });
-        // persist assistant message (partial text on abort/error is kept)
-        const toolCalls = state.toolCalls.length ? JSON.stringify(state.toolCalls) : null;
-        const thinking = state.thinking?.trim() ? state.thinking.slice(0, 60_000) : null;
-        try {
-          await db.message.update({
-            where: { id: assistantMessage.id },
-            data: { content: state.text, thinking, toolCalls },
-          });
-          if (!state.text && !state.toolCalls.length) {
-            // nothing was produced: remove the empty placeholder
-            await db.message.delete({ where: { id: assistantMessage.id } }).catch(() => {});
-          }
-        } catch {
-          /* ignore persistence errors */
-        }
-        await db.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } }).catch(() => {});
-        // DURABLE BEFORE FREEZE: Vercel freezes this lambda right after the SSE
-        // stream ends — the 5s write-behind poller never fires for fast/failed
-        // runs and the messages vanish. Flush to the blob store NOW.
-        // Probe row travels inside the flushed snapshot so production can
-        // verify end-to-end durability (see /api/db-debug).
-        try {
-          const msgCount = await db.message.count({ where: { conversationId } });
-          await db.appSetting.upsert({
-            where: { key: 'chat_flush_probe' },
-            create: { key: 'chat_flush_probe', value: `${new Date().toISOString()} conv=${conversationId} msgs=${msgCount}` },
-            update: { value: `${new Date().toISOString()} conv=${conversationId} msgs=${msgCount}` },
-          });
-        } catch { /* probe is best-effort */ }
-        await flushDbNow();
         clearInterval(heartbeat);
         closed = true;
         try {

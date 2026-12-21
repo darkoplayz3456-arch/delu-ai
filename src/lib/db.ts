@@ -81,6 +81,11 @@ const rawClient = new PrismaClient({
   log: process.env.DELU_QUIET_DB ? ['error'] : ['query'],
 })
 
+// SQLite lock safety: parallel request handlers on one instance share this
+// single connection — give contending writes a real busy timeout instead of
+// failing instantly with SQLITE_BUSY (that race left assistant messages empty).
+rawClient.$queryRawUnsafe('PRAGMA busy_timeout = 8000').catch(() => {})
+
 // ---------------------------------------------------------------------------
 // Serverless boot: pull the latest durable snapshot BEFORE the first query,
 // then start the write-behind flush loop. The `db` export is a thin proxy so
@@ -107,7 +112,7 @@ function boot(): Promise<void> {
           if (patched) {
             // Persist the migrated schema immediately so sibling instances and
             // the next boot download the NEW schema, not the stale one.
-            await flushDbRaw(rawClient, localPath, true).catch(() => {})
+            await flushDbRaw(rawClient, localPath).catch(() => {})
           }
           startDbSync(rawClient, localPath, r === 'empty')
         }

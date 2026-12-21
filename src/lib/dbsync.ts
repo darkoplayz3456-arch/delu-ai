@@ -169,11 +169,12 @@ function sqliteType(field: DmmfField): string {
 /** Scalar default literal for DDL (client-generated defaults like cuid/now get none). */
 function sqliteDefault(field: DmmfField): string {
   if (!field.hasDefaultValue) return ''
-  const d = field.default as { name?: string; value?: unknown } | undefined
+  const d = field.default as unknown as { name?: string; value?: unknown } | undefined
   if (!d || typeof d === 'object') return '' // cuid/uuid/now/autoincrement — client-side
-  if (typeof d.value === 'string') return ` DEFAULT '${d.value.replace(/'/g, "''")}'`
-  if (typeof d.value === 'boolean') return ` DEFAULT ${d.value ? 1 : 0}`
-  if (typeof d.value === 'number') return ` DEFAULT ${d.value}`
+  const v: unknown = d.value
+  if (typeof v === 'string') return ` DEFAULT '${v.replace(/'/g, "''")}'`
+  if (typeof v === 'boolean') return ` DEFAULT ${v ? 1 : 0}`
+  if (typeof v === 'number') return ` DEFAULT ${v}`
   return ''
 }
 
