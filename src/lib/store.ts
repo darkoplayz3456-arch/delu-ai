@@ -5,7 +5,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import type { CustomProvider, ModelSettings, SandboxResult } from "@/lib/types";
 import { authHeaders, storeToken } from "@/lib/auth-token";
 import { getDeviceId, getSavedName } from "@/lib/device";
-import { DEFAULT_MODEL_ID } from "@/lib/models";
+import { DEFAULT_MODEL_ID, MODEL_MIGRATIONS } from "@/lib/models";
 
 // ---------------------------------------------------------------------------
 // Persisted settings store
@@ -31,12 +31,20 @@ export const DEFAULT_SETTINGS: ModelSettings = {
 /** Legacy provider ids from old installs map onto the built-in cloud engine. */
 const VALID_PROVIDERS = new Set(["nvidia", "openrouter", "groq", "deepseek", "custom"]);
 function migrateLegacySettings(raw: unknown): ModelSettings | null {
-  if (!raw || typeof raw !== "object") return null;
+  if (!raw || typeof raw !== "object") {
+    return { ...DEFAULT_SETTINGS };
+  }
   const s = raw as Partial<ModelSettings> & { provider?: string };
   if (!s.provider || !VALID_PROVIDERS.has(s.provider)) {
     return { ...DEFAULT_SETTINGS };
   }
-  return { ...DEFAULT_SETTINGS, ...s } as ModelSettings;
+  const next = { ...DEFAULT_SETTINGS, ...s } as ModelSettings;
+  // Older builds persisted the previous default model — land them on the
+  // Physix Cloud Model so the own-model experience is the default everywhere.
+  if (next.model && MODEL_MIGRATIONS[next.model]) {
+    next.model = MODEL_MIGRATIONS[next.model];
+  }
+  return next;
 }
 
 export const useSettingsStore = create<SettingsStore>()(

@@ -2,7 +2,7 @@
  * v3: never caches error responses (a poisoned 500 page can never stick),
  * auto-activates new versions immediately so deploys propagate on their own.
  */
-const CACHE = "physix-shell-v11";
+const CACHE = "physix-shell-v12";
 const SHELL = [
   "/",
   "/logo.png",

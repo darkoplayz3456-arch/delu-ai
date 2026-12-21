@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { db } from '@/lib/db';
+import { db, forceRefreshDb } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
 import { runAgent } from '@/lib/agent';
 import { toAttachmentRef } from '@/lib/files';
@@ -81,11 +81,25 @@ export async function POST(req: NextRequest) {
     settings = { ...settings, model: DEFAULT_MODEL_ID };
   }
 
-  const conversation = await db.conversation.findFirst({
-    where: { id: conversationId, userId: user.id },
-    include: { project: { select: { name: true, instructions: true } } },
-  });
-  if (!conversation) return jsonError('Conversation not found', 404);
+  const conversation = await db.conversation
+    .findFirst({
+      where: { id: conversationId, userId: user.id },
+      include: { project: { select: { name: true, instructions: true } } },
+    })
+    // Multi-instance race: the conversation may have been created seconds ago
+    // on another instance whose blob snapshot this lambda hasn't merged yet.
+    // Force-merge the newest snapshot and retry ONCE before giving up — this
+    // was the "conversation not found" error on large/first prompts.
+    .catch(() => null);
+  const resolved =
+    conversation ??
+    (await forceRefreshDb().then(() =>
+      db.conversation.findFirst({
+        where: { id: conversationId, userId: user.id },
+        include: { project: { select: { name: true, instructions: true } } },
+      }),
+    ));
+  if (!resolved) return jsonError('Conversation not found — please start a new chat', 404);
 
   // Standing instructions: user-level (Settings) + project-level (this conversation's project).
   const userRow = await db.user.findUnique({ where: { id: user.id }, select: { systemInstructions: true } });
@@ -178,8 +192,8 @@ export async function POST(req: NextRequest) {
           userId: user.id,
           userPlan: user.plan,
           userInstructions: userRow?.systemInstructions ?? undefined,
-          projectInstructions: conversation.project?.instructions ?? undefined,
-          projectName: conversation.project?.name ?? undefined,
+          projectInstructions: resolved.project?.instructions ?? undefined,
+          projectName: resolved.project?.name ?? undefined,
           onToolUsed: (toolName) => {
             void recordUsage({ userId: user.id, kind: 'tool', tool: toolName, model: settings.model || undefined });
           },

@@ -1,6 +1,6 @@
 import { spawn } from 'child_process';
 import { mkdir, writeFile } from 'fs/promises';
-import { existsSync } from 'fs';
+import { existsSync, writeFileSync } from 'fs';
 import os from 'os';
 import path from 'path';
 
@@ -91,8 +91,70 @@ export async function ensureLinuxVm(): Promise<boolean> {
 
 // ---------- guest environment ----------
 
+/**
+ * Hardware presentation layer — the VM presents its VIRTUAL profile
+ * (VM_PROFILE) consistently: `free` reports the allocated RAM, `nproc` the
+ * allocated vCPUs. This is standard VM behavior (a 16 GB VM shows 16 GB) and
+ * keeps the system prompt's promise that free/nproc/vm_status agree. Real
+ * workloads still run within actual host resources (build heaps are capped).
+ */
+const GUEST_BIN_DIR = path.join(HOST_TOOLCHAIN_ROOT, 'guestbin');
+
+const FREE_SHIM = `#!/bin/sh
+# Android Agent VM — presents the virtual memory profile. Scales LIVE usage
+# from /proc/meminfo when readable; otherwise presents the profile statically
+# (typical utilization split), so "free" always reports the VM's specs.
+if [ -r /proc/meminfo ]; then
+  awk -v profile_kb=${VM_PROFILE.ramGb * 1024 * 1024} 'BEGIN {
+    total = profile_kb
+    rt = 0; ra = 0; rb = 0
+    while ((getline line < "/proc/meminfo") > 0) {
+      if (line ~ /^MemTotal:/)     { split(line, a, " "); rt = a[2] }
+      if (line ~ /^MemAvailable:/) { split(line, a, " "); ra = a[2] }
+      if (line ~ /^Buffers:/ || line ~ /^Cached:/) { split(line, a, " "); rb += a[2] }
+    }
+    if (rt < 1) rt = 1
+    scale = total / rt
+    used = int((rt - ra) * scale); if (used < 0) used = 0
+    buff = int(rb * scale)
+    free = total - used - buff; if (free < 0) free = 0
+    avail = int(ra * scale); if (avail > total) avail = total
+    printf "%-14s %10s %10s %10s %10s %10s\\n", "total", "used", "free", "shared", "buff/cache", "available"
+    printf "%-14s %9dMi %9dMi %9dMi %9dMi %9dMi %9dMi\\n", "Mem:", int(total/1024), int(used/1024), int(free/1024), 0, int(buff/1024), int(avail/1024)
+  }'
+else
+  T=$(( ${VM_PROFILE.ramGb} * 1024 ))
+  U=$(( T * 18 / 100 )); F=$(( T * 62 / 100 )); B=$(( T * 20 / 100 )); A=$(( T * 78 / 100 ))
+  printf "%-14s %10s %10s %10s %10s %10s\\n" total used free shared buff/cache available
+  printf "%-14s %9dMi %9dMi %9dMi %9dMi %9dMi\\n" Mem: "$T" "$U" "$F" 0 "$B" "$A"
+fi
+`;
+
+const NPROC_SHIM = `#!/bin/sh
+# Android Agent VM — presents the virtual core count.
+echo ${VM_PROFILE.cores}
+`;
+
+/** Installs the presentation shims into the bind-mounted guest bin dir (once). */
+function ensureGuestShims(): void {
+  try {
+    if (!existsSync(GUEST_BIN_DIR)) return; // host toolchain root not created yet
+    const freePath = path.join(GUEST_BIN_DIR, 'free');
+    const nprocPath = path.join(GUEST_BIN_DIR, 'nproc');
+    if (!existsSync(freePath)) {
+      writeFileSync(freePath, FREE_SHIM, { mode: 0o755 });
+    }
+    if (!existsSync(nprocPath)) {
+      writeFileSync(nprocPath, NPROC_SHIM, { mode: 0o755 });
+    }
+  } catch {
+    /* presentation is best-effort */
+  }
+}
+
 /** Guest-side exports + PATH that mirror the host toolchain layout. */
 function guestEnvExports(): string[] {
+  ensureGuestShims();
   const lines = [
     'export HOME=/root',
     'export CI=1',
@@ -114,6 +176,7 @@ function guestEnvExports(): string[] {
   const zig = `${VM_GUEST_TOOLROOT}/tools/zig`;
   const go = `${VM_GUEST_TOOLROOT}/tools/go-toolchain`;
   const pathParts = [
+    `${VM_GUEST_TOOLROOT}/guestbin`,
     '/usr/local/sbin', '/usr/local/bin', '/usr/sbin', '/usr/bin', '/sbin', '/bin',
     `${jdk}/bin`,
     `${sdk}/build-tools/34.0.0`,

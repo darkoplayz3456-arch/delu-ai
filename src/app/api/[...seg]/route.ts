@@ -4,7 +4,7 @@ import { readFile, stat } from 'fs/promises';
 import { createReadStream } from 'fs';
 import path from 'path';
 import { Readable } from 'stream';
-import { db } from '@/lib/db';
+import { db, flushDbNow, forceRefreshDb } from '@/lib/db';
 import {
   SESSION_COOKIE,
   clearedCookieOptions,
@@ -276,6 +276,9 @@ async function conversationsPOST(req: NextRequest) {
     await ensureUserRow({ email: user.email });
     return db.conversation.create({ data: { title, userId: user.id, projectId } });
   });
+  // Flush NOW so the next request (POST /api/chat, possibly on another
+  // lambda) finds this row — kills the "conversation not found" race.
+  await flushDbNow();
   return NextResponse.json({ conversation: { ...conversation, messages: [] } }, { status: 201 });
 }
 
@@ -297,10 +300,18 @@ function conversationsUnauthorized() {
 async function conversationsDetailGET(req: NextRequest, id: string) {
   const user = await getSessionUser(req);
   if (!user) return conversationsUnauthorized();
-  const conversation = await db.conversation.findFirst({
+  let conversation = await db.conversation.findFirst({
     where: { id, userId: user.id },
     include: { messages: { orderBy: { createdAt: 'asc' } } },
   });
+  if (!conversation) {
+    // Cross-instance race — merge the newest snapshot and retry once.
+    await forceRefreshDb();
+    conversation = await db.conversation.findFirst({
+      where: { id, userId: user.id },
+      include: { messages: { orderBy: { createdAt: 'asc' } } },
+    });
+  }
   if (!conversation) {
     return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
   }

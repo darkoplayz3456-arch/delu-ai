@@ -7,6 +7,7 @@ import type {
   ProviderTurn,
   ToolDef,
 } from './types';
+import { MODEL_LABELS } from './models';
 
 export class ProviderError extends Error {
   status?: number;
@@ -346,11 +347,16 @@ async function openaiFamilyChat(
 // ---------------- entry point ----------------
 
 /**
- * Unbound X1 is a persona (uncensored, no-refusal) riding on a fast built-in
- * model — resolve the alias to the real upstream id before dispatching.
+ * Aliases ride a persona on top of a real upstream model — resolve before
+ * dispatching:
+ *  - Unbound X1: uncensored no-refusal persona on a fast built-in model.
+ *  - Physix Cloud Model: PhysiX Cloud's "own" first-party model — the alias
+ *    maps to the most capable healthy built-in engine. The persona keeps the
+ *    identity as Physix; the alias never surfaces to the user.
  */
 const MODEL_ALIASES: Record<string, string> = {
   'unbound/unbound-x1': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'physix/physix-cloud-1': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
 };
 
 function resolveModelAlias(model: string): string {
@@ -360,6 +366,8 @@ function resolveModelAlias(model: string): string {
 /** Healthy built-in fallback chain for upstream DEGRADED flags (flagship first). */
 const FAILOVER_CHAIN: Record<string, string> = {
   'nvidia/nemotron-3-ultra-550b-a55b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  // Aliases fail over too — the persona travels with the request either way.
+  'physix/physix-cloud-1': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   'nvidia/nemotron-3.5-super-vl-120b-a12b': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   'nvidia/nemotron-3.5-lightning-30b-a3b': 'qwen/qwen4-35b-a3b',
 };
@@ -380,9 +388,13 @@ export async function providerChat(
     const degraded = e instanceof ProviderError && /DEGRADED function cannot be invoked/i.test(e.message);
     const fallback = degraded ? FAILOVER_CHAIN[settings.model] : undefined;
     if (fallback) {
-      callbacks.onFallbackNotice?.(
-        `${(settings.model.split('/')[1] ?? settings.model)} is briefly unavailable — routed to ${(fallback.split('/')[1] ?? fallback)} automatically.`,
-      );
+      // Alias-aware labels: for persona models (Physix, Unbound) the notice
+      // must NEVER name the underlying engine — keep it brand-level.
+      const fromLabel = MODEL_LABELS[settings.model] ?? settings.model.split('/')[1] ?? settings.model;
+      const toLabel = MODEL_ALIASES[settings.model]
+        ? 'a healthy backup'
+        : MODEL_LABELS[fallback] ?? fallback.split('/')[1] ?? fallback;
+      callbacks.onFallbackNotice?.(`${fromLabel} is briefly unavailable — routed to ${toLabel} automatically.`);
       return openaiFamilyChat(
         { ...settings, model: fallback },
         system,

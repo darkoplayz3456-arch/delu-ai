@@ -1,7 +1,7 @@
 import { PrismaClient } from '@prisma/client'
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'fs'
 import path from 'path'
-import { downloadDbTo, isServerless, startDbSync, maybeRefresh } from './dbsync'
+import { downloadDbTo, isServerless, startDbSync, maybeRefresh, flushDbNow as flushDbRaw, forceRefreshDb as forceRefreshRaw } from './dbsync'
 
 /**
  * Database + shared writable data root.
@@ -113,6 +113,23 @@ function touch(): Promise<void> {
   void boot()
   if (syncedLocalPath) maybeRefresh(rawClient, syncedLocalPath)
   return bootPromise ?? Promise.resolve()
+}
+
+/**
+ * Flushes the local DB to the durable blob store immediately (serverless only;
+ * no-op on local dev where the file IS the database). Call right after
+ * creating rows other instances may query within seconds (new conversations).
+ */
+export async function flushDbNow(): Promise<void> {
+  if (syncedLocalPath) await flushDbRaw(rawClient, syncedLocalPath).catch(() => {})
+}
+
+/**
+ * Force-merges the latest remote snapshot into this instance's DB NOW,
+ * bypassing the debounce (serverless only; no-op locally).
+ */
+export async function forceRefreshDb(): Promise<void> {
+  if (syncedLocalPath) await forceRefreshRaw(rawClient, syncedLocalPath)
 }
 
 function wrapAwaitingBoot<T>(value: T): unknown {

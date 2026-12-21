@@ -34,6 +34,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { authHeaders } from "@/lib/auth-token";
 import type { AttachmentRef } from "@/lib/types";
 import { useAuthStore, useUsageStore, useUiStore, isDeviceEmail } from "@/lib/store";
 import Sidebar, { ThemeToggle } from "@/components/agent/Sidebar";
@@ -172,6 +173,26 @@ function ChatAppInner() {
   const isDesktop = useIsDesktop();
   const [draft, setDraft] = useState("");
   const [artifactSheetOpen, setArtifactSheetOpen] = useState(false);
+
+  // Cloud VM heartbeat: while the app is open, ping /api/vm/keepalive every
+  // 4 minutes so the Daytona sandbox never goes idle and stops. Fire-and-
+  // forget — failures are silent (the built-in sandbox covers outages).
+  useEffect(() => {
+    const ping = () => {
+      void fetch("/api/vm/keepalive", { method: "POST", headers: authHeaders() }).catch(() => {});
+    };
+    const initial = setTimeout(ping, 8_000);
+    const timer = setInterval(ping, 4 * 60_000);
+    const wake = () => {
+      if (document.visibilityState === "visible") ping();
+    };
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", wake);
+    };
+  }, []);
 
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);

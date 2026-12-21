@@ -3024,7 +3024,7 @@ function PortsTabNative() {
           </Button>
           <p className="min-w-0 truncate font-mono text-sm">Live — port {openPort}</p>
           <a
-            href={`/?XTransformPort=${openPort}`}
+            href={`/api/vm/port/${openPort}/`}
             target="_blank"
             rel="noreferrer"
             className="ml-auto shrink-0"
@@ -3035,7 +3035,7 @@ function PortsTabNative() {
         </div>
         <iframe
           key={openPort}
-          src={`/?XTransformPort=${openPort}`}
+          src={`/api/vm/port/${openPort}/`}
           className="min-h-0 flex-1 bg-white"
           title={`Dev server preview on port ${openPort}`}
         />
@@ -3109,7 +3109,7 @@ function PortsTabNative() {
                       Open live
                     </Button>
                     <a
-                      href={`/?XTransformPort=${s.port}`}
+                      href={`/api/vm/port/${s.port}/`}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors hover:bg-accent"

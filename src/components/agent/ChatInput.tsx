@@ -33,6 +33,10 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+// NOTE: composer flyouts use DropdownMenu primitives (NOT Popover) — Radix
+// Popover's popper intermittently fails to position inside this composer
+// (content stuck at translate(0,-200%), i.e. off-screen) while DropdownMenu
+// positions reliably in the exact same DOM. Same visuals, fixed behavior.
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -40,11 +44,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { authHeaders } from "@/lib/auth-token";
 import {
@@ -373,18 +372,18 @@ const PLUGINS: { icon: typeof Globe; name: string; desc: string }[] = [
 ];
 
 function ComposerPill({
-  onClick,
   children,
   ariaLabel,
+  ...props
 }: {
-  onClick?: () => void;
   children: React.ReactNode;
   ariaLabel: string;
-}) {
+} & React.ComponentProps<"button">) {
+  // Spreads ALL button props (incl. ref via React 19) so Radix Trigger asChild
+  // can bind the anchor correctly — dropping props broke popover positioning.
   return (
     <MotionButton
       type="button"
-      onClick={onClick}
       whileHover={{ scale: 1.03 }}
       whileTap={{ scale: 0.95 }}
       transition={springSnappy}
@@ -395,6 +394,7 @@ function ComposerPill({
         "hover:text-[#ececee] focus-visible:bg-[#1a1a1d]",
       )}
       aria-label={ariaLabel}
+      {...props}
     >
       {children}
     </MotionButton>
@@ -404,14 +404,14 @@ function ComposerPill({
 function PluginsButton() {
   const [open, setOpen] = useState(false);
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
         <ComposerPill ariaLabel="Agent plugins and tools">
           <Puzzle className="size-4" aria-hidden />
           Plugins
         </ComposerPill>
-      </PopoverTrigger>
-      <PopoverContent
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
         align="start"
         side="top"
         sideOffset={10}
@@ -452,8 +452,8 @@ function PluginsButton() {
             );
           })}
         </motion.div>
-      </PopoverContent>
-    </Popover>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -568,7 +568,7 @@ function ProjectPickerButton() {
   };
 
   return (
-    <Popover
+    <DropdownMenu
       open={open}
       onOpenChange={(v) => {
         setOpen(v);
@@ -578,15 +578,15 @@ function ProjectPickerButton() {
         }
       }}
     >
-      <PopoverTrigger asChild>
+      <DropdownMenuTrigger asChild>
         <ComposerPill ariaLabel="Choose project">
           <FolderOpen className="size-4" aria-hidden />
           <span className="max-w-[140px] truncate">
             {selected ? selected.name : "Choose project"}
           </span>
         </ComposerPill>
-      </PopoverTrigger>
-      <PopoverContent
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
         align="start"
         side="top"
         sideOffset={10}
@@ -652,7 +652,7 @@ function ProjectPickerButton() {
         </div>
 
         {/* Inline create — name only */}
-        <div className="mt-1.5 border-t border-[#26262a] pt-2">
+        <div className="mt-1.5 border-t border-[#26262a] pt-2" onKeyDown={(e) => e.stopPropagation()}>
           <div className="flex items-center gap-1.5">
             <input
               value={newName}
@@ -689,8 +689,8 @@ function ProjectPickerButton() {
             </button>
           </div>
         </div>
-      </PopoverContent>
-    </Popover>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

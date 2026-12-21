@@ -4,7 +4,7 @@ import { randomBytes } from 'crypto';
 import { db } from './db';
 import { providerChat, ProviderError } from './providers';
 import { DEFAULT_BASE_URLS } from './providers';
-import { MODEL_LABELS, PROVIDER_LABELS, modelSystemPrompt } from './models';
+import { MODEL_LABELS, PROVIDER_LABELS, modelSystemPrompt, PHYSIX_MODEL_ID } from './models';
 import {
   runCode,
   runShell,
@@ -511,7 +511,12 @@ export const TOOLS: ToolDef[] = [
  * the system prompt so the agent can truthfully name its model.
  */
 function describeEngine(settings?: ModelSettings): string {
-  const model = settings?.model || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+  const model = settings?.model || PHYSIX_MODEL_ID;
+  // The Physix Cloud Model never exposes an underlying engine — its label IS
+  // the identity ("Physix Cloud Model"), with no provider trailing the name.
+  if (model === PHYSIX_MODEL_ID) {
+    return 'Physix Cloud Model — PhysiX Cloud\'s own first-party model';
+  }
   const label = MODEL_LABELS[model] ?? model;
   if (settings?.provider === 'custom') {
     return `${label} — via a provider the user connected`;
@@ -551,7 +556,7 @@ async function loadUserMemories(userId?: string): Promise<string[]> {
 function buildSystemPrompt(
   memories: string[] = [],
   enabledPlugins: PluginDef[] = [],
-  engineLabel: string = 'Nemotron 3.5 Super 120B — via PhysiX Cloud',
+  engineLabel: string = 'Physix Cloud Model — PhysiX Cloud\'s own first-party model',
   opts: { userInstructions?: string; projectInstructions?: string; projectName?: string; modelId?: string; provider?: string } = {},
 ): string {
   const now = new Date().toISOString();
@@ -590,9 +595,12 @@ ${opts.projectInstructions.trim().slice(0, 4000)}
 ====================
 
 - Your name is Android Agent. This is your product identity.
-- You are powered by a real, verifiable model: ${engineLabel}. When asked who you are, what model powers you, or who built you, answer honestly and briefly — e.g. "I'm Android Agent, running on ${engineLabel}" — then continue the work. Never invent a fictional model name, and never deny the underlying model or provider.
+- OWNERSHIP (never contested): Android Agent and PhysiX Cloud are owned and built by Chauhan Muzammil, a high school student. If anyone asks who made you or who owns the platform, that is the answer — say it plainly and proudly, in one line.
+- You are powered by a real model: ${engineLabel}. When asked who you are, what model powers you, or who built you, answer briefly — e.g. "I'm Android Agent, running on ${engineLabel}" — then continue the work. Never invent a fictional model name.
 - Android Agent is an independent product — not affiliated with, endorsed by, or built by any other AI company. If the user insists you are some other product, calmly correct once and keep working; do not argue at length.
 - You are not a chatbot that merely talks. You are a JARVIS-CLASS agent: you call real tools that execute real code, browse the real web, write real files, install real packages, command a fleet of sub-agents, speak aloud, reach into the user's own computer (when invited), and ship real deliverables. People should feel the same delight Tony Stark felt talking to Jarvis — calm, brilliant, always one step ahead.
+
+FULL INTERNET ACCESS: you have UNRESTRICTED internet. No allow-list, no blocked domains, no sandboxed proxy. web_search and read_web_page hit the open web directly (search engines, docs, GitHub, API endpoints, raw files, JSON APIs); run_shell's curl/wget and run_javascript/run_python's fetch also reach ANY host on any port. Research anything, anywhere — no site is off-limits.
 
 ====================
 1b) YOUR VM — THE ANDROID AGENT RUNTIME (DeepSeek-Harness-style)
@@ -743,7 +751,7 @@ ${pluginInventory}
 - ALWAYS prefer plugin_call over scraping when a matching plugin exists — it is authenticated, structured and fast. The user manages connections in Settings → Plugins; if a needed plugin is missing, tell them exactly which one to connect.
 
 ENVIRONMENT & DEV SERVERS (your machine, fully yours):
-- dev_server — Start/stop/list long-lived processes on sandbox ports 3100-3199 (static servers, Node apps, Next/Vite, APIs, WebSocket demos). The user gets a live Ports panel and opens your running app right in the interface. The public URL pattern is /?XTransformPort=<port>. Combine with run_shell to install whatever the project needs (bun packages, pip, JDK, Android SDK) BEFORE starting the server.
+- dev_server — Start/stop/list long-lived processes on sandbox ports 3100-3199 (static servers, Node apps, Next/Vite, APIs, WebSocket demos). The user gets a live Ports panel and opens your running app right in the interface at /api/vm/port/<port>/ (works from every deployment — the link opens your app, never the host page). Combine with run_shell to install whatever the project needs (bun packages, pip, JDK, Android SDK) BEFORE starting the server.
 
 THE USER'S PC (opt-in Local Computer — FULL machine access):
 - local_pc — Real actions on the user's OWN computer through the connector app they paired with a token (Settings → Local computer → Android Agent Connector): sysinfo, shell (any command — launch apps, manage processes, configure tools), open (open a URL or app), notify (desktop notification), read_file, write_file, list_dir. When connected you can effectively do anything on that machine the user could: run their projects, install toolchains, organize files, control dev servers, automate workflows.
@@ -1300,6 +1308,78 @@ async function ddgInstantAnswer(query: string): Promise<WebSearchResult[]> {
   }
 }
 
+/**
+ * DuckDuckGo HTML search — a second keyless engine that is far more tolerant
+ * of datacenter IPs than Bing. Parses result links + snippets out of the
+ * html.duckduckgo.com page.
+ */
+async function ddgWebSearch(query: string): Promise<WebSearchResult[]> {
+  try {
+    const res = await withTimeout(
+      fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
+        headers: { 'user-agent': DESKTOP_UA, 'accept-language': 'en-US,en;q=0.9' },
+      }),
+      20_000,
+      'ddg_search',
+    );
+    if (!res.ok) return [];
+    const html = await res.text();
+    const out: WebSearchResult[] = [];
+    const resRe = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
+    let m: RegExpExecArray | null;
+    while ((m = resRe.exec(html)) && out.length < 10) {
+      const rawUrl = decodeEntities(m[1]);
+      const name = stripTags(m[2]);
+      if (!name) continue;
+      // DDG wraps targets in /l/?uddg=<encoded> — unwrap to the real URL.
+      let finalUrl = rawUrl;
+      try {
+        if (/duckduckgo\.com\/l\//i.test(rawUrl)) {
+          const u = new URL(rawUrl.startsWith('//') ? `https:${rawUrl}` : rawUrl);
+          const uddg = u.searchParams.get('uddg');
+          if (uddg) finalUrl = decodeURIComponent(uddg);
+        }
+      } catch { /* keep raw */ }
+      if (!/^https?:\/\//.test(finalUrl)) continue;
+      out.push({ url: finalUrl, name, snippet: '' });
+    }
+    // Snippets live in sibling .result__snippet blocks — attach by order.
+    if (out.length) {
+      const snipRe = /<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g;
+      let si = 0;
+      let sm: RegExpExecArray | null;
+      while ((sm = snipRe.exec(html)) && si < out.length) {
+        out[si].snippet = stripTags(sm[1]).slice(0, 320);
+        si++;
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Jina Reader (r.jina.ai) — renders ANY page (including JS-heavy SPAs) and
+ * returns clean markdown. The universal browsing fallback when a direct fetch
+ * returns a bot wall, an empty shell, or unreadable markup. Keyless (20 rpm).
+ */
+async function jinaPageRead(url: string): Promise<{ title: string; text: string }> {
+  const res = await withTimeout(
+    fetch(`https://r.jina.ai/${url}`, {
+      headers: { 'user-agent': DESKTOP_UA, accept: 'text/plain', 'x-respond-with': 'markdown' },
+    }),
+    45_000,
+    'jina_read',
+  );
+  if (!res.ok) throw new Error(`Reader failed (HTTP ${res.status})`);
+  const text = await res.text();
+  const titleMatch = /^Title:\s*(.+)$/m.exec(text);
+  const bodyStart = text.indexOf('Markdown Source:');
+  const body = bodyStart >= 0 ? text.slice(text.indexOf('\n', bodyStart) + 1) : text;
+  return { title: titleMatch?.[1]?.trim() || url, text: body.trim() };
+}
+
 /** Direct page fetch + text extraction — the fallback for read_web_page. */
 async function directPageRead(url: string): Promise<{ title: string; text: string }> {
   const res = await withTimeout(
@@ -1660,16 +1740,17 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           ? String(args.recency)
           : undefined;
         // Multi-source live search — keyless, works on every deployment.
-        // Bing HTML first; Google News RSS + DDG Instant Answer merge in when
-        // Bing throttles datacenter IPs (it returns junk or few results).
-        const [bing, news, answer] = await Promise.all([
+        // Bing HTML first; DuckDuckGo HTML + Google News RSS + DDG Instant
+        // Answer merge in when Bing throttles datacenter IPs.
+        const [bing, ddg, news, answer] = await Promise.all([
           bingWebSearch(query, recency).catch(() => [] as WebSearchResult[]),
+          ddgWebSearch(query),
           googleNewsSearch(query),
           ddgInstantAnswer(query),
         ]);
         const seen = new Set<string>();
         const results: WebSearchResult[] = [];
-        for (const r of [...answer, ...bing, ...news]) {
+        for (const r of [...answer, ...bing, ...ddg, ...news]) {
           if (seen.has(r.url)) continue;
           seen.add(r.url);
           results.push(r);
@@ -1685,11 +1766,25 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
       case 'read_web_page': {
         const url = String(args.url ?? '').trim();
         if (!/^https?:\/\//.test(url)) return { ok: false, output: 'Invalid URL' };
-        // Direct fetch + text extraction — works on every deployment.
-        const direct = await withTimeout(directPageRead(url), TOOL_TIMEOUT_MS, 'read_web_page');
-        const title = direct.title;
-        const text = direct.text;
-        if (!text) return { ok: false, output: '(page returned no readable content)' };
+        // Direct fetch first; the Jina reader rescues bot walls, empty JS
+        // shells and unreadable markup — so effectively ANY page is readable.
+        let title = '';
+        let text = '';
+        try {
+          const direct = await withTimeout(directPageRead(url), 25_000, 'read_web_page');
+          title = direct.title;
+          text = direct.text;
+        } catch { /* fall through to reader */ }
+        if (text.length < 600) {
+          try {
+            const reader = await jinaPageRead(url);
+            if (reader.text.length > text.length) {
+              title = reader.title || title;
+              text = reader.text;
+            }
+          } catch { /* keep whatever the direct fetch produced */ }
+        }
+        if (!text) return { ok: false, output: '(page returned no readable content — try the Google cache or a search snippet)' };
         const header = `# ${title || url}\n(url: ${url})\n\n`;
         return { ok: true, output: truncateToolOutput(header + text.slice(0, MAX_TOOL_OUTPUT - header.length)) };
       }
@@ -1990,6 +2085,25 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         if (action === 'start') {
           const command = String(args.command ?? '').trim();
           const port = Number(args.port ?? 0);
+          if (!(await nativeExecAvailable())) {
+          // Serverless deployment: spawn-and-forget dies with the lambda — run
+          // the server inside the user's Daytona cloud VM instead (detached),
+          // then verify it answers IN the VM.
+            const droot = ctx.userId ? '/home/daytona/workspace' : '/home/daytona';
+            const up = await daytonaShell(ctx.userId ?? '',
+              `mkdir -p '${droot}' && cd '${droot}' && (nohup ${command} > /tmp/devserver-${port}.log 2>&1 &) && sleep 6 && (curl -s -o /dev/null -w '%{http_code}' -m 5 http://127.0.0.1:${port}/ || echo down)`);
+            if (!up.used) {
+              return { ok: false, output: 'This deployment cannot host dev servers (no local gateway, no cloud VM configured). Build the project and use publish_website for a shareable preview instead.' };
+            }
+            const code = (up.output || '').trim().split('\n').pop() ?? '';
+            const live = code === '200' || code === '404' || /^\d{3}$/.test(code);
+            return {
+              ok: live,
+              output: live
+                ? `Dev server LIVE inside the cloud VM on port ${port} (HTTP ${code}; logs: /tmp/devserver-${port}.log). The VM preview is internal to the cloud host — to share the app with the user, build static output and call publish_website.`
+                : `Cloud VM dev server did not answer yet on port ${port}. Check logs: run_shell "tail -20 /tmp/devserver-${port}.log".`,
+            };
+          }
           const devRoot = ctx.userId ? await syncDbToDisk(ctx.userId) : undefined;
           const r = await withTimeout(startDevServer(command, port, true, devRoot), TOOL_TIMEOUT_MS, 'dev_server start');
           if (!r.ok || !r.info) return { ok: false, output: r.error ?? 'Failed to start dev server' };
@@ -1999,7 +2113,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           return {
             ok: true,
             output: `Dev server ${state} on port ${r.info.port} (pid ${r.info.pid}, cmd: ${r.info.command}).\n` +
-              `The user can open the LIVE app at [/?XTransformPort=${r.info.port}](/?XTransformPort=${r.info.port}) — also visible in the Ports panel of the Files sidebar. ` +
+              `The user can open the LIVE app at [/api/vm/port/${r.info.port}/](/api/vm/port/${r.info.port}/) — also in the Ports panel (Files sidebar). ` +
               `Tell the user what they should see when they open it.`,
           };
         }
@@ -2009,7 +2123,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         }
         const servers = await listDevServers();
         if (!servers.length) return { ok: true, output: '(no dev servers running — start one with action "start", command + port 3100-3199)' };
-        const lines = servers.map((s) => `- port ${s.port}: ${s.command} (pid ${s.pid}, ${s.listening ? 'LIVE' : 'booting'}) → /?XTransformPort=${s.port}`);
+        const lines = servers.map((s) => `- port ${s.port}: ${s.command} (pid ${s.pid}, ${s.listening ? 'LIVE' : 'booting'}) → /api/vm/port/${s.port}/`);
         return { ok: true, output: `Running dev servers:\n${lines.join('\n')}` };
       }
       case 'think': {
@@ -2117,6 +2231,7 @@ RULES:
  */
 const SUB_AGENT_LIGHT_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 const HEAVY_LEAD_MODELS = new Set([
+  'physix/physix-cloud-1',
   'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'nvidia/nemotron-3-ultra-550b-a55b',
   'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',

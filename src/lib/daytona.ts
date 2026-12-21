@@ -207,7 +207,9 @@ async function ensureSandbox(userId: string): Promise<{ key: string; id: string 
     /* label query unsupported → keep going */
   }
 
-  // 3. create fresh
+  // 3. create fresh — autoStopInterval 0 = NEVER auto-stop on idle (the VM
+  // stays alive for the user; autoDelete is disabled as well, and stopped
+  // sandboxes are transparently restarted on demand by ensureSandbox).
   const createRes = await daytonaFetch(key, '/sandbox', {
     method: 'POST',
     timeoutMs: 120_000,
@@ -218,6 +220,7 @@ async function ensureSandbox(userId: string): Promise<{ key: string; id: string 
       labels: { [LABEL_APP]: 'true', user: userId },
       public: true,
       automaticDeletion: false,
+      autoStopInterval: 0,
     }),
   }).catch(() => null);
 
@@ -458,6 +461,29 @@ export async function daytonaRunCode(userId: string, kind: 'javascript' | 'pytho
     return { ok: r.ok, output: r.output || '(no output)', used: true, error: r.error };
   } catch (e) {
     return { ok: false, output: '', used: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/**
+ * Keep-alive ping — touches the user's cloud VM so Daytona never counts it
+ * idle (even legacy sandboxes that still carry the 15-minute auto-stop).
+ * Runs one trivial exec as activity + revives a stopped VM when needed.
+ * Called by /api/vm/keepalive (client heartbeat while the app is open) and by
+ * the standalone keep-alive script.
+ */
+export async function daytonaKeepAlive(userId: string): Promise<{ ok: boolean; status?: string; error?: string }> {
+  const { key } = await getDaytonaKey();
+  if (!key) return { ok: false, error: 'no key' };
+  try {
+    const s = await ensureSandbox(userId);
+    if (!s) return { ok: false, error: 'sandbox unavailable' };
+    const r = await toolboxExec(s.key, s.id, 'true', `/home/${SBX_USER}`, 15);
+    const status = await daytonaStatus(userId);
+    return r.ok || !r.error
+      ? { ok: true, status: status ?? undefined }
+      : { ok: false, error: r.error, status: status ?? undefined };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
 

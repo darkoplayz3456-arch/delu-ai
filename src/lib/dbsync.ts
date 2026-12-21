@@ -115,6 +115,40 @@ export function markDbDirty(): void {
   lastPushedMtime = 0
 }
 
+/**
+ * Flushes the local DB to the durable blob store NOW (not on the next poll).
+ * Used right after conversation creation so every other serverless instance
+ * can see the new row immediately — kills the "conversation not found" race.
+ */
+export async function flushDbNow(db: PrismaClient, localPath: string): Promise<void> {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) return
+  if (pushInFlight) return
+  await flushDb(db, localPath)
+}
+
+/**
+ * Force-merges the newest remote snapshot into the local DB immediately,
+ * bypassing the 8s TTL debounce. Used when a lookup misses (e.g. the row was
+ * created on another instance seconds ago) so the retry sees fresh data.
+ */
+export async function forceRefreshDb(db: PrismaClient, localPath: string): Promise<void> {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) return
+  // Let any in-flight opportunistic refresh finish, then merge synchronously.
+  for (let i = 0; i < 20 && refreshInFlight; i++) {
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  try {
+    if (await remoteNewerThan(0)) {
+      await checkpoint(db)
+      await mergeRemoteInto(db, localPath)
+      snapshotTakenAt = Date.now()
+      try { lastPushedMtime = statSync(localPath).mtimeMs } catch { /* ignore */ }
+    }
+  } catch {
+    /* best-effort — callers retry the lookup either way */
+  }
+}
+
 /** Folds WAL into the main file so a file read sees every committed row. */
 async function checkpoint(db: PrismaClient): Promise<void> {
   try {
