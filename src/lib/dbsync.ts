@@ -160,9 +160,20 @@ async function checkpoint(db: PrismaClient): Promise<void> {
 }
 
 /**
+ * Tables whose rows mutate after creation — merges must prefer the NEWER row
+ * (by updatedAt) instead of keeping the local stale copy, otherwise a stale
+ * instance permanently reverts titles/message content on every flush.
+ */
+const MERGE_PREFER_NEWER_TABLES = [
+  'User', 'HostedSite', 'Conversation', 'Project', 'VmFile', 'VmState',
+  'ScheduledTask', 'PluginKey', 'AppSetting',
+];
+
+/**
  * Union-merges the remote snapshot into the local DB: every remote row that
- * we do not already have (by primary key / unique constraint) is inserted.
- * Prevents a stale instance from erasing rows another instance created.
+ * we do not already have (by primary key) is inserted, and MUTABLE rows
+ * (updatedAt-bearing tables, Message content) are updated when the remote
+ * copy is newer/richer — so a stale instance can never revert newer data.
  *
  * Returns 'merged' (remote applied), 'empty' (no remote snapshot yet) or
  * 'failed' (remote exists but could not be read/merged — callers MUST NOT
@@ -186,6 +197,27 @@ async function mergeRemoteInto(db: PrismaClient, localPath: string): Promise<'me
     try {
       for (const t of tables) {
         await db.$queryRawUnsafe(`INSERT OR IGNORE INTO main."${t}" SELECT * FROM rmerge."${t}"`)
+      }
+      // Mutable rows: take the remote copy when it is NEWER than ours.
+      for (const t of MERGE_PREFER_NEWER_TABLES) {
+        if (!tables.includes(t)) continue
+        const cols = (await db.$queryRawUnsafe<Array<{ name: string }>>(`PRAGMA main.table_info("${t}")`)).map((c) => c.name)
+        if (!cols.includes('updatedAt') || !cols.includes('id')) continue
+        const sets = cols.filter((c) => c !== 'id').map((c) => `"${c}" = r."${c}"`).join(', ')
+        await db.$queryRawUnsafe(
+          `UPDATE main."${t}" SET ${sets} FROM rmerge."${t}" AS r WHERE main."${t}"."id" = r."id" AND r."updatedAt" > main."${t}"."updatedAt"`,
+        )
+      }
+      // Messages mutate once (assistant placeholder → final content): prefer
+      // the RICHER remote copy when the local one is shorter.
+      if (tables.includes('Message')) {
+        const cols = (await db.$queryRawUnsafe<Array<{ name: string }>>(`PRAGMA main.table_info("Message")`)).map((c) => c.name)
+        const contentCols = ['content', 'thinking', 'toolCalls'].filter((c) => cols.includes(c))
+        for (const c of contentCols) {
+          await db.$queryRawUnsafe(
+            `UPDATE main."Message" SET "${c}" = r."${c}" FROM rmerge."Message" AS r WHERE main."Message"."id" = r."id" AND length(COALESCE(r."${c}" ,'')) > length(COALESCE(main."Message"."${c}",''))`,
+          )
+        }
       }
     } finally {
       await db.$queryRawUnsafe('DETACH DATABASE rmerge').catch(() => {})
