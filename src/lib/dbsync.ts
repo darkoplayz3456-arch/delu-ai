@@ -1,24 +1,174 @@
 import { createCipheriv, createDecipheriv, scryptSync, randomBytes } from 'crypto'
+import { gzipSync, gunzipSync } from 'zlib'
 import { existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs'
-import { put, list, get } from '@vercel/blob'
+import { put as blobPut, list as blobList, get as blobGet } from '@vercel/blob'
 import type { PrismaClient } from '@prisma/client'
 
 /**
- * Durable SQLite over Vercel Blob — how the database survives serverless.
+ * Durable SQLite over GitHub (primary) with Vercel Blob fallback — how the
+ * database survives serverless.
  *
  * Local dev: plain file DB (db/custom.db), no sync.
  * Serverless (Vercel): each cold instance seeds from / downloads the latest
- * snapshot blob into the writable dir, uses it locally, and after any write
- * flushes an ENCRYPTED snapshot back to the blob store (union-merged with the
- * remote copy first, so concurrent instances never lose each other's rows).
+ * snapshot into the writable dir, uses it locally, and after any write flushes
+ * an ENCRYPTED, gzip-compressed snapshot back (union-merged with the remote
+ * copy first, so concurrent instances never lose each other's rows).
  *
- * The snapshot is AES-256-GCM encrypted with ENCRYPTION_SECRET — the blob is
- * opaque ciphertext at rest.
+ * PRIMARY TRANSPORT: the owner's GitHub repo via the Contents API (PAT in
+ * GITHUB_TOKEN). The Vercel Blob store got SUSPENDED (hobby churn limits), so
+ * GitHub is the durable home now: no suspension, no billing, encrypted at rest
+ * either way. Blob stays as an automatic fallback when GitHub is unset/fails.
+ *
+ * The snapshot is gzip'd then AES-256-GCM encrypted with ENCRYPTION_SECRET.
  */
 
 const DB_BLOB_PATH = 'sqlite/custom.db'
+/** Content repo path for the GitHub transport (branch is repo-default). */
+const GH_DB_PATH = 'runtime-data/snapshot.db.enc'
 const MAGIC = 'PDB1'
-const SYNC_INTERVAL_MS = 5_000
+const MAGIC_GZ = 'PDG1'
+const SYNC_INTERVAL_MS = 15_000
+
+function ghConfig(): { repo: string; token: string } | null {
+  const repo = (process.env.GITHUB_DB_REPO ?? '').trim()
+  const token = (process.env.GITHUB_TOKEN ?? '').trim()
+  if (!repo || !token) return null
+  return { repo, token }
+}
+
+interface GhFile {
+  buffer: Buffer
+  sha: string
+}
+
+// Cached FILE sha of the remote snapshot (Contents PUT requires the file sha,
+// NOT the commit sha) — avoids re-downloading the whole file for every update.
+let ghShaCache: string | null = null
+
+async function ghGetFile(): Promise<GhFile | null> {
+  const cfg = ghConfig()
+  if (!cfg) return null
+  try {
+    // Contents API does NOT return base64 bodies for files > 1 MB — resolve the
+    // file sha first, then fetch the payload from the Git Blobs API (≤ 100 MB).
+    const sha = await ghCurrentSha()
+    if (!sha) return null
+    const res = await fetch(`https://api.github.com/repos/${cfg.repo}/git/blobs/${sha}`, {
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'android-agent-dbsync',
+      },
+      cache: 'no-store',
+    })
+    if (res.status === 404) {
+      ghShaCache = null
+      return null
+    }
+    if (!res.ok) throw new Error(`GitHub blob GET ${res.status}: ${(await res.text()).slice(0, 120)}`)
+    const data = (await res.json()) as { content?: string; encoding?: string; size?: number }
+    if (!data.content || data.encoding !== 'base64') return null
+    const buffer = Buffer.from(data.content, 'base64')
+    return { buffer, sha }
+  } catch (e) {
+    if (process.env.DELU_DEBUG_DB) console.warn('[dbsync] ghGetFile failed:', e instanceof Error ? e.message.slice(0, 120) : e)
+    return null
+  }
+}
+
+/** Fetches only the current file sha (metadata-only Contents request). */
+async function ghCurrentSha(): Promise<string | null> {
+  if (ghShaCache) return ghShaCache
+  const cfg = ghConfig()
+  if (!cfg) return null
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${cfg.repo}/contents/${GH_DB_PATH}?ref=${encodeURIComponent(process.env.GITHUB_DB_BRANCH ?? 'main')}`,
+      {
+        headers: {
+          Authorization: `Bearer ${cfg.token}`,
+          // Metadata only — GitHub returns the entry without the base64 body
+          // for this media type (and always omits bodies > 1 MB anyway).
+          Accept: 'application/vnd.github.object+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'User-Agent': 'android-agent-dbsync',
+        },
+        cache: 'no-store',
+      },
+    )
+    if (res.status === 404) return null
+    if (!res.ok) return null
+    const data = (await res.json()) as { sha?: string }
+    if (data.sha) {
+      ghShaCache = data.sha
+      return ghShaCache
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+async function ghPutFile(payload: Buffer): Promise<boolean> {
+  const cfg = ghConfig()
+  if (!cfg) return false
+  try {
+    const sha = await ghCurrentSha()
+    const res = await fetch(`https://api.github.com/repos/${cfg.repo}/contents/${GH_DB_PATH}`, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'android-agent-dbsync',
+      },
+      body: JSON.stringify({
+        message: `runtime-db snapshot ${new Date().toISOString()}`,
+        content: payload.toString('base64'),
+        branch: process.env.GITHUB_DB_BRANCH ?? 'main',
+        sha: sha ?? undefined,
+      }),
+    })
+    if (res.status === 409 || res.status === 422) {
+      // sha moved (another instance committed) or stale — refresh the FILE sha
+      // via a full metadata GET and retry once.
+      ghShaCache = null
+      const fresh = await ghCurrentSha()
+      const retry = await fetch(`https://api.github.com/repos/${cfg.repo}/contents/${GH_DB_PATH}`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${cfg.token}`,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'User-Agent': 'android-agent-dbsync',
+        },
+        body: JSON.stringify({
+          message: `runtime-db snapshot ${new Date().toISOString()}`,
+          content: payload.toString('base64'),
+          branch: process.env.GITHUB_DB_BRANCH ?? 'main',
+          sha: fresh ?? undefined,
+        }),
+      })
+      if (!retry.ok) {
+        console.warn('[dbsync] ghPutFile retry failed:', retry.status, (await retry.text()).slice(0, 120))
+        return false
+      }
+      const data = (await retry.json()) as { content?: { sha?: string } }
+      if (data.content?.sha) ghShaCache = data.content.sha
+      return true
+    }
+    if (!res.ok) throw new Error(`GitHub PUT ${res.status}: ${(await res.text()).slice(0, 120)}`)
+    const data = (await res.json()) as { content?: { sha?: string } }
+    if (data.content?.sha) ghShaCache = data.content.sha
+    return true
+  } catch (e) {
+    console.warn('[dbsync] ghPutFile failed:', e instanceof Error ? e.message.slice(0, 140) : e)
+    return false
+  }
+}
 
 let lastPushedMtime = 0
 let lastFlushSignature = ''
@@ -41,33 +191,61 @@ function deriveKey(): Buffer {
 }
 
 function encryptDb(plain: Buffer): Buffer {
-  if (!process.env.ENCRYPTION_SECRET) return plain
+  // gzip first (SQLite compresses ~5-8x) then AES-256-GCM. MAGIC_GZ marks the
+  // compressed envelope; MAGIC stays for legacy plain snapshots.
+  const compressed = gzipSync(plain, { level: 6 })
+  if (!process.env.ENCRYPTION_SECRET) return Buffer.concat([Buffer.from(MAGIC_GZ), compressed])
   const iv = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', deriveKey(), iv)
-  const body = Buffer.concat([cipher.update(plain), cipher.final(), cipher.getAuthTag()])
-  return Buffer.concat([Buffer.from(MAGIC, 'utf8'), iv, body])
+  const body = Buffer.concat([cipher.update(compressed), cipher.final(), cipher.getAuthTag()])
+  return Buffer.concat([Buffer.from(MAGIC_GZ, 'utf8'), iv, body])
 }
 
 function decryptDb(blob: Buffer): Buffer {
-  if (!process.env.ENCRYPTION_SECRET) return blob
-  if (blob.length < 4 + 12 + 16 || blob.subarray(0, 4).toString('utf8') !== MAGIC) {
-    // Not an encrypted snapshot (legacy seed) — use as-is.
+  const isGz = blob.length > 4 && blob.subarray(0, 4).toString('utf8') === MAGIC_GZ
+  if (!isGz && !(blob.length > 4 && blob.subarray(0, 4).toString('utf8') === MAGIC)) {
+    // Legacy seed without envelope — use as-is (blob transport legacy).
     return blob
   }
-  const iv = blob.subarray(4, 16)
-  const tagged = blob.subarray(16)
-  const tag = tagged.subarray(tagged.length - 16)
-  const cipherText = tagged.subarray(0, tagged.length - 16)
-  const decipher = createDecipheriv('aes-256-gcm', deriveKey(), iv)
-  decipher.setAuthTag(tag)
-  return Buffer.concat([decipher.update(cipherText), decipher.final()])
+  const body = isGz ? blob.subarray(4) : blob
+  let plain: Buffer
+  if (!process.env.ENCRYPTION_SECRET) {
+    plain = body
+  } else if (isGz) {
+    const iv = body.subarray(0, 12)
+    const tagged = body.subarray(12)
+    const tag = tagged.subarray(tagged.length - 16)
+    const cipherText = tagged.subarray(0, tagged.length - 16)
+    const decipher = createDecipheriv('aes-256-gcm', deriveKey(), iv)
+    decipher.setAuthTag(tag)
+    plain = Buffer.concat([decipher.update(cipherText), decipher.final()])
+  } else {
+    const iv = body.subarray(0, 12)
+    const tagged = body.subarray(12)
+    const tag = tagged.subarray(tagged.length - 16)
+    const cipherText = tagged.subarray(0, tagged.length - 16)
+    const decipher = createDecipheriv('aes-256-gcm', deriveKey(), iv)
+    decipher.setAuthTag(tag)
+    plain = Buffer.concat([decipher.update(cipherText), decipher.final()])
+  }
+  return isGz ? gunzipSync(plain) : plain
 }
 
 async function fetchLatestBlob(): Promise<Buffer | null> {
+  // PRIMARY: GitHub Contents API (the blob store was suspended). Fallback: blob.
+  const gh = await ghGetFile()
+  if (gh && gh.buffer.length > 0) {
+    try {
+      return decryptDb(gh.buffer)
+    } catch {
+      /* fall through to blob */
+    }
+  }
+  if (!process.env.BLOB_READ_WRITE_TOKEN) return null
   try {
-    const listing = await list({ prefix: DB_BLOB_PATH, limit: 5 })
+    const listing = await blobList({ prefix: DB_BLOB_PATH, limit: 5 })
     if (!listing.blobs.length) return null
-    const res = await get(DB_BLOB_PATH, { access: 'private', useCache: false, token: process.env.BLOB_READ_WRITE_TOKEN })
+    const res = await blobGet(DB_BLOB_PATH, { access: 'private', useCache: false, token: process.env.BLOB_READ_WRITE_TOKEN })
     if (!res || res.statusCode !== 200 || !res.stream) return null
     const chunks: Buffer[] = []
     const reader = res.stream.getReader()
@@ -85,8 +263,33 @@ async function fetchLatestBlob(): Promise<Buffer | null> {
 
 /** True when another instance pushed a snapshot after we took ours. */
 async function remoteNewerThan(tsMs: number): Promise<boolean> {
+  // GitHub transport: compare the file's committed date against our last take.
+  const cfg = ghConfig()
+  if (cfg) {
+    try {
+      const res = await fetch(
+        `https://api.github.com/repos/${cfg.repo}/commits?path=${GH_DB_PATH}&per_page=1`,
+        {
+          headers: {
+            Authorization: `Bearer ${cfg.token}`,
+            Accept: 'application/vnd.github+json',
+            'User-Agent': 'android-agent-dbsync',
+          },
+          cache: 'no-store',
+        },
+      )
+      if (res.ok) {
+        const arr = (await res.json()) as { commit?: { committer?: { date?: string } } }[]
+        const date = arr?.[0]?.commit?.committer?.date
+        if (date) return new Date(date).getTime() > tsMs
+      }
+    } catch {
+      /* fall through to blob check */
+    }
+  }
+  if (!process.env.BLOB_READ_WRITE_TOKEN) return false
   try {
-    const listing = await list({ prefix: DB_BLOB_PATH, limit: 5 })
+    const listing = await blobList({ prefix: DB_BLOB_PATH, limit: 5 })
     const match = listing.blobs.find((b) => b.pathname === DB_BLOB_PATH) ?? listing.blobs[0]
     if (!match) return false
     return new Date(match.uploadedAt).getTime() > tsMs
@@ -100,7 +303,7 @@ async function remoteNewerThan(tsMs: number): Promise<boolean> {
  * 'downloaded' | 'empty' (no snapshot yet) | 'error'.
  */
 export async function downloadDbTo(target: string): Promise<'downloaded' | 'empty' | 'error'> {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) return 'empty'
+  if (!ghConfig() && !process.env.BLOB_READ_WRITE_TOKEN) return 'empty'
   try {
     const buf = await fetchLatestBlob()
     if (!buf || buf.length === 0) return 'empty'
@@ -293,7 +496,7 @@ export function markDbDirty(): void {
  * Waits out an in-flight flush first so the newest write is never skipped.
  */
 export async function flushDbNow(db: PrismaClient, localPath: string): Promise<void> {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) return
+  if (!ghConfig() && !process.env.BLOB_READ_WRITE_TOKEN) return
   await flushDb(db, localPath, true)
 }
 
@@ -303,7 +506,7 @@ export async function flushDbNow(db: PrismaClient, localPath: string): Promise<v
  * created on another instance seconds ago) so the retry sees fresh data.
  */
 export async function forceRefreshDb(db: PrismaClient, localPath: string): Promise<void> {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) return
+  if (!ghConfig() && !process.env.BLOB_READ_WRITE_TOKEN) return
   // Let any in-flight opportunistic refresh finish, then merge synchronously.
   for (let i = 0; i < 20 && refreshInFlight; i++) {
     await new Promise((r) => setTimeout(r, 100))
@@ -350,11 +553,9 @@ const MERGE_PREFER_NEWER_TABLES = [
  * upload over it, or they would erase another instance's rows).
  */
 async function mergeRemoteInto(db: PrismaClient, localPath: string): Promise<'merged' | 'empty' | 'failed'> {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) return 'empty'
+  if (!ghConfig() && !process.env.BLOB_READ_WRITE_TOKEN) return 'empty'
   const remotePath = `${localPath}.merge-tmp`
   try {
-    const listing = await list({ prefix: DB_BLOB_PATH, limit: 5 })
-    if (!listing.blobs.length) return 'empty'
     const buf = await fetchLatestBlob()
     if (!buf || buf.length === 0) return 'empty'
     writeFileSync(remotePath, buf)
@@ -434,6 +635,7 @@ async function mergeRemoteInto(db: PrismaClient, localPath: string): Promise<'me
 }
 
 async function flushDb(db: PrismaClient, localPath: string, waitForInFlight = false): Promise<void> {
+  if (!ghConfig() && !process.env.BLOB_READ_WRITE_TOKEN) return
   if (pushInFlight) {
     if (!waitForInFlight) return
     // The caller NEEDS this write to reach the store (durable-before-freeze):
@@ -464,13 +666,18 @@ async function flushDb(db: PrismaClient, localPath: string, waitForInFlight = fa
     lastFlushSignature = sig
     const plain = readFileSync(localPath)
     const payload = encryptDb(plain)
-    await put(DB_BLOB_PATH, payload, {
-      access: 'private',
-      addRandomSuffix: false,
-      allowOverwrite: true,
-      contentType: 'application/octet-stream',
-      token: process.env.BLOB_READ_WRITE_TOKEN,
-    })
+    // PRIMARY: commit the snapshot to the owner's GitHub repo. FALLBACK: blob.
+    const pushed = ghConfig() ? await ghPutFile(payload) : false
+    if (!pushed) {
+      if (!process.env.BLOB_READ_WRITE_TOKEN) throw new Error('no durable transport configured')
+      await blobPut(DB_BLOB_PATH, payload, {
+        access: 'private',
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        contentType: 'application/octet-stream',
+        token: process.env.BLOB_READ_WRITE_TOKEN,
+      })
+    }
     lastPushedMtime = statSync(localPath).mtimeMs
     snapshotTakenAt = Date.now()
   } catch (e) {
@@ -487,7 +694,7 @@ async function flushDb(db: PrismaClient, localPath: string, waitForInFlight = fa
  * of serving minutes-old data.
  */
 export function maybeRefresh(db: PrismaClient, localPath: string): void {
-  if (!process.env.BLOB_READ_WRITE_TOKEN || refreshInFlight || pushInFlight) return
+  if ((!ghConfig() && !process.env.BLOB_READ_WRITE_TOKEN) || refreshInFlight || pushInFlight) return
   const now = Date.now()
   if (now - lastRefreshCheckAt < REFRESH_TTL_MS) return
   lastRefreshCheckAt = now
