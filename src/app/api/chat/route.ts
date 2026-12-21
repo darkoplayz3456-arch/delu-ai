@@ -246,6 +246,16 @@ export async function POST(req: NextRequest) {
         // DURABLE BEFORE FREEZE: Vercel freezes this lambda right after the SSE
         // stream ends — the 5s write-behind poller never fires for fast/failed
         // runs and the messages vanish. Flush to the blob store NOW.
+        // Probe row travels inside the flushed snapshot so production can
+        // verify end-to-end durability (see /api/db-debug).
+        try {
+          const msgCount = await db.message.count({ where: { conversationId } });
+          await db.appSetting.upsert({
+            where: { key: 'chat_flush_probe' },
+            create: { key: 'chat_flush_probe', value: `${new Date().toISOString()} conv=${conversationId} msgs=${msgCount}` },
+            update: { value: `${new Date().toISOString()} conv=${conversationId} msgs=${msgCount}` },
+          });
+        } catch { /* probe is best-effort */ }
         await flushDbNow();
         clearInterval(heartbeat);
         closed = true;

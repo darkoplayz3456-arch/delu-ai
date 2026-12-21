@@ -21,6 +21,7 @@ const MAGIC = 'PDB1'
 const SYNC_INTERVAL_MS = 5_000
 
 let lastPushedMtime = 0
+let lastFlushSignature = ''
 let pushInFlight = false
 let timer: ReturnType<typeof setInterval> | null = null
 // When we last took a local snapshot (download at boot / own flush). Remote
@@ -165,13 +166,19 @@ async function checkpoint(db: PrismaClient): Promise<void> {
  * Union-merges the remote snapshot into the local DB: every remote row that
  * we do not already have (by primary key / unique constraint) is inserted.
  * Prevents a stale instance from erasing rows another instance created.
+ *
+ * Returns 'merged' (remote applied), 'empty' (no remote snapshot yet) or
+ * 'failed' (remote exists but could not be read/merged — callers MUST NOT
+ * upload over it, or they would erase another instance's rows).
  */
-async function mergeRemoteInto(db: PrismaClient, localPath: string): Promise<void> {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) return
+async function mergeRemoteInto(db: PrismaClient, localPath: string): Promise<'merged' | 'empty' | 'failed'> {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) return 'empty'
   const remotePath = `${localPath}.merge-tmp`
   try {
+    const listing = await list({ prefix: DB_BLOB_PATH, limit: 5 })
+    if (!listing.blobs.length) return 'empty'
     const buf = await fetchLatestBlob()
-    if (!buf || buf.length === 0) return
+    if (!buf || buf.length === 0) return 'empty'
     writeFileSync(remotePath, buf)
 
     const tables = (await db.$queryRawUnsafe<Array<{ name: string }>>(
@@ -186,8 +193,9 @@ async function mergeRemoteInto(db: PrismaClient, localPath: string): Promise<voi
     } finally {
       await db.$queryRawUnsafe('DETACH DATABASE rmerge').catch(() => {})
     }
+    return 'merged'
   } catch {
-    /* merge is best-effort — never block the upload path */
+    return 'failed'
   } finally {
     try { if (existsSync(remotePath)) unlinkSync(remotePath) } catch { /* ignore */ }
   }
@@ -197,9 +205,23 @@ async function flushDb(db: PrismaClient, localPath: string): Promise<void> {
   if (pushInFlight) return
   pushInFlight = true
   try {
+    // MERGE IS MANDATORY: union-merge the newest remote snapshot first. If the
+    // remote exists but cannot be read/merged, ABORT — uploading would erase
+    // another instance's rows. This single rule ends snapshot clobbering.
+    const merge = await mergeRemoteInto(db, localPath)
+    if (merge === 'failed') {
+      console.warn('[dbsync] flush aborted — remote snapshot unreadable (would clobber)')
+      return
+    }
+    if (merge === 'merged') {
+      // The merge inserted remote rows into our file — treat as fresh content.
+      lastFlushSignature = ''
+    }
     await checkpoint(db)
-    await mergeRemoteInto(db, localPath)
-    await checkpoint(db)
+    let sig = ''
+    try { sig = `${statSync(localPath).size}:${statSync(localPath).mtimeMs}` } catch { /* ignore */ }
+    if (sig === lastFlushSignature) return // nothing new to push
+    lastFlushSignature = sig
     const plain = readFileSync(localPath)
     const payload = encryptDb(plain)
     await put(DB_BLOB_PATH, payload, {
