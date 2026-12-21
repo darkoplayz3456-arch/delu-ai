@@ -119,10 +119,13 @@ export function markDbDirty(): void {
  * Flushes the local DB to the durable blob store NOW (not on the next poll).
  * Used right after conversation creation so every other serverless instance
  * can see the new row immediately — kills the "conversation not found" race.
+ * Waits out an in-flight flush first so the newest write is never skipped.
  */
 export async function flushDbNow(db: PrismaClient, localPath: string): Promise<void> {
   if (!process.env.BLOB_READ_WRITE_TOKEN) return
-  if (pushInFlight) return
+  for (let i = 0; i < 12 && pushInFlight; i++) {
+    await new Promise((r) => setTimeout(r, 250))
+  }
   await flushDb(db, localPath)
 }
 

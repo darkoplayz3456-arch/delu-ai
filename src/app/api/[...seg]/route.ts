@@ -312,6 +312,16 @@ async function conversationsDetailGET(req: NextRequest, id: string) {
       include: { messages: { orderBy: { createdAt: 'asc' } } },
     });
   }
+  if (conversation && conversation.messages.length === 0 && conversation.updatedAt.getTime() > conversation.createdAt.getTime() + 1500) {
+    // The conversation shows activity (title/updatedAt bumped) but zero
+    // messages locally — this instance's snapshot predates the message rows.
+    // Force-merge once more before answering so the thread never renders empty.
+    await forceRefreshDb();
+    conversation = await db.conversation.findFirst({
+      where: { id, userId: user.id },
+      include: { messages: { orderBy: { createdAt: 'asc' } } },
+    });
+  }
   if (!conversation) {
     return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
   }
@@ -1763,7 +1773,18 @@ async function dispatchApi(req: NextRequest, seg: string[], method: string): Pro
   if (!route) return notFound();
   const handler = HANDLERS_BY_METHOD[method]?.[route.key];
   if (!handler) return methodNotAllowed();
-  return handler(req, route.id);
+  const res = await handler(req, route.id);
+  // DURABILITY BEFORE FREEZE: on serverless, the lambda freezes right after
+  // the response is sent — the 5s write-behind poller never fires for short
+  // requests. For every successful MUTATING request, flush the SQLite
+  // snapshot to the blob store synchronously so the write cannot be lost.
+  // (Streaming responses — audio/SSE — skip this: their lambdas stay warm.)
+  const isMutating = method !== 'GET';
+  const isJson = (res.headers.get('content-type') ?? '').includes('application/json');
+  if (isMutating && isJson && res.status < 400) {
+    await flushDbNow();
+  }
+  return res;
 }
 
 export async function GET(req: NextRequest, ctx: SegCtx) {

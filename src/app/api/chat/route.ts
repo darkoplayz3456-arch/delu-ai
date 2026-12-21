@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { db, forceRefreshDb } from '@/lib/db';
+import { db, forceRefreshDb, flushDbNow } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
 import { runAgent } from '@/lib/agent';
 import { toAttachmentRef } from '@/lib/files';
@@ -243,6 +243,10 @@ export async function POST(req: NextRequest) {
           /* ignore persistence errors */
         }
         await db.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } }).catch(() => {});
+        // DURABLE BEFORE FREEZE: Vercel freezes this lambda right after the SSE
+        // stream ends — the 5s write-behind poller never fires for fast/failed
+        // runs and the messages vanish. Flush to the blob store NOW.
+        await flushDbNow();
         clearInterval(heartbeat);
         closed = true;
         try {
