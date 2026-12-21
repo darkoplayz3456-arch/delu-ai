@@ -46,7 +46,7 @@ export async function GET(req: NextRequest) {
         const convs = await db.$queryRawUnsafe<Array<{ id: string; title: string; updatedAt: string }>>(
           'SELECT id, title, updatedAt FROM blobinsp."Conversation" ORDER BY updatedAt DESC LIMIT 4',
         ).catch(() => []);
-        blob = { ...blob, magic: plain.subarray(0, 4).toString('utf8'), sizePlain: plain.length, rows, convs };
+        blob = { ...blob, magic: plain.subarray(0, 4).toString('utf8'), sizePlain: plain.length, rows: rows.map((r) => ({ tbl: r.tbl, c: String(r.c) })), convs: (convs as Array<{ id: string; title: string; updatedAt: string }>).map((c) => ({ id: c.id, title: c.title, updatedAt: String(c.updatedAt) })) };
       }
     }
   } catch (e) {
