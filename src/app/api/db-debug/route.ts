@@ -41,14 +41,14 @@ async function inspectBlob(): Promise<Record<string, unknown>> {
     'SELECT id, title, updatedAt FROM blobinsp."Conversation" ORDER BY updatedAt DESC LIMIT 4',
   );
   const marker = await db.$queryRawUnsafe<Array<{ value: string }>>(
-    `SELECT value FROM blobinsp."AppSetting" WHERE key = 'db_write_probe'`,
+    `SELECT value FROM blobinsp."AppSetting" WHERE key IN ('db_write_probe','chat_flush_probe')`,
   ).catch(() => []);
   return {
     listed: l.blobs.length,
     latest: b ? { uploadedAt: b.uploadedAt, size: b.size } : undefined,
     rows: rows.map((r) => ({ tbl: r.tbl, c: String(r.c) })),
     convs: convs.map((c) => ({ title: c.title.slice(0, 40), updatedAt: String(c.updatedAt) })),
-    writeProbe: marker.length ? marker[0].value : '(absent)',
+    probes: marker.map((m) => m.value),
   };
 }
 
