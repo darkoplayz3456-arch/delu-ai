@@ -33,13 +33,13 @@ export async function GET(req: NextRequest) {
         const plain = decryptDb(raw);
         const path0 = '/tmp/blob-inspect.db';
         writeFileSync(path0, plain);
-        const rows = await db.$queryRawUnsafe<Array<{ table: string; c: number }>>(
-          `SELECT 'Conversation' AS table, COUNT(*) AS c FROM blobinsp."Conversation"
+        const rows = await db.$queryRawUnsafe<Array<{ tbl: string; c: number }>>(
+          `SELECT 'Conversation' AS tbl, COUNT(*) AS c FROM blobinsp."Conversation"
            UNION ALL SELECT 'Message', COUNT(*) FROM blobinsp."Message"`,
         ).catch(async () => {
           await db.$queryRawUnsafe(`ATTACH DATABASE '${path0}' AS blobinsp`);
-          return db.$queryRawUnsafe<Array<{ table: string; c: number }>>(
-            `SELECT 'Conversation' AS table, COUNT(*) AS c FROM blobinsp."Conversation"
+          return db.$queryRawUnsafe<Array<{ tbl: string; c: number }>>(
+            `SELECT 'Conversation' AS tbl, COUNT(*) AS c FROM blobinsp."Conversation"
              UNION ALL SELECT 'Message', COUNT(*) FROM blobinsp."Message"`,
           );
         });
