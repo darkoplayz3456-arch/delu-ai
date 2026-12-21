@@ -239,9 +239,19 @@ async function authRegisterPOST(req: NextRequest) {
 /* ---------------------------------------------------------------------------
  * Merged handlers: GET/POST /api/conversations
  * ------------------------------------------------------------------------- */
+let lastListRefreshAt = 0
+
 async function conversationsGET(req: NextRequest) {
   const user = await getSessionUser(req);
   if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  // Cross-instance convergence: the sidebar is the user's map of their chats —
+  // a warm instance serving a stale snapshot (another instance just recorded
+  // a run) must pull the newest rows before listing. Guarded to once per 5s.
+  if (Date.now() - lastListRefreshAt > 5_000) {
+    lastListRefreshAt = Date.now();
+    await forceRefreshDb();
+  }
 
   const conversations = await db.conversation.findMany({
     where: { userId: user.id },
