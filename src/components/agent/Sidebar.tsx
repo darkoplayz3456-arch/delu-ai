@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Activity,
   BookOpen,
@@ -15,10 +15,12 @@ import {
   Pencil,
   Plug,
   Plus,
+  Search,
   Settings,
   Smartphone,
   Trash2,
   Wand2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -159,6 +161,7 @@ export function Sidebar({
   const [renameValue, setRenameValue] = useState("");
   const [deleting, setDeleting] = useState<ConversationSummary | null>(null);
   const [installEvt, setInstallEvt] = useState<Event | null>(null);
+  const [filter, setFilter] = useState("");
 
   const conversationsQuery = useQuery({
     queryKey: ["conversations"],
@@ -217,7 +220,15 @@ export function Sidebar({
   });
 
   const conversations = conversationsQuery.data ?? [];
-  const recents = useMemo(() => conversations.slice(0, 40), [conversations]);
+  // Client-side title filter — the list itself stays server-backed, so model
+  // switches and refetches never wipe it.
+  const recents = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    const base = q
+      ? conversations.filter((c) => (c.title || "").toLowerCase().includes(q))
+      : conversations;
+    return base.slice(0, 40);
+  }, [conversations, filter]);
 
   useEffect(() => {
     void loadUsage();
@@ -318,6 +329,39 @@ export function Sidebar({
 
       {/* Recents */}
       <SectionHeader label="Recents" />
+      {conversations.length > 0 && (
+        <motion.div
+          className="px-3 pb-1"
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, ease: EASE }}
+        >
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" aria-hidden />
+            <Input
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Search chats…"
+              aria-label="Filter conversations by title"
+              className="h-8 rounded-lg border-transparent bg-muted/60 pl-8 pr-7 text-xs focus-visible:border-border"
+            />
+            {filter && (
+              <motion.button
+                type="button"
+                initial={{ opacity: 0, scale: 0.8 }}
+                animate={{ opacity: 1, scale: 1 }}
+                whileHover={{ scale: 1.1 }}
+                whileTap={{ scale: 0.9 }}
+                onClick={() => setFilter("")}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground/60 transition-colors hover:text-foreground"
+                aria-label="Clear filter"
+              >
+                <X className="size-3.5" aria-hidden />
+              </motion.button>
+            )}
+          </div>
+        </motion.div>
+      )}
       <nav className="min-h-0 flex-1" aria-label="Recent conversations">
         <ScrollArea className="h-full oc-scroll scroll-fade-y">
           <motion.div
@@ -344,23 +388,26 @@ export function Sidebar({
               !conversationsQuery.isError &&
               recents.length === 0 && (
                 <motion.p className="px-2 py-6 text-center text-xs text-muted-foreground" variants={fadeIn}>
-                  No conversations yet.
+                  {filter ? `No chats match “${filter}”.` : "No conversations yet."}
                 </motion.p>
               )}
 
-            {recents.map((c) => {
-              const active = c.id === activeId;
-              return (
-                <motion.div
-                  key={c.id}
-                  variants={staggerItem}
-                  whileHover={{ x: 3, transition: springSnappy }}
-                  whileTap={{ scale: 0.99 }}
-                  className={cn(
-                    "group relative flex items-center rounded-xl transition-colors",
-                    active ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/60",
-                  )}
-                >
+            <AnimatePresence initial={false}>
+              {recents.map((c) => {
+                const active = c.id === activeId;
+                return (
+                  <motion.div
+                    key={c.id}
+                    layout
+                    variants={staggerItem}
+                    exit={{ opacity: 0, x: -16, transition: { duration: 0.18, ease: EASE } }}
+                    whileHover={{ x: 3, transition: springSnappy }}
+                    whileTap={{ scale: 0.99 }}
+                    className={cn(
+                      "group relative flex items-center rounded-xl transition-colors",
+                      active ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/60",
+                    )}
+                  >
                   <button
                     type="button"
                     onClick={() => onSelect(c.id)}
@@ -417,6 +464,7 @@ export function Sidebar({
                 </motion.div>
               );
             })}
+            </AnimatePresence>
           </motion.div>
         </ScrollArea>
       </nav>
@@ -499,7 +547,7 @@ export function Sidebar({
           </motion.div>
         </div>
         <motion.p className="pb-0.5 pt-1.5 text-center text-[10px] text-faint" variants={fadeIn}>
-          PhysiX — owned by Chauhan Muzammil
+          PhysiX Cloud · owned by Chauhan Muzammil
         </motion.p>
       </motion.div>
 

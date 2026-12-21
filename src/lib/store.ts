@@ -5,7 +5,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import type { CustomProvider, ModelSettings, SandboxResult } from "@/lib/types";
 import { authHeaders, storeToken } from "@/lib/auth-token";
 import { getDeviceId, getSavedName } from "@/lib/device";
-import { DEFAULT_MODEL_ID, MODEL_MIGRATIONS } from "@/lib/models";
+import { BUILTIN_MODELS, DEFAULT_MODEL_ID, MODEL_MIGRATIONS } from "@/lib/models";
 
 // ---------------------------------------------------------------------------
 // Persisted settings store
@@ -29,20 +29,34 @@ export const DEFAULT_SETTINGS: ModelSettings = {
 };
 
 /** Legacy provider ids from old installs map onto the built-in cloud engine. */
-const VALID_PROVIDERS = new Set(["nvidia", "openrouter", "groq", "deepseek", "custom"]);
+const VALID_PROVIDERS = new Set(["nvidia", "custom"]);
 function migrateLegacySettings(raw: unknown): ModelSettings | null {
   if (!raw || typeof raw !== "object") {
     return { ...DEFAULT_SETTINGS };
   }
   const s = raw as Partial<ModelSettings> & { provider?: string };
-  if (!s.provider || !VALID_PROVIDERS.has(s.provider)) {
+  // Removed BYOK providers (openrouter / groq / deepseek) remap wholesale onto
+  // the built-in keyless engine — the picker no longer offers them.
+  const provider = VALID_PROVIDERS.has(s.provider ?? "") ? s.provider : "nvidia";
+  if (!s.provider) {
     return { ...DEFAULT_SETTINGS };
   }
-  const next = { ...DEFAULT_SETTINGS, ...s } as ModelSettings;
+  const remapped = provider !== s.provider;
+  const next = { ...DEFAULT_SETTINGS, ...s, provider } as ModelSettings;
+  if (remapped) {
+    next.apiKey = "";
+    next.baseUrl = "";
+    next.model = DEFAULT_MODEL_ID;
+  }
   // Older builds persisted the previous default model — land them on the
   // Physix Cloud Model so the own-model experience is the default everywhere.
   if (next.model && MODEL_MIGRATIONS[next.model]) {
     next.model = MODEL_MIGRATIONS[next.model];
+  }
+  // An unknown model id (e.g. from a removed provider) falls back to Physix.
+  const known = BUILTIN_MODELS.some((m) => m.id === next.model);
+  if (!known && next.provider === "nvidia") {
+    next.model = DEFAULT_MODEL_ID;
   }
   return next;
 }

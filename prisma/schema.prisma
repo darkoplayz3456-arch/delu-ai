@@ -17,6 +17,14 @@ model User {
   // plan (usage-based pricing; no credits)
   plan               String           @default("FREE") // FREE | PRO | MAX
   planExpiresAt      DateTime?
+  // super-admin system: role gates the admin panel; suspension blocks sign-in
+  role               String           @default("USER") // USER | ADMIN
+  suspended          Boolean          @default(false)
+  suspendedReason    String?
+  googleId           String?          @unique // Google Sign-In identity
+  avatar             String? // profile image URL (Google picture or generated)
+  warnedCount        Int              @default(0)
+  lastSeenAt         DateTime?
   // alt guard
   ipHash             String?
   altFlagged         Boolean          @default(false)
@@ -35,6 +43,53 @@ model User {
   projects           Project[]
   vmFiles            VmFile[]
   vmStates           VmState[]
+  warnings           Warning[]
+  securityEvents     SecurityEvent[]
+
+  @@index([role])
+}
+
+// Platform announcements — the super admin broadcasts these to everyone;
+// the app shows them as an animated banner above the chat.
+model Announcement {
+  id          String   @id @default(cuid())
+  title       String
+  body        String
+  level       String   @default("info") // info | warning | critical
+  active      Boolean  @default(true)
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([active, createdAt])
+}
+
+// Admin-issued warnings: shown to the offending user on next load.
+model Warning {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message     String
+  issuedById  String?
+  seen        Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  @@index([userId, seen])
+}
+
+// Security telemetry: jailbreak attempts, rate-limit hits, auth failures.
+// The super admin sees the live feed in the admin panel.
+model SecurityEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  ipHash    String?
+  kind      String // jailbreak | rate_limit | auth_fail | abuse | admin_action
+  detail    String   @default("")
+  excerpt   String   @default("") // first 240 chars of the offending input
+  createdAt DateTime @default(now())
+
+  @@index([kind, createdAt])
+  @@index([userId, createdAt])
 }
 
 // Agent long-term memory (Manus-style): durable facts, preferences and

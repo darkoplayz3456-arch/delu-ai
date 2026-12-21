@@ -12,6 +12,7 @@ import {
   motion,
   useInView,
   useMotionValue,
+  useReducedMotion,
   useSpring,
   useTransform,
   type Variants,
@@ -305,5 +306,113 @@ export function GlowRing({ children, active, className }: { children: ReactNode;
     >
       {children}
     </motion.div>
+  );
+}
+
+/* ---------------------- Reduced-motion + portal helpers --------------------- */
+
+/**
+ * True when the OS asks for reduced motion. Gate *non-essential* loops
+ * (pulses, orbits, drifts) on this; keep simple opacity fades everywhere.
+ */
+export function useMotionAllowed(): boolean {
+  const reduced = useReducedMotion();
+  return !reduced;
+}
+
+/**
+ * Self-driven reveal props for elements inside Radix portals (Dialog /
+ * DropdownMenu content). NEVER rely on parent variant propagation there —
+ * spread these directly on the motion element:
+ *   <motion.div {...selfReveal(i * 0.05)} className="...">
+ */
+export function selfReveal(delay = 0, y = 12) {
+  return {
+    initial: { opacity: 0, y },
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: 0.4, delay: Math.min(delay, 0.5), ease: EASE },
+  } as const;
+}
+
+/** Variant twin of selfReveal for when a variants object is more ergonomic. */
+export const portalItem: Variants = {
+  hidden: { opacity: 0, y: 12 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.4, ease: EASE } },
+};
+
+/* ------------------------------- More variants ------------------------------ */
+
+/** Pop-in with a spring — for badges, chips, portal content. */
+export const popIn: Variants = {
+  hidden: { opacity: 0, scale: 0.86 },
+  show: { opacity: 1, scale: 1, transition: springPop },
+};
+
+/** Slide-down reveal — banners, sheet headers. */
+export const dropIn: Variants = {
+  hidden: { opacity: 0, y: -14, height: 0 },
+  show: { opacity: 1, y: 0, height: "auto", transition: { duration: 0.35, ease: EASE } },
+  exit: { opacity: 0, y: -10, height: 0, transition: { duration: 0.25, ease: EASE } },
+};
+
+/** Chip that morphs shape on hover (pill → rounded square) + lifts. */
+export const morphChip: Variants = {
+  hidden: { opacity: 0, y: 10, scale: 0.94 },
+  show: { opacity: 1, y: 0, scale: 1, transition: springPop },
+  hover: {
+    y: -3,
+    scale: 1.04,
+    borderRadius: 14,
+    transition: springSnappy,
+  },
+};
+
+/** Full-screen handoff (splash → app): scale + blur exit. */
+export const splashExit = {
+  initial: { opacity: 0 },
+  animate: { opacity: 1 },
+  exit: { opacity: 0, scale: 1.045, filter: "blur(10px)" },
+  transition: { duration: 0.45, ease: EASE },
+} as const;
+
+/** Drifting ambient orb (infinite, respects nothing — gate it at call sites). */
+export function DriftOrb({
+  className,
+  drift = 40,
+  duration = 14,
+  delay = 0,
+  opacity = [0.55, 0.85, 0.55],
+}: {
+  className?: string;
+  drift?: number;
+  duration?: number;
+  delay?: number;
+  opacity?: number[];
+}) {
+  const allowed = useMotionAllowed();
+  if (allowed) {
+    return (
+      <motion.div
+        className={className}
+        aria-hidden
+        animate={{ x: [0, drift, -drift * 0.6, 0], y: [0, -drift * 0.7, drift * 0.5, 0], opacity }}
+        transition={{ duration, repeat: Infinity, ease: "easeInOut", delay }}
+      />
+    );
+  }
+  return <div className={className} aria-hidden />;
+}
+
+/** Progress shimmer — a thin bar with a brand sweep, loops forever. */
+export function ShimmerBar({ className }: { className?: string }) {
+  return (
+    <div className={`relative h-[3px] w-full overflow-hidden rounded-full bg-white/8 ${className ?? ""}`} aria-hidden>
+      <motion.div
+        className="absolute inset-y-0 w-1/3 rounded-full bg-gradient-to-r from-transparent via-[#e0763c] to-transparent"
+        initial={{ x: "-120%" }}
+        animate={{ x: "360%" }}
+        transition={{ duration: 1.35, repeat: Infinity, ease: "easeInOut" }}
+      />
+    </div>
   );
 }

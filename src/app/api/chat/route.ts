@@ -6,6 +6,7 @@ import { toAttachmentRef } from '@/lib/files';
 import { ProviderError, sanitizeProviderMessage } from '@/lib/providers';
 import { DEFAULT_MODEL_ID } from '@/lib/models';
 import { recordUsage } from '@/lib/usage';
+import { detectJailbreak, rateLimit, recordSecurityEvent, clientIpHash } from '@/lib/security';
 import type { AttachmentRef, ChatStreamEvent, ModelSettings, StoredMessage, ToolCallInfo } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -45,10 +46,18 @@ export async function POST(req: NextRequest) {
   const user = await getSessionUser(req);
   if (!user) return jsonError('Not signed in', 401);
 
+  // Abuse guard: 30 runs/min per user (plan MAX — the super admin — is unlimited).
+  const limit = user.plan === 'MAX' ? 240 : 30;
+  const rl = rateLimit(req, `chat:${user.id}`, limit, 60_000);
+  if (!rl.ok) {
+    void recordSecurityEvent({ userId: user.id, ipHash: clientIpHash(req), kind: 'rate_limit', detail: `chat runs: ${limit}/min exceeded` });
+    return jsonError('You are sending messages too fast — wait a few seconds and try again.', 429);
+  }
+
   const settingsRaw = body.settings ?? {};
   const NVIDIA_ENV_KEY = (process.env.NVIDIA_API_KEY ?? '').trim();
   let settings: ModelSettings = {
-    provider: (settingsRaw.provider as ModelSettings['provider']) || 'nvidia',
+    provider: (settingsRaw.provider as ModelSettings['provider']) === 'custom' ? 'custom' : 'nvidia',
     apiKey: settingsRaw.apiKey || '',
     baseUrl: settingsRaw.baseUrl || '',
     model: settingsRaw.model || '',
@@ -67,7 +76,7 @@ export async function POST(req: NextRequest) {
   // Legacy clients may still send removed providers — map them onto the
   // built-in cloud engine instead of erroring.
   const legacy = settingsRaw.provider as string;
-  if (legacy && !['nvidia', 'openrouter', 'groq', 'deepseek', 'custom'].includes(legacy)) {
+  if (legacy && !['nvidia', 'custom'].includes(legacy)) {
     settings = { ...settings, provider: 'nvidia', apiKey: settings.apiKey || NVIDIA_ENV_KEY, baseUrl: '', model: settings.model || DEFAULT_MODEL_ID };
   }
 
@@ -102,7 +111,10 @@ export async function POST(req: NextRequest) {
   if (!resolved) return jsonError('Conversation not found — please start a new chat', 404);
 
   // Standing instructions: user-level (Settings) + project-level (this conversation's project).
-  const userRow = await db.user.findUnique({ where: { id: user.id }, select: { systemInstructions: true } });
+  const userRow = await db.user.findUnique({ where: { id: user.id }, select: { systemInstructions: true, suspended: true, suspendedReason: true } });
+  if (userRow?.suspended) {
+    return jsonError(`Your account is suspended: ${userRow.suspendedReason ?? 'contact the administrator'}`, 403);
+  }
 
   // Load attachment records
   const storedFiles = attachmentIds.length ? await db.storedFile.findMany({ where: { id: { in: attachmentIds } } }) : [];
@@ -117,6 +129,23 @@ export async function POST(req: NextRequest) {
       attachments: JSON.stringify(attachments),
     },
   });
+
+  // Security telemetry: obvious jailbreak attempts are logged for the super
+  // admin BEFORE the run — never blocks the run itself (the owner's agent is
+  // intentionally unfiltered; this is telemetry, not censorship).
+  if (detectJailbreak(message)) {
+    void recordSecurityEvent({
+      userId: user.id,
+      ipHash: clientIpHash(req),
+      kind: 'jailbreak',
+      detail: 'Prompt-injection/jailbreak pattern matched in chat message',
+      excerpt: message.slice(0, 240),
+    });
+  }
+
+  // Durable-before-freeze: make the user's message + placeholder survive even
+  // if this instance dies mid-run (the end-of-run flush covers the rest).
+  await flushDbNow();
 
   // Auto-title from the first user message
   let titleUpdated: string | undefined;

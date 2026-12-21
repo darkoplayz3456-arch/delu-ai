@@ -39,6 +39,16 @@ import { runAgent } from '@/lib/agent';
 import type { RunState } from '@/lib/agent';
 import { findSkills, skillsByCategory, countSkills } from '@/lib/skills';
 import { getUsageSummary } from '@/lib/usage';
+import { ensureSuperAdmin } from '@/lib/admin';
+import {
+  authFailuresBlocked,
+  clearAuthFailures,
+  clientIpHash,
+  dbx,
+  rateLimit,
+  recordSecurityEvent,
+  trackAuthFailure,
+} from '@/lib/security';
 import type {
   AttachmentRef,
   ChatStreamEvent,
@@ -90,6 +100,17 @@ function sanitizeDeviceId(raw: string): string | null {
 }
 
 async function authDevicePOST(req: NextRequest) {
+  // Abuse throttle: 10 device sign-ins per minute per IP.
+  const rl = rateLimit(req, 'device', 10, 60_000);
+  if (!rl.ok) {
+    void recordSecurityEvent({
+      kind: 'rate_limit',
+      detail: 'device sign-in rate limit hit',
+      ipHash: clientIpHash(req),
+    });
+    return NextResponse.json({ error: 'Too many attempts — try again in a minute' }, { status: 429 });
+  }
+
   let body: DeviceBody;
   try {
     body = (await req.json()) as DeviceBody;
@@ -119,6 +140,19 @@ async function authDevicePOST(req: NextRequest) {
     return NextResponse.json({ error: 'Could not create your workspace — try again' }, { status: 500 });
   }
 
+  // Suspension blocks device sign-in exactly like password sign-in.
+  const deviceState = await dbx.user
+    .findUnique({ where: { email }, select: { suspended: true, suspendedReason: true } })
+    .catch(() => null);
+  if (deviceState?.suspended) {
+    return NextResponse.json(
+      { error: `Your account is suspended: ${deviceState.suspendedReason ?? 'contact the administrator'}` },
+      { status: 403 },
+    );
+  }
+
+  await flushDbNow();
+
   const { token, expiresAt } = createSession(user);
   const res = NextResponse.json({
     user: {
@@ -142,6 +176,17 @@ interface LoginBody {
 }
 
 async function authLoginPOST(req: NextRequest) {
+  // IP throttle: 8 attempts per minute (shared across all accounts).
+  const rl = rateLimit(req, 'login', 8, 60_000);
+  if (!rl.ok) {
+    void recordSecurityEvent({
+      kind: 'rate_limit',
+      detail: 'login rate limit hit',
+      ipHash: clientIpHash(req),
+    });
+    return NextResponse.json({ error: 'Too many attempts — try again in a minute' }, { status: 429 });
+  }
+
   let body: LoginBody;
   try {
     body = (await req.json()) as LoginBody;
@@ -155,9 +200,34 @@ async function authLoginPOST(req: NextRequest) {
     return NextResponse.json({ error: 'Email and password are required' }, { status: 400 });
   }
 
-  const user = await db.user.findUnique({ where: { email } }).catch(() => null);
+  // Per-email lockout: 5 failures in 10 minutes.
+  if (authFailuresBlocked(email)) {
+    return NextResponse.json(
+      { error: 'Too many failed attempts — try again in 10 minutes' },
+      { status: 429 },
+    );
+  }
+
+  const user = await dbx.user.findUnique({ where: { email } }).catch(() => null);
   if (!user || !verifyPassword(password, user.passwordHash)) {
+    // Generic error — never reveal whether the email or password was wrong.
+    const attempts = trackAuthFailure(email);
+    if (attempts >= 3) {
+      void recordSecurityEvent({
+        kind: 'auth_fail',
+        detail: `Failed sign-in attempt #${attempts} for ${email}`,
+        ipHash: clientIpHash(req),
+      });
+    }
     return NextResponse.json({ error: 'Wrong email or password' }, { status: 401 });
+  }
+  clearAuthFailures(email);
+
+  if (user.suspended) {
+    return NextResponse.json(
+      { error: `Your account is suspended: ${user.suspendedReason ?? 'contact the administrator'}` },
+      { status: 403 },
+    );
   }
 
   const { token, expiresAt } = createSession(user);
@@ -184,8 +254,62 @@ async function authLogoutPOST(req: NextRequest) {
  * Merged handler: GET /api/auth/me
  * ------------------------------------------------------------------------- */
 async function authMeGET(req: NextRequest) {
+  // Fire-and-forget bootstrap: guarantees the super-admin account and the
+  // welcome announcement exist (idempotent, never blocks or breaks /me).
+  void ensureSuperAdmin().catch(() => {});
+
   const user = await getSessionUser(req);
-  return NextResponse.json({ user });
+  if (!user) return NextResponse.json({ user: null });
+
+  // Resolve the live row: suspension is enforced server-side (a stolen token
+  // cannot outlive a suspension), and role/plan come fresh from the DB.
+  let row: {
+    suspended: boolean;
+    suspendedReason: string | null;
+    role: string;
+    plan: string;
+    lastSeenAt: Date | null;
+  } | null = null;
+  try {
+    row = await dbx.user.findUnique({
+      where: { id: user.id },
+      select: {
+        suspended: true,
+        suspendedReason: true,
+        role: true,
+        plan: true,
+        lastSeenAt: true,
+      },
+    });
+  } catch {
+    row = null;
+  }
+
+  if (row?.suspended) {
+    return NextResponse.json({
+      user: null,
+      suspended: true,
+      reason: row.suspendedReason ?? 'contact the administrator',
+    });
+  }
+
+  // Keep "active today" telemetry warm — throttled to once per 5 minutes.
+  if (row && (!row.lastSeenAt || Date.now() - row.lastSeenAt.getTime() > 5 * 60_000)) {
+    try {
+      await dbx.user.update({ where: { id: user.id }, data: { lastSeenAt: new Date() } });
+      await flushDbNow();
+    } catch {
+      /* telemetry is best-effort */
+    }
+  }
+
+  return NextResponse.json({
+    user: {
+      ...user,
+      plan: row?.plan ?? user.plan,
+      role: row?.role ?? 'USER',
+    },
+  });
 }
 
 /* ---------------------------------------------------------------------------
@@ -198,6 +322,17 @@ interface RegisterBody {
 }
 
 async function authRegisterPOST(req: NextRequest) {
+  // Abuse throttle: 5 registrations per minute per IP.
+  const rl = rateLimit(req, 'register', 5, 60_000);
+  if (!rl.ok) {
+    void recordSecurityEvent({
+      kind: 'rate_limit',
+      detail: 'register rate limit hit',
+      ipHash: clientIpHash(req),
+    });
+    return NextResponse.json({ error: 'Too many attempts — try again in a minute' }, { status: 429 });
+  }
+
   let body: RegisterBody;
   try {
     body = (await req.json()) as RegisterBody;
@@ -226,6 +361,8 @@ async function authRegisterPOST(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: 'Could not create your account — try again' }, { status: 500 });
   }
+
+  await flushDbNow();
 
   const { token, expiresAt } = createSession(user);
   const res = NextResponse.json({

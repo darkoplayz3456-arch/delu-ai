@@ -23,6 +23,7 @@ import {
   ScrollText,
   SlidersHorizontal,
   Trash2,
+  UserRound,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -35,8 +36,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -44,6 +43,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import {
   BUILTIN_MODELS,
   DEFAULT_MODEL_ID,
@@ -55,10 +56,11 @@ import {
 } from "@/lib/models";
 import type { CustomProvider, ProviderId } from "@/lib/types";
 import { authHeaders } from "@/lib/auth-token";
-import { useSettingsStore, useUiStore } from "@/lib/store";
+import { isDeviceEmail, useAuthStore, useSettingsStore, useUiStore } from "@/lib/store";
 import { EASE, HoverLift, springPop } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { EngineStatus } from "@/components/agent/EngineStatus";
+import { GoogleG, GoogleSetupDialog, useGoogleSignIn } from "@/components/agent/AuthScreen";
 
 // ---------------------------------------------------------------------------
 // Shared palette (app design language)
@@ -74,7 +76,7 @@ const BTN_PRIMARY = "rounded-full bg-[#ececee] text-black shadow-none hover:bg-w
 const BTN_OUTLINE =
   "rounded-full border border-[#26262a] bg-transparent text-[#ececee] shadow-none hover:bg-[#1a1a1d] hover:text-[#ececee]";
 
-const PROVIDER_ORDER: ProviderId[] = ["nvidia", "openrouter", "groq", "deepseek", "custom"];
+const PROVIDER_ORDER: ProviderId[] = ["nvidia", "custom"];
 
 /** Self-animated section wrapper — safe inside the portaled dialog (no parent variants). */
 function Section({
@@ -172,7 +174,7 @@ function ModelSection({
     <Section
       icon={SlidersHorizontal}
       title="Model"
-      description="Which engine powers Android Agent — the free built-in cloud, your own keys, or a custom endpoint."
+      description="Which engine powers Android Agent — the free PhysiX Cloud, or a custom endpoint you connect yourself."
       delay={0}
     >
       {/* Provider pills */}
@@ -212,10 +214,10 @@ function ModelSection({
 
       {isBuiltIn ? (
         <div className="space-y-3">
-          {/* Free — no key needed */}
+          {/* PhysiX Cloud — the only keyless engine */}
           <div className={cn("flex flex-wrap items-center gap-2.5 rounded-2xl p-3", CARD)}>
             <p className={cn("min-w-0 flex-1 text-[13px]", TEXT_SECONDARY)}>
-              No key needed — free built-in cloud models.
+              PhysiX Cloud — free, no key needed.
             </p>
             <EngineStatus />
           </div>
@@ -282,7 +284,7 @@ function ModelSection({
         </div>
       ) : (
         <div className="space-y-3">
-          {/* API key (BYOK providers) */}
+          {/* Custom provider — the only BYOK path that remains */}
           {PROVIDER_NEEDS_KEY[provider] && (
             <div className="space-y-2">
               <Label htmlFor="settings-api-key" className={cn("text-[13px]", TEXT)}>
@@ -1501,6 +1503,83 @@ function LocalComputerCard() {
 }
 
 // ---------------------------------------------------------------------------
+// Account — who you are + Google Sign-In (shared 501 setup dialog)
+// ---------------------------------------------------------------------------
+
+function AccountSection() {
+  const user = useAuthStore((s) => s.user);
+  const google = useGoogleSignIn();
+  const displayName = user?.name || user?.email?.split("@")[0] || "You";
+  const email = user?.email && !isDeviceEmail(user.email) ? user.email : null;
+
+  return (
+    <Section
+      icon={UserRound}
+      title="Account"
+      description="Who you are on this deployment — and optional Google sign-in."
+      delay={0.06}
+    >
+      <div className={cn("space-y-3 rounded-2xl p-3", CARD)}>
+        {/* Identity */}
+        <div className="flex items-center gap-2.5">
+          <span
+            aria-hidden
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#e0763c] to-[#b34d1f] text-sm font-semibold text-white"
+          >
+            {displayName.charAt(0).toUpperCase()}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className={cn("block truncate text-[13px] font-medium", TEXT)}>{displayName}</span>
+            <span className={cn("block truncate text-[11px]", TEXT_MUTED)}>
+              {email ?? "Device session — private to this browser"}
+            </span>
+          </span>
+        </div>
+
+        {/* Google Sign-In card */}
+        <div className="rounded-xl border border-[#26262a] bg-[#141416] p-2.5">
+          <div className="flex items-start gap-2">
+            <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg border border-[#26262a] bg-[#1a1a1d]")}>
+              <GoogleG className="size-3.5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className={cn("text-[13px] font-medium", TEXT)}>Google Sign-In</p>
+              <p className={cn("text-xs leading-relaxed", TEXT_MUTED)}>
+                Configure Google login for this deployment — users then sign in with a Google
+                account instead of a password.
+              </p>
+            </div>
+          </div>
+          <motion.div
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.97 }}
+            transition={springPop}
+            className="mt-2 flex justify-end"
+          >
+            <Button
+              size="sm"
+              variant="outline"
+              className={cn("h-8 gap-2 rounded-full", BTN_OUTLINE)}
+              onClick={() => void google.start()}
+              disabled={google.busy}
+              aria-label="Continue with Google"
+            >
+              {google.busy ? (
+                <Loader2 className="size-3.5 animate-spin" aria-hidden />
+              ) : (
+                <GoogleG className="size-3.5" />
+              )}
+              Continue with Google
+            </Button>
+          </motion.div>
+        </div>
+      </div>
+      <GoogleSetupDialog open={google.setupOpen} onOpenChange={google.setSetupOpen} setup={google.setup} />
+    </Section>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Settings form — the dialog body (Radix unmounts content on close, so local
 // state re-initializes from the persisted store on every open)
 // ---------------------------------------------------------------------------
@@ -1609,6 +1688,8 @@ function SettingsForm() {
           deepThink={deepThink}
           onDeepThinkChange={setDeepThink}
         />
+
+        <AccountSection />
 
         <Section
           icon={PenLine}

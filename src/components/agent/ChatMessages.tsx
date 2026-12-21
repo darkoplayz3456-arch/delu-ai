@@ -297,15 +297,27 @@ function ToolLine({
               <span className="oc-shimmer-text">running</span>
             </>
           ) : error ? (
-            <>
+            <motion.span
+              key="failed"
+              initial={{ scale: 0.55, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={springPop}
+              className="flex items-center gap-1"
+            >
               <X className="size-3.5" aria-hidden />
               failed
-            </>
+            </motion.span>
           ) : (
-            <>
+            <motion.span
+              key="ok"
+              initial={{ scale: 0.55, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={springPop}
+              className="flex items-center gap-1"
+            >
               <Check className="size-3.5" aria-hidden />
               successfully
-            </>
+            </motion.span>
           )}
         </span>
       </button>
@@ -438,6 +450,26 @@ function ThoughtProcessBlock({
     // If the user already touched the block, their choice wins.
   }
 
+  // Auto-scroll while streaming: pin to the bottom on every thinking append
+  // unless the user deliberately scrolled up (tracked via onScroll distance).
+  const streamRef = useRef<HTMLDivElement>(null);
+  const scrolledUpRef = useRef(false);
+  useEffect(() => {
+    if (live) scrolledUpRef.current = false;
+  }, [live]);
+  useEffect(() => {
+    if (!live || !expanded) return;
+    const el = streamRef.current;
+    if (!el || scrolledUpRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [thinking, live, expanded]);
+  const onStreamScroll = () => {
+    const el = streamRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    scrolledUpRef.current = distance > 24;
+  };
+
   if (!thinking.trim()) return null;
 
   return (
@@ -473,9 +505,16 @@ function ThoughtProcessBlock({
             className="overflow-hidden"
           >
             <div className="ml-[7px] border-l border-border pl-4">
-              <p className="whitespace-pre-wrap break-words py-1 text-[13.5px] leading-relaxed text-muted-foreground/85">
-                {thinking}
-              </p>
+              <div
+                ref={streamRef}
+                onScroll={onStreamScroll}
+                className="oc-scroll max-h-56 overflow-y-auto overscroll-contain"
+                aria-live={live ? "polite" : undefined}
+              >
+                <p className="whitespace-pre-wrap break-words py-1 text-[13.5px] leading-relaxed text-muted-foreground/85">
+                  {thinking}
+                </p>
+              </div>
               {live && (
                 <p
                   className="animate-[shimmer_1.8s_linear_infinite] bg-gradient-to-r from-muted-foreground/50 via-foreground to-muted-foreground/50 bg-[length:200%_100%] bg-clip-text pb-1 text-[13.5px] font-medium text-transparent"

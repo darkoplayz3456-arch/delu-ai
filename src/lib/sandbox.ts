@@ -5,6 +5,7 @@ import os from 'os';
 import path from 'path';
 import { DATA_ROOT } from './db';
 import { linuxVmAvailable, vmExecLinux, vmExecLinuxStreaming } from './linux-vm';
+import { getDaytonaKey } from './daytona';
 import type { SandboxLanguage, SandboxResult } from './types';
 
 // Persistent sandbox workspace: files created here survive between runs.
@@ -81,6 +82,10 @@ export interface VmStatus {
   ram: { profileGb: number; hostTotalGb: number; hostFreeGb: number };
   disk: { profileGb: number; hostTotalGb: number; hostFreeGb: number; workspaceUsedGb: number };
   toolchains: Record<string, string>;
+  /** Daytona cloud-VM availability — when configured the auto-recycle pool
+   * (see vm-recycler.ts) keeps pre-warmed sandboxes ready and every local
+   * failure falls back to this VM. */
+  cloud: { configured: boolean; source: 'env' | 'db' | 'none' };
 }
 
 /** Honest live report of the agent's VM resources and installed toolchains. */
@@ -130,6 +135,8 @@ export async function vmStatus(): Promise<VmStatus> {
   toolchains['python'] = '3 (system + pip)';
   toolchains['gcc/g++'] = 'host gcc';
 
+  const { source: keySource } = await getDaytonaKey().catch(() => ({ source: 'none' as const }));
+
   return {
     virtualization: probeUnshare()
       ? 'Full Linux VM — Debian 13 chroot inside a private user+mount+pid namespace (unshare --map-root-user): you are REAL root (uid 0) in a complete distro'
@@ -147,6 +154,7 @@ export async function vmStatus(): Promise<VmStatus> {
       workspaceUsedGb,
     },
     toolchains,
+    cloud: { configured: keySource !== 'none', source: keySource },
   };
 }
 

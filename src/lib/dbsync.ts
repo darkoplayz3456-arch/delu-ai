@@ -111,6 +111,149 @@ export async function downloadDbTo(target: string): Promise<'downloaded' | 'empt
   }
 }
 
+// ---------------------------------------------------------------------------
+// SELF-HEALING SCHEMA MIGRATION — additive, idempotent, runs at every boot.
+//
+// The durable snapshot may carry an OLDER schema (written before the last
+// `prisma db push`). Without this patcher, every instance that boots on such a
+// snapshot fails every write ("The column `role` does not exist") until
+// someone migrates by hand — exactly the class of production errors this
+// deployment kept hitting. We derive the expected schema from the Prisma DMMF
+// and CREATE missing tables / ALTER-add missing columns / CREATE missing
+// indexes with IF NOT EXISTS semantics. Additive-only by design: nothing is
+// ever dropped, so a rollback can never lose data.
+// ---------------------------------------------------------------------------
+
+type DmmfField = {
+  name: string
+  kind: 'scalar' | 'object' | 'enum' | 'unsupported'
+  /** datamodel DMMF exposes the scalar type on `type` (older shapes: `typeName`). */
+  type?: string
+  typeName?: string
+  isList: boolean
+  isId?: boolean
+  isUnique?: boolean
+  isRequired?: boolean
+  hasDefaultValue?: boolean
+  default?: { name?: string; value?: unknown } | unknown
+}
+
+type DmmfModel = {
+  name: string
+  dbName?: string | null
+  fields: DmmfField[]
+}
+
+/** Prisma scalar → SQLite column type. */
+function sqliteType(field: DmmfField): string {
+  const typeName = field.type ?? field.typeName ?? 'String'
+  switch (typeName) {
+    case 'String':
+    case 'DateTime':
+      return 'TEXT'
+    case 'Int':
+    case 'BigInt':
+      return 'INTEGER'
+    case 'Float':
+    case 'Decimal':
+      return 'REAL'
+    case 'Boolean':
+      return 'BOOLEAN'
+    case 'Bytes':
+      return 'BLOB'
+    default:
+      return 'TEXT'
+  }
+}
+
+/** Scalar default literal for DDL (client-generated defaults like cuid/now get none). */
+function sqliteDefault(field: DmmfField): string {
+  if (!field.hasDefaultValue) return ''
+  const d = field.default as { name?: string; value?: unknown } | undefined
+  if (!d || typeof d === 'object') return '' // cuid/uuid/now/autoincrement — client-side
+  if (typeof d.value === 'string') return ` DEFAULT '${d.value.replace(/'/g, "''")}'`
+  if (typeof d.value === 'boolean') return ` DEFAULT ${d.value ? 1 : 0}`
+  if (typeof d.value === 'number') return ` DEFAULT ${d.value}`
+  return ''
+}
+
+async function ensureSqliteSchema(db: PrismaClient): Promise<boolean> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const dmmf = (require('@prisma/client') as any)?.Prisma?.dmmf
+    const models: DmmfModel[] = dmmf?.datamodel?.models ?? []
+    if (!models.length) return false
+
+    const current = await db.$queryRawUnsafe<{ name: string }[]>(
+      "SELECT name FROM sqlite_master WHERE type='table'",
+    )
+    const tables = new Set(current.map((r) => r.name))
+    let changed = false
+
+    for (const model of models) {
+      const table = model.dbName || model.name
+      const columns = model.fields.filter(
+        (f) => (f.kind === 'scalar' || f.kind === 'enum') && !f.isList,
+      )
+      if (!tables.has(table)) {
+        // Create the whole table with Prisma-compatible SQLite DDL.
+        const defs = columns.map((f) => {
+          const parts = [`"${f.name}"`, sqliteType(f)]
+          if (f.isId) {
+            parts.push('PRIMARY KEY')
+          } else if (f.isRequired) {
+            parts.push('NOT NULL')
+          }
+          const dflt = sqliteDefault(f)
+          if (dflt) parts.push(dflt)
+          return parts.join(' ')
+        })
+        await db.$queryRawUnsafe(`CREATE TABLE IF NOT EXISTS "${table}" (${defs.join(', ')})`)
+        changed = true
+      } else {
+        // Alter-add only the missing columns (never touch existing ones).
+        const existing = new Set(
+          (
+            await db.$queryRawUnsafe<{ name: string }[]>(`PRAGMA table_info("${table}")`)
+          ).map((c) => c.name),
+        )
+        for (const f of columns) {
+          if (existing.has(f.name)) continue
+          // SQLite ADD COLUMN cannot add PRIMARY KEY or NOT NULL-without-default
+          // on a populated table. NOT NULL columns whose default is generated
+          // client-side (cuid/now) are added nullable — Prisma always supplies
+          // the value itself, so rows stay valid either way.
+          const dflt = sqliteDefault(f)
+          await db.$queryRawUnsafe(
+            `ALTER TABLE "${table}" ADD COLUMN "${f.name}" ${sqliteType(f)} ${dflt}`.trim(),
+          )
+          changed = true
+        }
+      }
+
+      // Single-column @unique indexes (compound @@unique/@@index are perf-only
+      // here — missing them never breaks correctness; db push creates them).
+      for (const f of columns) {
+        if (f.isUnique && !f.isId) {
+          await db.$queryRawUnsafe(
+            `CREATE UNIQUE INDEX IF NOT EXISTS "${table}_${f.name}_key" ON "${table}" ("${f.name}")`,
+          ).catch(() => {})
+        }
+      }
+    }
+    if (changed) await db.$queryRawUnsafe('PRAGMA wal_checkpoint(TRUNCATE)').catch(() => {})
+    return changed
+  } catch (e) {
+    console.warn('[dbsync] schema patch failed (continuing):', e instanceof Error ? e.message.slice(0, 160) : e)
+    return false
+  }
+}
+
+/** Boot-time additive schema patch — call right after the DB file is ready. */
+export async function patchSchemaAtBoot(db: PrismaClient): Promise<boolean> {
+  return ensureSqliteSchema(db)
+}
+
 /** Ask for a flush as soon as the poller ticks (used after big writes). */
 export function markDbDirty(): void {
   lastPushedMtime = 0
@@ -195,13 +338,46 @@ async function mergeRemoteInto(db: PrismaClient, localPath: string): Promise<'me
 
     await db.$queryRawUnsafe(`ATTACH DATABASE '${remotePath}' AS rmerge`)
     try {
-      for (const t of tables) {
-        await db.$queryRawUnsafe(`INSERT OR IGNORE INTO main."${t}" SELECT * FROM rmerge."${t}"`)
+      // SCHEMA-DRIFT TOLERANCE: the remote snapshot may be older (missing newly
+      // added tables/columns) or newer. Only merge tables that exist in BOTH
+      // schemas — local-only tables are new schema additions and keep their
+      // local (empty) state; remote-only tables are already inside the remote
+      // snapshot and travel back with the next upload. Without this guard a
+      // schema migration bricks every future flush (abort loop).
+      const remoteTables = new Set(
+        (await db.$queryRawUnsafe<Array<{ name: string }>>(
+          "SELECT name FROM rmerge.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_prisma_%'",
+        )).map((r) => r.name),
+      )
+      const shared = tables.filter((t) => remoteTables.has(t))
+      for (const t of shared) {
+        // Column-level merge: migrations add/remove columns between schema
+        // versions — SELECT * would break on any drift. Intersect the column
+        // lists explicitly so old snapshots merge into new schemas (and vice
+        // versa) without a single missing column aborting the whole flush.
+        const mainCols = (
+          await db.$queryRawUnsafe<Array<{ name: string }>>(`PRAGMA main.table_info("${t}")`)
+        ).map((c) => c.name)
+        const remoteCols = new Set(
+          (await db.$queryRawUnsafe<Array<{ name: string }>>(`PRAGMA rmerge.table_info("${t}")`)).map((c) => c.name),
+        )
+        const cols = mainCols.filter((c) => remoteCols.has(c))
+        if (!cols.length) continue
+        const colList = cols.map((c) => `"${c}"`).join(', ')
+        await db.$queryRawUnsafe(`INSERT OR IGNORE INTO main."${t}" (${colList}) SELECT ${colList} FROM rmerge."${t}"`)
       }
       // Mutable rows: take the remote copy when it is NEWER than ours.
       for (const t of MERGE_PREFER_NEWER_TABLES) {
-        if (!tables.includes(t)) continue
-        const cols = (await db.$queryRawUnsafe<Array<{ name: string }>>(`PRAGMA main.table_info("${t}")`)).map((c) => c.name)
+        if (!remoteTables.has(t)) continue
+        // Schema drift again: only SET columns that exist in BOTH schemas —
+        // referencing a main-only column (r."role") throws on old remotes.
+        const remoteCols = new Set(
+          (await db.$queryRawUnsafe<Array<{ name: string }>>(`PRAGMA rmerge.table_info("${t}")`)).map((c) => c.name),
+        )
+        const mainCols = (
+          await db.$queryRawUnsafe<Array<{ name: string }>>(`PRAGMA main.table_info("${t}")`)
+        ).map((c) => c.name)
+        const cols = mainCols.filter((c) => remoteCols.has(c))
         if (!cols.includes('updatedAt') || !cols.includes('id')) continue
         const sets = cols.filter((c) => c !== 'id').map((c) => `"${c}" = r."${c}"`).join(', ')
         await db.$queryRawUnsafe(
@@ -210,7 +386,7 @@ async function mergeRemoteInto(db: PrismaClient, localPath: string): Promise<'me
       }
       // Messages mutate once (assistant placeholder → final content): prefer
       // the RICHER remote copy when the local one is shorter.
-      if (tables.includes('Message')) {
+      if (remoteTables.has('Message')) {
         const cols = (await db.$queryRawUnsafe<Array<{ name: string }>>(`PRAGMA main.table_info("Message")`)).map((c) => c.name)
         const contentCols = ['content', 'thinking', 'toolCalls'].filter((c) => cols.includes(c))
         for (const c of contentCols) {

@@ -8,7 +8,7 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
 } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, type HTMLMotionProps } from "framer-motion";
 import {
   Archive,
   ArrowUp,
@@ -51,7 +51,6 @@ import {
   MODEL_LABELS,
   PROVIDER_BASE_URLS,
   PROVIDER_LABELS,
-  PROVIDER_MODELS,
 } from "@/lib/models";
 import {
   AUTO_SPEAK_KEY,
@@ -60,7 +59,7 @@ import {
   stopSpeaking,
 } from "@/components/agent/voice-speak";
 import { useSettingsStore, useUiStore } from "@/lib/store";
-import type { AttachmentRef, CustomProvider, ProviderId } from "@/lib/types";
+import type { AttachmentRef, CustomProvider } from "@/lib/types";
 import {
   fadeIn,
   GlowRing,
@@ -97,8 +96,8 @@ function makeLocalId(): string {
 }
 
 // ---------------------------------------------------------------------------
-// Model pill ("Nemotron 3.5 Super ▾") — PhysiX Cloud built-ins + BYOK models
-// (OpenRouter / Groq / DeepSeek) + the user's own custom providers.
+// Model pill ("Physix Cloud Model ▾") — PhysiX Cloud built-ins (keyless) +
+// the user's own connected custom providers. No key-required sections.
 // ---------------------------------------------------------------------------
 
 function Badge({ children }: { children: string }) {
@@ -173,8 +172,6 @@ function SectionHeader({ title, hint }: { title: string; hint?: string }) {
   );
 }
 
-const BYOK_ORDER: ProviderId[] = ["openrouter", "groq", "deepseek"];
-
 export function ModelPicker({ compact = false }: { compact?: boolean }) {
   const settings = useSettingsStore((s) => s.settings);
   const setSettings = useSettingsStore((s) => s.setSettings);
@@ -185,17 +182,11 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
 
   const activeLabel =
     MODEL_LABELS[settings.model] ??
-    (settings.model ? settings.model.split("/").pop() || settings.model : "Nemotron 3.5 Super");
+    (settings.model ? settings.model.split("/").pop() || settings.model : "Physix Cloud Model");
   const isBuiltIn = settings.provider === "nvidia";
-
-  /** A BYOK provider is "connected" only when it is the active provider with a key saved. */
-  const providerHasKey = (p: ProviderId) =>
-    settings.provider === p && settings.apiKey.trim().length > 0;
 
   const pickBuiltIn = (model: string) =>
     setSettings({ provider: "nvidia", model, baseUrl: PROVIDER_BASE_URLS.nvidia });
-  const pickByok = (p: ProviderId, model: string) =>
-    setSettings({ provider: p, model, baseUrl: PROVIDER_BASE_URLS[p] });
   const pickCustom = (p: CustomProvider, model: string) =>
     setSettings({ provider: "custom", baseUrl: p.baseUrl, apiKey: p.apiKey, model });
   const activeCustom = customProviders.find(
@@ -262,8 +253,8 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
         </div>
 
         <div className="oc-scroll max-h-80 overflow-y-auto">
-          {/* PhysiX Cloud — the free built-in engine */}
-          <SectionHeader title={PROVIDER_LABELS.nvidia} hint="Included free" />
+          {/* PhysiX Cloud — the free built-in engine (the only keyless source) */}
+          <SectionHeader title={PROVIDER_LABELS.nvidia} hint="Included free · no key needed" />
           {BUILTIN_MODELS.map((m) => (
             <ModelRow
               key={m.id}
@@ -275,33 +266,8 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
             />
           ))}
 
-          {/* Bring-your-own-key providers */}
-          {BYOK_ORDER.map((p) => {
-            const models = PROVIDER_MODELS[p] ?? [];
-            if (models.length === 0) return null;
-            const connected = providerHasKey(p);
-            return (
-              <div key={p}>
-                <DropdownMenuSeparator className="bg-[#26262a]" />
-                <SectionHeader
-                  title={PROVIDER_LABELS[p]}
-                  hint={connected ? "Connected" : "Key required"}
-                />
-                {models.map((id) => (
-                  <ModelRow
-                    key={id}
-                    active={settings.provider === p && settings.model === id}
-                    label={MODEL_LABELS[id] ?? id}
-                    blurb={connected ? undefined : "Connect your API key in Settings"}
-                    dimmed={!connected}
-                    onSelect={() => pickByok(p, id)}
-                  />
-                ))}
-              </div>
-            );
-          })}
-
-          {/* Custom providers the user connected themselves */}
+          {/* Custom providers the user connected themselves (already saved —
+              no picker section for adding new ones here) */}
           {customProviders.length > 0 && (
             <div>
               <DropdownMenuSeparator className="bg-[#26262a]" />
@@ -348,8 +314,8 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
           </span>
         </DropdownMenuItem>
         <p className={cn("px-2 pb-1 pt-1.5 text-[11px] leading-snug", TEXT_MUTED)}>
-          Cloud models are free and need no key — add your own provider keys in
-          Settings for more models.
+          Every cloud model is free and needs no key — switch mid-chat anytime,
+          your conversation stays right where it is.
         </p>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -378,9 +344,11 @@ function ComposerPill({
 }: {
   children: React.ReactNode;
   ariaLabel: string;
-} & React.ComponentProps<"button">) {
-  // Spreads ALL button props (incl. ref via React 19) so Radix Trigger asChild
-  // can bind the anchor correctly — dropping props broke popover positioning.
+} & HTMLMotionProps<"button">) {
+  // Spreads ALL motion-button props (incl. ref via React 19) so Radix Trigger
+  // asChild can bind the anchor correctly — dropping props broke positioning.
+  // HTMLMotionProps (not ComponentProps<"button">) avoids the React 19
+  // onAnimationStart type conflict with framer-motion.
   return (
     <MotionButton
       type="button"

@@ -123,7 +123,8 @@ export async function deleteSandbox(userId: string): Promise<void> {
   await db.appSetting.deleteMany({ where: { key: sandboxSettingKey(userId) } }).catch(() => {});
 }
 
-interface SandboxDto {
+/** Raw sandbox DTO from the Daytona control plane (GET /sandbox[/{id}]). */
+export interface DaytonaSandboxDto {
   id?: string;
   name?: string;
   state?: string;
@@ -133,19 +134,25 @@ interface SandboxDto {
   snapshot?: string;
   snapshotName?: string;
   toolboxProxyUrl?: string;
+  labels?: Record<string, string>;
+  createdAt?: string;
+  updatedAt?: string;
+  lastActivityAt?: string;
+  autoStopInterval?: number;
+  errorReason?: string | null;
 }
 
 interface SandboxListDto {
-  items?: SandboxDto[];
+  items?: DaytonaSandboxDto[];
 }
 
-async function getSandbox(key: string, id: string): Promise<SandboxDto | null> {
+async function getSandbox(key: string, id: string): Promise<DaytonaSandboxDto | null> {
   const res = await daytonaFetch(key, `/sandbox/${id}`, { timeoutMs: 20_000 }).catch(() => null);
   if (!res || !res.ok) return null;
-  return jsonOf<SandboxDto>(res);
+  return jsonOf<DaytonaSandboxDto>(res);
 }
 
-function isRunning(dto: SandboxDto | null): boolean {
+function isRunning(dto: DaytonaSandboxDto | null): boolean {
   const state = (dto?.state ?? '').toLowerCase();
   return state === 'started' || state === 'running';
 }
@@ -161,9 +168,158 @@ async function waitRunning(key: string, id: string, maxPolls = 50): Promise<bool
   return false;
 }
 
-async function startSandbox(key: string, id: string): Promise<boolean> {
+async function startSandbox(key: string, id: string, maxPolls = 50): Promise<boolean> {
   await daytonaFetch(key, `/sandbox/${id}/start`, { method: 'POST', timeoutMs: 90_000 }).catch(() => {});
-  return waitRunning(key, id);
+  return waitRunning(key, id, maxPolls);
+}
+
+// ---------------- low-level pool API (used by vm-recycler + the keep-alive daemon) ----------------
+// Thin typed wrappers over the exact endpoints this client already uses in
+// production: GET /sandbox, GET /sandbox/{id}, POST /sandbox, POST
+// /sandbox/{id}/start, DELETE /sandbox/{id} and the toolbox /process/execute.
+// Every wrapper catches its own failures and never throws.
+
+/** Lists every sandbox in the org (null when the API is unreachable / key bad). */
+export async function listDaytonaSandboxes(): Promise<DaytonaSandboxDto[] | null> {
+  const { key } = await getDaytonaKey();
+  if (!key) return null;
+  try {
+    const res = await daytonaFetch(key, '/sandbox', { timeoutMs: 20_000 });
+    if (!res.ok) return null;
+    const list = await jsonOf<SandboxListDto>(res);
+    return list.items ?? [];
+  } catch {
+    return null;
+  }
+}
+
+/** One sandbox by id (null when missing, stopped being tracked, or API error). */
+export async function getDaytonaSandbox(id: string): Promise<DaytonaSandboxDto | null> {
+  const { key } = await getDaytonaKey();
+  if (!key) return null;
+  try {
+    return await getSandbox(key, id);
+  } catch {
+    return null;
+  }
+}
+
+/** Starts a stopped sandbox and polls until it runs (maxPolls × 2s budget). */
+export async function startDaytonaSandbox(id: string, maxPolls = 50): Promise<boolean> {
+  const { key } = await getDaytonaKey();
+  if (!key) return false;
+  try {
+    return await startSandbox(key, id, maxPolls);
+  } catch {
+    return false;
+  }
+}
+
+/** Deletes a sandbox by id — treats 404 as success (already gone). */
+export async function deleteDaytonaSandboxById(id: string): Promise<boolean> {
+  const { key } = await getDaytonaKey();
+  if (!key) return false;
+  try {
+    const res = await daytonaFetch(key, `/sandbox/${id}`, { method: 'DELETE', timeoutMs: 60_000 });
+    return res.ok || res.status === 404;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Creates one pool sandbox on the `daytona-medium` snapshot. Its defaults are
+ * the target spec (2 vCPU / 4 GB RAM / 8 GB disk) — the create API REJECTS
+ * explicit cpu/memory/disk values when a snapshot is used ("Cannot specify
+ * Sandbox resources when using a snapshot", verified against the live API).
+ * autoStopInterval 0 = never auto-stop, automaticDeletion off.
+ */
+export async function createPoolSandbox(
+  labels: Record<string, string> = {},
+  waitMs = 30_000,
+): Promise<DaytonaSandboxDto | null> {
+  const { key } = await getDaytonaKey();
+  if (!key) return null;
+  try {
+    const maxPolls = Math.max(1, Math.floor(waitMs / 2000));
+    const createRes = await daytonaFetch(key, '/sandbox', {
+      method: 'POST',
+      timeoutMs: 120_000,
+      body: JSON.stringify({
+        snapshot: SNAPSHOT,
+        user: SBX_USER,
+        env: { HOME: `/home/${SBX_USER}`, DEBIAN_FRONTEND: 'noninteractive' },
+        labels: { [LABEL_APP]: 'true', ...labels },
+        public: true,
+        automaticDeletion: false,
+        autoStopInterval: 0,
+      }),
+    });
+    if (!createRes.ok) {
+      const errText = (await createRes.text().catch(() => '')).slice(0, 200);
+      console.log(`[daytona] createPoolSandbox failed (HTTP ${createRes.status}): ${errText}`);
+      return null;
+    }
+    const dto = await jsonOf<DaytonaSandboxDto>(createRes);
+    if (!dto.id) return dto;
+    if (isRunning(dto) || (await waitRunning(key, dto.id, maxPolls))) return { ...dto, state: 'started' };
+    return dto;
+  } catch {
+    return null;
+  }
+}
+
+/** Trivial exec ping — the same toolbox endpoint every command uses; keeps
+ * the sandbox "active" so idle-based automation never reaps it. */
+export async function pingDaytonaSandbox(id: string): Promise<{ ok: boolean; error?: string }> {
+  const { key } = await getDaytonaKey();
+  if (!key) return { ok: false, error: 'no key' };
+  try {
+    const r = await toolboxExec(key, id, 'true', `/home/${SBX_USER}`, 15);
+    if (r.ok) return { ok: true };
+    return { ok: false, error: r.error ?? `exit code ${r.exitCode ?? '?'}` };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Points the user's cloud-VM mapping at a specific sandbox id (pool assignment). */
+export async function setUserSandbox(userId: string, sandboxId: string): Promise<void> {
+  try {
+    await writeSandboxId(userId, sandboxId);
+  } catch {
+    /* best-effort */
+  }
+}
+
+/** Removes the user's cloud-VM mapping row (after its sandbox was recycled). */
+export async function clearUserSandbox(userId: string): Promise<void> {
+  try {
+    await db.appSetting.deleteMany({ where: { key: sandboxSettingKey(userId) } });
+  } catch {
+    /* best-effort */
+  }
+}
+
+/**
+ * Pushes the user's VmFile workspace rows into their ASSIGNED cloud sandbox —
+ * the existing syncUp machinery (files API over toolbox, no shell coupling).
+ * Called after a recycle hands the user a fresh sandbox so their workspace
+ * files are already present before the first command runs.
+ */
+export async function syncWorkspaceUp(userId: string): Promise<boolean> {
+  try {
+    const { key } = await getDaytonaKey();
+    if (!key) return false;
+    const id = await readSandboxId(userId);
+    if (!id) return false;
+    const dto = await getSandbox(key, id);
+    if (!dto || !isRunning(dto)) return false;
+    await syncUp(key, id, userId);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -207,9 +363,30 @@ async function ensureSandbox(userId: string): Promise<{ key: string; id: string 
     /* label query unsupported → keep going */
   }
 
-  // 3. create fresh — autoStopInterval 0 = NEVER auto-stop on idle (the VM
-  // stays alive for the user; autoDelete is disabled as well, and stopped
-  // sandboxes are transparently restarted on demand by ensureSandbox).
+  // 2.5 pre-warmed pool: claim an unassigned healthy sandbox when one is free.
+  //     Assignment re-syncs the user's workspace into it (see vm-recycler.ts).
+  try {
+    const { takeIdlePoolSandbox } = await import('./vm-recycler');
+    const poolId = await takeIdlePoolSandbox(userId);
+    if (poolId) return { key, id: poolId };
+  } catch {
+    /* pool unavailable — continue with direct creation */
+  }
+
+  // 3. create fresh — cap-aware: the recycler enforces POOL_MAX so the org
+  //     quota is never exhausted; without a slot we degrade to the local VM.
+  //     autoStopInterval 0 = NEVER auto-stop on idle (the VM stays alive for
+  //     the user; autoDelete is disabled as well, and stopped sandboxes are
+  //     transparently restarted on demand by ensureSandbox).
+  let createAllowed = true;
+  try {
+    const { ensureCreateSlot } = await import('./vm-recycler');
+    createAllowed = await ensureCreateSlot();
+  } catch {
+    /* recycler unavailable — keep legacy behavior */
+  }
+  if (!createAllowed) return null;
+
   const createRes = await daytonaFetch(key, '/sandbox', {
     method: 'POST',
     timeoutMs: 120_000,
@@ -225,7 +402,7 @@ async function ensureSandbox(userId: string): Promise<{ key: string; id: string 
   }).catch(() => null);
 
   if (createRes && createRes.ok) {
-    const dto = await jsonOf<SandboxDto>(createRes);
+    const dto = await jsonOf<DaytonaSandboxDto>(createRes);
     if (dto.id) {
       await writeSandboxId(userId, dto.id);
       if (isRunning(dto) || (await waitRunning(key, dto.id)) || (await startSandbox(key, dto.id))) return { key, id: dto.id };

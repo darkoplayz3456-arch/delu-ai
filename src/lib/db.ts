@@ -1,7 +1,7 @@
 import { PrismaClient } from '@prisma/client'
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'fs'
 import path from 'path'
-import { downloadDbTo, isServerless, startDbSync, maybeRefresh, flushDbNow as flushDbRaw, forceRefreshDb as forceRefreshRaw } from './dbsync'
+import { downloadDbTo, isServerless, startDbSync, maybeRefresh, flushDbNow as flushDbRaw, forceRefreshDb as forceRefreshRaw, patchSchemaAtBoot } from './dbsync'
 
 /**
  * Database + shared writable data root.
@@ -100,6 +100,15 @@ function boot(): Promise<void> {
           syncedLocalPath = localPath
           const r = await downloadDbTo(localPath).catch(() => 'error' as const)
           if (process.env.DELU_DEBUG_DB) console.log('[dbsync] boot download:', r)
+          // SELF-HEALING SCHEMA: the downloaded snapshot may predate the last
+          // `prisma db push`. Apply additive migrations BEFORE the first query
+          // so a schema release can never brick writes on any instance.
+          const patched = await patchSchemaAtBoot(rawClient).catch(() => false)
+          if (patched) {
+            // Persist the migrated schema immediately so sibling instances and
+            // the next boot download the NEW schema, not the stale one.
+            await flushDbRaw(rawClient, localPath, true).catch(() => {})
+          }
           startDbSync(rawClient, localPath, r === 'empty')
         }
       }

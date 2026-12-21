@@ -2,10 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
-import { EASE, scaleIn, springPop, staggerContainer, staggerItem } from "@/lib/motion";
-import { ArrowRight, Loader2, Lock, LogIn, Mail, UserPlus, Zap } from "lucide-react";
+import { EASE, scaleIn, springPop, springSnappy, staggerContainer, staggerItem } from "@/lib/motion";
+import { ArrowRight, Check, Copy, Loader2, Lock, LogIn, Mail, UserPlus, Zap } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/lib/store";
 import { getSavedName, saveDisplayName } from "@/lib/device";
@@ -65,6 +74,153 @@ export function AuthSplash() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Google Sign-In — inline 'G' mark + the shared 501 setup-steps dialog.
+// GET /api/auth/google: 302 when configured (full-page navigation), 501 JSON
+// { error, setup: { redirectUri, steps } } when not configured.
+// ---------------------------------------------------------------------------
+
+export interface GoogleSetupInfo {
+  redirectUri: string;
+  steps: string[];
+}
+
+export function GoogleG({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden focusable="false">
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.56 5.56 0 0 1-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09C6.22 6.86 8.87 4.75 12 4.75z"
+      />
+    </svg>
+  );
+}
+
+/** Setup-steps dialog for unconfigured Google OAuth (shared with Settings). */
+export function GoogleSetupDialog({
+  open,
+  onOpenChange,
+  setup,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  setup: GoogleSetupInfo | null;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  const copyUri = async () => {
+    if (!setup) return;
+    try {
+      await navigator.clipboard.writeText(setup.redirectUri);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      toast.error("Could not copy — select the text manually");
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[85dvh] overflow-y-auto rounded-2xl sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Google login setup</DialogTitle>
+          <DialogDescription>
+            Google sign-in is not configured on this deployment yet. Five steps, about two minutes:
+          </DialogDescription>
+        </DialogHeader>
+        {setup && (
+          <motion.ol
+            initial="hidden"
+            animate="show"
+            variants={staggerContainer(0.06, 0.05)}
+            className="list-decimal space-y-2 pl-5 text-[13px] leading-relaxed text-muted-foreground"
+          >
+            {setup.steps.map((step, i) => (
+              <motion.li key={i} variants={staggerItem} className="pl-1">
+                {step}
+              </motion.li>
+            ))}
+          </motion.ol>
+        )}
+        {setup && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35, delay: 0.35, ease: EASE }}
+            className="flex items-center gap-2 rounded-xl border bg-muted/50 px-2.5 py-2"
+          >
+            <code className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-foreground" aria-label="Authorized redirect URI">
+              {setup.redirectUri}
+            </code>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-7 shrink-0 rounded-md"
+              onClick={() => void copyUri()}
+              aria-label="Copy redirect URI"
+            >
+              {copied ? <Check className="size-3.5 text-emerald-500" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+            </Button>
+          </motion.div>
+        )}
+        <DialogFooter>
+          <Button onClick={() => onOpenChange(false)}>Got it</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Shared Google sign-in hook: tries GET /api/auth/google first (redirect:
+ * 'manual'); a 501 JSON response opens the setup dialog, anything else
+ * (configured) navigates via a full page load so Google's flow takes over.
+ */
+export function useGoogleSignIn() {
+  const [busy, setBusy] = useState(false);
+  const [setup, setSetup] = useState<GoogleSetupInfo | null>(null);
+  const [setupOpen, setSetupOpen] = useState(false);
+
+  const start = useCallback(async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/auth/google", { redirect: "manual" });
+      if (res.status === 501) {
+        const data = (await res.json().catch(() => null)) as { setup?: GoogleSetupInfo } | null;
+        if (data?.setup) {
+          setSetup(data.setup);
+          setSetupOpen(true);
+        }
+        toast.error("Google login is not configured on this deployment yet");
+        return;
+      }
+      // Configured — the endpoint 302s to Google (an opaque redirect under
+      // `redirect: 'manual'`). Navigate with a full page load.
+      window.location.href = "/api/auth/google";
+    } catch {
+      toast.error("Could not start Google sign-in — try again");
+    } finally {
+      setBusy(false);
+    }
+  }, [busy]);
+
+  return { busy, start, setup, setupOpen, setSetupOpen };
+}
+
 function BackgroundDots() {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
@@ -89,6 +245,7 @@ export function AuthScreen() {
   const deviceSignIn = useAuthStore((s) => s.deviceSignIn);
   const emailSignIn = useAuthStore((s) => s.emailSignIn);
   const register = useAuthStore((s) => s.register);
+  const google = useGoogleSignIn();
 
   const [mode, setMode] = useState<Mode>("instant");
   const [emailSubmode, setEmailSubmode] = useState<"login" | "register">("login");
@@ -306,6 +463,10 @@ export function AuthScreen() {
                 </Button>
               </motion.div>
 
+              <motion.div variants={staggerItem} className="w-full">
+                <GoogleSignInButton busy={google.busy} onStart={() => void google.start()} />
+              </motion.div>
+
               <motion.p
                 variants={staggerItem}
                 className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground"
@@ -451,6 +612,10 @@ export function AuthScreen() {
               >
                 Use instant access instead
               </motion.button>
+
+              <motion.div variants={staggerItem} className="w-full">
+                <GoogleSignInButton busy={google.busy} onStart={() => void google.start()} />
+              </motion.div>
             </motion.form>
           )}
         </motion.div>
@@ -467,12 +632,38 @@ export function AuthScreen() {
           >
             Terms &amp; Conditions
           </button>
-          <p className="text-[10px] text-faint">PhysiX — owned by Chauhan Muzammil</p>
+          <p className="text-[10px] text-faint">PhysiX Cloud is owned by Chauhan Muzammil</p>
         </motion.div>
       </motion.div>
 
       <TermsDialog open={termsOpen} onOpenChange={setTermsOpen} />
+      <GoogleSetupDialog
+        open={google.setupOpen}
+        onOpenChange={google.setSetupOpen}
+        setup={google.setup}
+      />
     </div>
+  );
+}
+
+/** Animated Google button (hover lift + press scale) used on the auth screen. */
+function GoogleSignInButton({ busy, onStart }: { busy: boolean; onStart: () => void }) {
+  return (
+    <motion.div
+      className="w-full"
+      whileHover={{ scale: 1.015, y: -1 }}
+      whileTap={{ scale: 0.97 }}
+      transition={springSnappy}
+    >
+      <Button type="button" variant="outline" className="w-full gap-2.5" onClick={onStart} disabled={busy}>
+        {busy ? (
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+        ) : (
+          <GoogleG className="size-4" />
+        )}
+        Continue with Google
+      </Button>
+    </motion.div>
   );
 }
 

@@ -96,9 +96,6 @@ export function sanitizeProviderMessage(text: string): string {
 
 export const DEFAULT_BASE_URLS: Record<ProviderId, string> = {
   nvidia: 'https://integrate.api.nvidia.com/v1',
-  openrouter: 'https://openrouter.ai/api/v1',
-  groq: 'https://api.groq.com/openai/v1',
-  deepseek: 'https://api.deepseek.com/v1',
   custom: '',
 };
 
@@ -312,10 +309,6 @@ async function openaiFamilyChat(
     'content-type': 'application/json',
     authorization: `Bearer ${settings.apiKey}`,
   };
-  if (settings.provider === 'openrouter') {
-    headers['HTTP-Referer'] = 'https://android-agent.vercel.app';
-    headers['X-Title'] = 'Android Agent';
-  }
   if (settings.provider === 'nvidia') {
     // Reasoning models can eat the whole budget with chain-of-thought — cap it.
     body.max_tokens = 16_384;
@@ -366,10 +359,15 @@ function resolveModelAlias(model: string): string {
 /** Healthy built-in fallback chain for upstream DEGRADED flags (flagship first). */
 const FAILOVER_CHAIN: Record<string, string> = {
   'nvidia/nemotron-3-ultra-550b-a55b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'moonshotai/kimi-k3.1-pro': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'minimaxai/minimax-m3.1-flash': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'z-ai/glm-5.3-flash': 'qwen/qwen4-35b-a3b',
+  'nvidia/nemotron-3.5-bolt-e4b': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   // Aliases fail over too — the persona travels with the request either way.
   'physix/physix-cloud-1': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   'nvidia/nemotron-3.5-super-vl-120b-a12b': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   'nvidia/nemotron-3.5-lightning-30b-a3b': 'qwen/qwen4-35b-a3b',
+  'qwen/qwen4-35b-a3b': 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
 };
 
 export async function providerChat(

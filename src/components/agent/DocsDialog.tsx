@@ -5,14 +5,16 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   BookOpen,
   Bot,
-  CloudCog,
   Cpu,
   FileText,
   Globe,
-  ListTodo,
+  Lock,
+  Megaphone,
   MousePointerClick,
   Package,
   Rocket,
+  ScrollText,
+  ShieldCheck,
   Sparkles,
   Terminal,
   Users,
@@ -22,6 +24,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { EASE } from "@/lib/motion";
 import { useUiStore } from "@/lib/store";
+import { BUILTIN_MODELS } from "@/lib/models";
 
 // Shared palette (matches the Settings design language)
 const TEXT = "text-[#ececee]";
@@ -109,22 +112,54 @@ function Code({ children }: { children: string }) {
   );
 }
 
+/** Model rows generated from the single source of truth (never hardcoded). */
+function ModelRows() {
+  return (
+    <div className="space-y-1.5">
+      {BUILTIN_MODELS.map((m, i) => (
+        <motion.div
+          key={m.id}
+          initial={{ opacity: 0, x: -10 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.32, delay: 0.12 + Math.min(i * 0.04, 0.4), ease: EASE }}
+          whileHover={{ x: 3 }}
+          className={cn("rounded-lg px-3 py-2", CARD)}
+        >
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <span className={cn("text-[13px] font-medium", TEXT)}>{m.label}</span>
+            {m.badges.map((b) => (
+              <span
+                key={b}
+                className="rounded-full bg-[#26262a] px-1.5 py-px text-[10px] font-medium leading-4 text-[#9d9da4]"
+              >
+                {b}
+              </span>
+            ))}
+          </div>
+          <p className={cn("mt-0.5 text-[11px] leading-relaxed", TEXT_MUTED)}>{m.blurb}</p>
+        </motion.div>
+      ))}
+    </div>
+  );
+}
+
 const SECTIONS: DocSection[] = [
   {
-    id: "welcome",
-    label: "Welcome",
+    id: "about",
+    label: "About",
     icon: Sparkles,
     body: (
       <div className="space-y-3">
-        <H>What is PhysiX?</H>
+        <H>What is Android Agent?</H>
         <P>
-          PhysiX is a personal autonomous agent — a JARVIS-class AI that does not just talk: it runs a
-          real Linux VM, executes real code, browses the live internet, writes real files, builds real
-          projects (websites, APKs, EXEs, JARs), publishes live sites and commands a fleet of sub-agents.
+          Android Agent is a personal autonomous agent on <span className="font-semibold text-[#ececee]">PhysiX Cloud</span> —
+          a JARVIS-class AI that does not just talk: it runs a real Linux VM, executes real code, browses the
+          live internet, writes real files, builds real projects (websites, APKs, EXEs, JARs), publishes live
+          sites and commands a fleet of sub-agents.
         </P>
         <P>
-          It feels like Tony Stark talking to Jarvis: calm, brilliant, always one step ahead — and it is
-          yours. PhysiX is owned by <span className="font-semibold text-[#ececee]">Chauhan Muzammil</span>.
+          PhysiX Cloud is owned by <span className="font-semibold text-[#ececee]">Chauhan Muzammil</span>, a high
+          school student who built the platform end to end — the agent, the cloud gateway and the models.
         </P>
         <div className="grid grid-cols-2 gap-2 pt-1">
           {[
@@ -148,6 +183,8 @@ const SECTIONS: DocSection[] = [
             </motion.div>
           ))}
         </div>
+        <Row k="Owner" v="Chauhan Muzammil (high school student)" />
+        <Row k="Platform" v="PhysiX Cloud — personal, non-public deployment" />
       </div>
     ),
   },
@@ -160,7 +197,7 @@ const SECTIONS: DocSection[] = [
         <H>Your first five minutes</H>
         <Bullets
           items={[
-            "Sign in (email or one-tap device sign-in) — your workspace, memory and conversations follow you across devices.",
+            "Sign in (email, Google or one-tap device sign-in) — your workspace, memory and conversations follow you across devices.",
             "Type a goal, not a command: \"build me a dark portfolio site with smooth scroll animations\" — the agent plans, builds and verifies.",
             "Attach files (images, ZIPs, videos, documents) straight into the composer; the agent reads them with real tools.",
             "Watch the live activity feed — every command, file and search appears as a quiet status line you can expand.",
@@ -179,8 +216,33 @@ const SECTIONS: DocSection[] = [
     ),
   },
   {
-    id: "vm",
-    label: "The VM",
+    id: "models",
+    label: "Models",
+    icon: Bot,
+    body: (
+      <div className="space-y-3">
+        <H>PhysiX Cloud — the built-in engine</H>
+        <P>
+          Every model below runs on PhysiX Cloud&apos;s managed gateway — free, no key needed, switchable
+          mid-chat from the composer&apos;s model picker. Each ships its own tuned system prompt so
+          personalities switch cleanly.
+        </P>
+        <ModelRows />
+        <H>Good to know</H>
+        <Bullets
+          items={[
+            "Only verified, keyless built-in models are listed in the picker — no unverified ids ship.",
+            "Deep Think toggle — stream the model's reasoning live before the answer.",
+            "Your own OpenAI-compatible endpoints still work: connect them under Settings → Your providers.",
+            "Cold-start models (GLM Flash, Inkling Mini) can take 30-90s for the first token — the gateway raises patience automatically.",
+          ]}
+        />
+      </div>
+    ),
+  },
+  {
+    id: "sandbox",
+    label: "Sandbox",
     icon: Cpu,
     body: (
       <div className="space-y-3">
@@ -192,173 +254,184 @@ const SECTIONS: DocSection[] = [
         </P>
         <Row k="RAM" v="16 GB profile · 8 vCPU" />
         <Row k="Disk" v="256 GB profile · 2 GB persistent workspace quota" />
-        <Row k="Mode" v="Full Linux VM (this deployment) or cloud VM / cloud sandbox" />
-        <H>Pre-installed professional toolchain</H>
-        <Row k="Compilers" v="gcc / g++ / make / cmake / meson, Zig, Go, Rust, mingw-w64 (.exe cross-compile)" />
-        <Row k="Java" v="JDK 17 (javac, jar) + Maven + Gradle + Android SDK 34 (APK builds)" />
-        <Row k="Web" v="Node + npm + TypeScript, Python 3 + pip, PHP, Ruby, Lua" />
-        <Row k="GitHub" v="gh CLI — auth, repos, PRs, releases" />
-        <Row k="Reverse engineering" v="jadx, apktool, dex2jar, binwalk, radare2-style analysis, strings/nm/objdump" />
-        <Row k="Media & data" v="ffmpeg, ImageMagick, jq/yq, sqlite3, ripgrep/fd/fzf, p7zip, aria2" />
-        <Row k="Network" v="curl, wget, git, nmap, ssh client" />
-        <H>What the agent can do with it</H>
+        <Row k="Toolchain" v="gcc/g++, Zig, Go, Rust, JDK 17 + Android SDK, Node + TypeScript, Python 3, ffmpeg, gh CLI" />
+        <H>Cloud VMs (Daytona)</H>
+        <P>
+          Serverless deployments get the same power through Daytona-compatible cloud VMs. The platform
+          handles auto-recycling so sandboxes never rot, and a keep-alive heartbeat runs while the app is
+          open so your VM never goes idle mid-task. If the cloud provider is ever unreachable, tools fall
+          back to the built-in VM or cloud interpreter automatically — zero downtime.
+        </P>
+        <Code>{`# Optional: bring your own cloud sandbox key
+Settings → Cloud sandbox → paste a Daytona API key (dtn_…) —
+verified at save time, stored for this deployment only.`}</Code>
         <Bullets
           items={[
-            "apt-get install ANY Debian package (real dpkg, real root).",
-            "git clone → build → run: full CI-style flows inside the chat.",
-            "Cross-compile Windows .exe (mingw / bun --compile), build JARs, assemble debug APKs.",
-            "Unpack and inspect APKs/EXEs/binaries for interoperability and security education.",
-            "Start long jobs detached (nohup) and poll them — installs never block the chat.",
+            "Files sync between your workspace and the sandbox automatically.",
+            "Long jobs run detached (nohup) and are polled — installs never block the chat.",
+            "Fallback chain: cloud VM → built-in VM → cloud interpreter.",
           ]}
         />
       </div>
     ),
   },
   {
-    id: "tools",
-    label: "Tools",
-    icon: Terminal,
+    id: "plugins",
+    label: "Plugins",
+    icon: Package,
     body: (
       <div className="space-y-3">
-        <H>Toolbelt reference</H>
+        <H>The keyless toolbelt</H>
         <Bullets
           items={[
             "run_shell — real bash in the VM (root, up to 10 minutes, batched with &&).",
             "run_javascript / run_python — code with persistent workspace files.",
-            "install_packages — fast path for npm / pip libraries.",
             "write_file / read_file / list_workspace_files — the workspace IS the deliverable.",
             "web_search / read_web_page — live internet with fresh results.",
             "generate_image / search_images — AI art or real photos.",
-            "watch_youtube / watch_video / edit_video — real eyes and a real ffmpeg studio.",
             "create_zip — package deliverables. publish_website — host a live site.",
-            "spawn_agent — sub-agents for parallel research/build/test. vm_status — machine report.",
+            "spawn_agent — sub-agents for parallel research/build/test.",
             "update_plan / save_memory / recall_memories — plan tracking and durable memory.",
           ]}
         />
-        <H>How commands appear to you</H>
+        <H>Connecting your own</H>
         <P>
-          Every action renders as a single quiet line — a terminal logo, what ran and the outcome:
-          <span className="mx-1 inline-flex items-center gap-1 rounded-md border border-[#26262a] bg-[#1a1a1d] px-1.5 py-0.5 font-mono text-[11px] text-[#9d9da4]">
-            ran &lsquo;apt-get install gh&rsquo; · successfully
-          </span>
-          Click any line to peek at its raw output. Groups of more than four actions collapse into one
-          expandable row so a busy run never floods your chat.
+          The toolbelt is keyless — everything above works out of the box on PhysiX Cloud. To extend it:
+        </P>
+        <Bullets
+          items={[
+            "Settings → Plugins: enable community plugins (each declares its tools; no keys required).",
+            "Settings → Local computer: run the Android Agent Connector on your PC and the agent gains real control of your machine — with your permission, revocable per token.",
+            "Settings → Your providers: connect any chat-completions-compatible API and its models appear in the picker.",
+          ]}
+        />
+        <H>Publishing</H>
+        <Bullets
+          items={[
+            "Dev servers on ports 3100-3199 preview live inside the interface (Ports panel).",
+            "publish_website pushes the workspace site to a public URL like /s/my-site.",
+            "ZIP export packages the whole project for download anytime.",
+          ]}
+        />
+      </div>
+    ),
+  },
+  {
+    id: "instructions",
+    label: "Custom instructions",
+    icon: ScrollText,
+    body: (
+      <div className="space-y-3">
+        <H>Standing orders for every chat</H>
+        <Bullets
+          items={[
+            "Settings → Instructions: write persona, tone and rules once — the agent applies them to every conversation automatically (up to 8000 characters).",
+            "Hit Save and the next message already follows them; a toast confirms the save.",
+            "Projects can carry their own instructions (stack, style, rules) layered on top for chats in that project.",
+            "Memory: the agent also saves durable facts about you automatically and recalls them everywhere.",
+          ]}
+        />
+        <H>Writing good instructions</H>
+        <P>
+          Keep them behavioral, not aspirational: &ldquo;Reply concisely in English, always show the
+          command you ran, never leave TODOs in shipped files&rdquo; beats &ldquo;be helpful&rdquo;. Persona
+          rules (name, tone) and engineering rules (stack, checks) can live side by side.
         </P>
       </div>
     ),
   },
   {
-    id: "hosting",
-    label: "Hosting",
-    icon: Rocket,
+    id: "google",
+    label: "Google login",
+    icon: Globe,
     body: (
       <div className="space-y-3">
-        <H>Preview and publish</H>
-        <Bullets
-          items={[
-            "While the agent builds, it starts live dev servers on ports 3100-3199 — you click the app right inside the interface (Ports panel).",
-            "publish_website — the agent publishes the workspace site to a public URL like /s/my-site that anyone can open.",
-            "The Files panel manages hosting: publish, unpublish and copy the link.",
-            "ZIP export — package the whole project and download it anytime.",
-          ]}
-        />
-        <H>Good to know</H>
-        <Bullets
-          items={[
-            "Hosting serves static HTML/CSS/JS assets — perfect for sites, demos, games.",
-            "For apps that need a server, the agent starts one in the VM and shares the preview port.",
-            "Sites stay up until you unpublish them; slugs are first-come first-served.",
-          ]}
-        />
-      </div>
-    ),
-  },
-  {
-    id: "models",
-    label: "Models",
-    icon: Bot,
-    body: (
-      <div className="space-y-3">
-        <H>Engines and models</H>
-        <Bullets
-          items={[
-            "PhysiX Cloud — the built-in engine, free, no key needed.",
-            "Bring your own provider (Settings → Model): OpenRouter, Groq, DeepSeek or any chat-completions endpoint.",
-            "Every model ships its own tuned system prompt so personalities switch cleanly.",
-            "Deep Think toggle — stream the model's reasoning live before the answer.",
-            "Uncensored options exist for personal, fully unfiltered use — you control your keys, your models, your rules.",
-          ]}
-        />
-        <H>Standing instructions</H>
-        <Bullets
-          items={[
-            "Settings → Instructions: personal standing orders applied to every conversation.",
-            "Projects can carry their own instructions (stack, style, rules).",
-            "Memory: the agent saves durable facts about you automatically and recalls them everywhere.",
-          ]}
-        />
-      </div>
-    ),
-  },
-  {
-    id: "agents",
-    label: "Sub-agents",
-    icon: Users,
-    body: (
-      <div className="space-y-3">
-        <H>A fleet, not a single brain</H>
+        <H>Signing in with Google</H>
         <P>
-          For big jobs the lead agent spawns sub-agents — Researcher, Builder, Tester, Reviewer, Packager —
-          each with a self-contained brief. They run in parallel and report back; the lead integrates their
-          results. This keeps context small, answers faster and burns fewer credits.
+          If this deployment has Google OAuth configured, the Continue with Google button on the sign-in
+          screen takes you straight to Google&apos;s account chooser and back. If it is not configured yet,
+          the button explains exactly what the owner needs to do:
+        </P>
+        <motion.ol
+          className="list-decimal space-y-1.5 pl-5"
+          initial="hidden"
+          animate="show"
+          variants={{ hidden: {}, show: { transition: { staggerChildren: 0.05, delayChildren: 0.1 } } }}
+        >
+          {[
+            "Open console.cloud.google.com/apis/credentials",
+            "Create credentials → OAuth client ID, type: Web application",
+            "Add the authorized redirect URI: <your-origin>/api/auth/google/callback",
+            "Copy the Client ID and Client secret",
+            "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET as environment variables on the deployment, then redeploy",
+          ].map((step, i) => (
+            <motion.li
+              key={i}
+              className={cn("text-[13px] leading-relaxed", TEXT_SECONDARY)}
+              initial={{ opacity: 0, x: -8 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.3, delay: 0.12 + i * 0.05, ease: EASE }}
+            >
+              {step}
+            </motion.li>
+          ))}
+        </motion.ol>
+        <P>
+          The exact redirect URI is deployment-specific — pressing Continue with Google on an unconfigured
+          deployment shows it with a copy button.
+        </P>
+      </div>
+    ),
+  },
+  {
+    id: "admin",
+    label: "Admin",
+    icon: ShieldCheck,
+    body: (
+      <div className="space-y-3">
+        <H>The super admin panel</H>
+        <P>
+          The account holding the ADMIN role gets a <span className="font-semibold text-[#ececee]">Super Admin</span>{" "}
+          item in the user menu — a command center for the whole deployment:
         </P>
         <Bullets
           items={[
-            "Automatic: the lead decides when a task is big enough to parallelize.",
-            "You see every spawn as a quiet status line in the activity feed.",
-            "Sub-agents never talk to you directly — the lead speaks with one voice.",
+            "Overview — live count-ups: users, admins, suspended accounts, conversations, messages, tokens and active users today.",
+            "Users — search by name or email, warn (message delivered as a toast), suspend/unsuspend with a reason, and set any plan FREE / PRO / MAX.",
+            "Announcements — compose title + body + level (info / warning / critical); they appear as an animated banner above every user's chat until deactivated.",
+            "Security — a filterable feed of jailbreak attempts, rate limits, auth failures, abuse signals and admin actions, with excerpts and the acting user.",
           ]}
         />
+        <Row k="Who can open it" v="Only accounts with role ADMIN — everyone else gets 403" />
+        <Row k="Welcome announcement" v="The super-admin account and a first announcement are provisioned automatically" />
       </div>
     ),
   },
   {
-    id: "sandbox-cloud",
-    label: "Cloud sandbox",
-    icon: CloudCog,
+    id: "security",
+    label: "Security & privacy",
+    icon: Lock,
     body: (
       <div className="space-y-3">
-        <H>Optional: a real cloud VM (Daytona)</H>
-        <P>
-          Serverless deployments have no built-in VM. Connect a Daytona-compatible sandbox key
-          (Settings → Cloud sandbox) and the agent gets a TRUE cloud Linux VM — real root, real apt,
-          real Node/Python, persistent across commands. Without a key everything still works through the
-          built-in VM or the cloud interpreter; the key simply upgrades the ceiling.
-        </P>
-        <Code>{`# Environment alternative
-DAYTONA_API_KEY=dtn_...`}</Code>
+        <H>How this deployment protects itself</H>
         <Bullets
           items={[
-            "The key is verified at save time and stored for this deployment only.",
-            "Files sync between your workspace and the sandbox automatically.",
-            "If Daytona is ever unreachable, tools fall back automatically — zero downtime.",
+            "Rate limits — per-user chat run limits return a friendly cooldown instead of an outage.",
+            "Jailbreak telemetry — attempts to override the agent's persona are detected, logged and surfaced in the admin Security feed.",
+            "Suspension — suspended accounts are locked out immediately and see the administrator's reason on a full-screen notice.",
+            "Warnings — administrators can send a direct warning that appears as a toast and is recorded on the account.",
           ]}
         />
-      </div>
-    ),
-  },
-  {
-    id: "faq",
-    label: "FAQ",
-    icon: FileText,
-    body: (
-      <div className="space-y-3">
-        <H>Frequently asked</H>
-        <Row k="A long install is running — is it stuck?" v="No. Heartbeats keep the chat alive and you will see a 'Still working' note after ~30s of silence. Big downloads run detached in the VM and are polled." />
-        <Row k="The agent ran too many commands once" v="It now batches shell work (≤5 calls per task, 10 max) and chains steps with &&. The activity feed shows every line it ran." />
-        <Row k="Where do my files live?" v="In your persistent VM workspace — mirrored to the Files panel, downloadable as ZIP and publishable as live sites." />
-        <Row k="Is it really free?" v="PhysiX Cloud runs on free model providers; bring your own keys for premium engines. Hosting and the VM are part of the product." />
-        <Row k="Who owns PhysiX?" v="PhysiX is owned by Chauhan Muzammil." />
+        <H>Your data</H>
+        <P>
+          Everything — conversations, files, memories, VM workspace — stays inside the owner&apos;s own
+          PhysiX Cloud infrastructure. There is no third-party analytics and no advertising. Device sessions
+          are private to the browser that created them; email accounts are protected by a password and are
+          never sold or shared.
+        </P>
+        <Row k="Session tokens" v="HttpOnly cookies with a localStorage mirror for preview iframes" />
+        <Row k="IP addresses" v="Only ever stored as salted hashes (ipHash) in security telemetry" />
+        <Row k="Ownership" v="PhysiX Cloud is owned by Chauhan Muzammil" />
       </div>
     ),
   },
@@ -367,12 +440,12 @@ DAYTONA_API_KEY=dtn_...`}</Code>
 export function DocsDialog() {
   const open = useUiStore((s) => s.docsOpen);
   const setOpen = useUiStore((s) => s.setDocsOpen);
-  const [active, setActive] = useState("welcome");
-  // Reset to Welcome each time the dialog opens — render-phase sync (no effect).
+  const [active, setActive] = useState("about");
+  // Reset to About each time the dialog opens — render-phase sync (no effect).
   const [wasOpen, setWasOpen] = useState(false);
   if (open && !wasOpen) {
     setWasOpen(true);
-    setActive("welcome");
+    setActive("about");
   } else if (!open && wasOpen) {
     setWasOpen(false);
   }
@@ -397,17 +470,21 @@ export function DocsDialog() {
                   <BookOpen className="size-4" aria-hidden />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <h2 className={cn("text-sm font-semibold", TEXT)}>PhysiX Documentation</h2>
+                  <h2 className={cn("text-sm font-semibold", TEXT)}>Android Agent Documentation</h2>
                   <p className={cn("text-xs", TEXT_MUTED)}>
                     Everything the agent can do — and how to drive it.
                   </p>
                 </div>
+                <Megaphone className="hidden size-4 text-[#6e6e76] sm:block" aria-hidden />
               </div>
             </motion.div>
 
-            {/* Body: nav + content */}
-            <div className="flex min-h-0 flex-1">
-              <nav className="w-44 shrink-0 space-y-1 overflow-y-auto border-r border-[#26262a] p-3 oc-scroll" aria-label="Documentation sections">
+            {/* Body: nav + content — nav becomes a horizontal scroller on mobile */}
+            <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+              <nav
+                className="flex shrink-0 gap-1 overflow-x-auto border-b border-[#26262a] p-2 oc-scroll sm:w-44 sm:flex-col sm:overflow-y-auto sm:border-b-0 sm:border-r sm:p-3"
+                aria-label="Documentation sections"
+              >
                 {SECTIONS.map((s, i) => {
                   const Icon = s.icon;
                   const isActive = s.id === active;
@@ -422,7 +499,7 @@ export function DocsDialog() {
                       whileTap={{ scale: 0.98 }}
                       onClick={() => setActive(s.id)}
                       className={cn(
-                        "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "flex w-auto shrink-0 items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-full",
                         isActive
                           ? "bg-[#26262a] font-medium text-[#ececee]"
                           : "text-[#9d9da4] hover:bg-[#1a1a1d] hover:text-[#ececee]",
@@ -430,7 +507,7 @@ export function DocsDialog() {
                       aria-current={isActive ? "page" : undefined}
                     >
                       <Icon className="size-3.5 shrink-0" aria-hidden />
-                      <span className="truncate">{s.label}</span>
+                      <span className="whitespace-nowrap">{s.label}</span>
                     </motion.button>
                   );
                 })}
@@ -438,13 +515,20 @@ export function DocsDialog() {
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   transition={{ duration: 0.5, delay: 0.45 }}
-                  className={cn("mt-3 border-t border-[#26262a] px-2.5 pt-3 text-[10px] leading-relaxed", TEXT_MUTED)}
+                  className={cn(
+                    "hidden shrink-0 items-center border-t border-[#26262a] px-2.5 pt-3 text-[10px] leading-relaxed sm:flex sm:flex-col",
+                    TEXT_MUTED,
+                  )}
                 >
-                  PhysiX — owned by Chauhan Muzammil
+                  <span className="flex items-center gap-1">
+                    <FileText className="size-3" aria-hidden />
+                    Docs v2 · Android Agent
+                  </span>
+                  <span>PhysiX Cloud · owned by Chauhan Muzammil</span>
                 </motion.div>
               </nav>
 
-              <div ref={bodyRef} className="oc-scroll min-w-0 flex-1 overflow-y-auto px-5 py-4">
+              <div ref={bodyRef} className="oc-scroll min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4">
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={current.id}

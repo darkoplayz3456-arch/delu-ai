@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { EASE, fadeUp, Reveal, slideInRight, springPop, springSnappy, springSoft, ViewTransition } from "@/lib/motion";
@@ -9,6 +9,8 @@ import {
   LogOut,
   PanelLeft,
   PanelRight,
+  ShieldCheck,
+  ShieldOff,
   Smartphone,
   SquarePen,
 } from "lucide-react";
@@ -33,6 +35,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { authHeaders } from "@/lib/auth-token";
 import type { AttachmentRef } from "@/lib/types";
@@ -42,7 +45,10 @@ import ChatMessages from "@/components/agent/ChatMessages";
 import ChatInput from "@/components/agent/ChatInput";
 import HomeView from "@/components/agent/HomeView";
 import ArtifactPanel from "@/components/agent/ArtifactPanel";
-import AuthScreen, { AuthSplash } from "@/components/agent/AuthScreen";
+import AuthScreen from "@/components/agent/AuthScreen";
+import BootSplash from "@/components/agent/BootSplash";
+import AnnouncementBanner from "@/components/agent/AnnouncementBanner";
+import { AdminDialog } from "@/components/agent/AdminDialog";
 import { SettingsDialog } from "@/components/agent/SettingsDialog";
 import { DocsDialog } from "@/components/agent/DocsDialog";
 import { UsageDialog } from "@/components/agent/UsageDialog";
@@ -51,13 +57,15 @@ import { PluginsView } from "@/components/agent/PluginsView";
 import { ScheduleTicker } from "@/components/agent/ScheduledView";
 import { useAgentRuntime, useIsDesktop } from "@/components/agent/use-agent-runtime";
 
-function UserMenu() {
+function UserMenu({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
   const setUsageOpen = useUiStore((s) => s.setCreditsOpen);
   const displayName = user?.name || user?.email?.split("@")[0] || "You";
   const initial = displayName.charAt(0).toUpperCase();
   const [installEvt, setInstallEvt] = useState<Event | null>(null);
+  // The API enriches the session with plan/role — role 'ADMIN' is the super admin.
+  const isAdmin = (user as (typeof user & { role?: string }) | null)?.role === "ADMIN";
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -120,6 +128,15 @@ function UserMenu() {
               Install app (Android / Desktop)
             </DropdownMenuItem>
           )}
+          {isAdmin && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => onOpenAdmin?.()} className="text-primary focus:text-primary">
+                <ShieldCheck className="size-4" aria-hidden />
+                Super Admin
+              </DropdownMenuItem>
+            </>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => void signOut()}>
             <LogOut className="size-4" aria-hidden />
@@ -168,11 +185,118 @@ function UsageBadge() {
   );
 }
 
+/** Full-screen lockout shown when /api/me/session-state reports a suspension. */
+function SuspendedScreen({ reason }: { reason: string | null }) {
+  const signOut = useAuthStore((s) => s.signOut);
+  return (
+    <motion.div
+      initial={{ opacity: 0, scale: 0.98 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: 0.35, ease: EASE }}
+      className="flex h-dvh w-full flex-col items-center justify-center bg-background px-4"
+      role="alert"
+    >
+      <motion.div
+        initial={{ scale: 0.8, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ ...springPop, delay: 0.1 }}
+        className="flex size-14 items-center justify-center rounded-2xl border border-destructive/40 bg-destructive/10"
+      >
+        <ShieldOff className="size-7 text-destructive" aria-hidden />
+      </motion.div>
+      <h1 className="mt-4 text-xl font-semibold">Account suspended</h1>
+      <p className="mt-1 max-w-sm text-center text-sm text-muted-foreground">
+        {reason
+          ? `This account has been suspended by the administrator: ${reason}`
+          : "This account has been suspended by the administrator of this deployment."}
+      </p>
+      <p className="mt-2 max-w-sm text-center text-xs text-faint">
+        PhysiX Cloud · owned by Chauhan Muzammil
+      </p>
+      <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }} transition={springSnappy} className="mt-6">
+        <Button variant="outline" onClick={() => void signOut()}>
+          <LogOut className="size-4" aria-hidden />
+          Sign out
+        </Button>
+      </motion.div>
+    </motion.div>
+  );
+}
+
 function ChatAppInner() {
   const runtime = useAgentRuntime();
   const isDesktop = useIsDesktop();
   const [draft, setDraft] = useState("");
   const [artifactSheetOpen, setArtifactSheetOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  // Suspension state from GET /api/me/session-state — when suspended, the
+  // whole app is replaced by the lockout screen.
+  const [sessionState, setSessionState] = useState<{
+    suspended: boolean;
+    suspendedReason: string | null;
+    plan?: string;
+    role?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const res = await fetch("/api/me/session-state", {
+          cache: "no-store",
+          headers: authHeaders(),
+        });
+        if (!res.ok) throw new Error();
+        const data = (await res.json()) as {
+          suspended: boolean;
+          suspendedReason: string | null;
+          plan?: string;
+          role?: string;
+        };
+        if (alive) setSessionState(data);
+      } catch {
+        if (alive) setSessionState({ suspended: false, suspendedReason: null });
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Unseen admin warnings: one sonner toast each, then mark them seen (POST ids).
+  const warningsFetched = useRef(false);
+  useEffect(() => {
+    if (warningsFetched.current) return;
+    warningsFetched.current = true;
+    void (async () => {
+      try {
+        const res = await fetch("/api/me/warnings", {
+          cache: "no-store",
+          headers: authHeaders(),
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          warnings: { id: string; message: string; createdAt: string }[];
+        };
+        const warnings = Array.isArray(data.warnings) ? data.warnings : [];
+        if (warnings.length === 0) return;
+        warnings.forEach((w, i) => {
+          setTimeout(() => {
+            toast.warning(w.message, {
+              description: "A message from the administrator of this deployment",
+            });
+          }, 600 + i * 900);
+        });
+        await fetch("/api/me/warnings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders() },
+          body: JSON.stringify({ ids: warnings.map((w) => w.id) }),
+        });
+      } catch {
+        /* warnings are best-effort — never block the app */
+      }
+    })();
+  }, []);
 
   // Cloud VM heartbeat: while the app is open, ping /api/vm/keepalive every
   // 4 minutes so the Daytona sandbox never goes idle and stops. Fire-and-
@@ -229,8 +353,13 @@ function ChatAppInner() {
 
   const isHome = runtime.conversationId === null && runtime.messages.length === 0;
 
+  if (sessionState?.suspended) {
+    return <SuspendedScreen reason={sessionState.suspendedReason} />;
+  }
+
   const chatColumn = (
     <div className="flex h-full min-w-0 flex-1 flex-col">
+      <AnnouncementBanner />
       <motion.header
         className="flex h-14 shrink-0 items-center gap-1 px-2 sm:gap-1.5 sm:px-3"
         variants={fadeUp}
@@ -303,7 +432,7 @@ function ChatAppInner() {
 
         <UsageBadge />
         <ThemeToggle />
-        <UserMenu />
+        <UserMenu onOpenAdmin={() => setAdminOpen(true)} />
 
         {!isHome && (
           <>
@@ -470,6 +599,7 @@ function ChatAppInner() {
       <DocsDialog />
       <UsageDialog />
       <PlansDialog />
+      <AdminDialog open={adminOpen} onOpenChange={setAdminOpen} />
       <PluginsView />
       {/* Drives scheduled agent runs while the app is open */}
       <ScheduleTicker />
@@ -510,10 +640,10 @@ export function ChatApp() {
           key="splash"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
+          exit={{ opacity: 0, scale: 1.045, filter: "blur(10px)" }}
+          transition={{ duration: 0.45, ease: EASE }}
         >
-          <AuthSplash />
+          <BootSplash />
         </motion.div>
       ) : status === "guest" || !user ? (
         <motion.div

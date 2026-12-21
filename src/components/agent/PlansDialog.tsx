@@ -1,9 +1,16 @@
 "use client";
 
-import { useCallback, useState } from "react";
+/**
+ * PlansDialog — informational plan overview for this personal deployment.
+ * FREE / PRO / MAX cards with animated entrances, count-up pricing and a
+ * pulsing ring on the current plan (from GET /api/me/session-state). There is
+ * no self-serve checkout: plan changes are admin-side only, so non-admins see
+ * a clear "managed by the administrator" note instead of a dead pay button.
+ */
+
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Check, Crown, Globe, Loader2, Zap } from "lucide-react";
-import { toast } from "sonner";
+import { Check, Crown, Globe, ShieldCheck, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,8 +20,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { authHeaders } from "@/lib/auth-token";
-import { AnimatedNumber, EASE, springSnappy } from "@/lib/motion";
-import { useAuthStore, useUiStore } from "@/lib/store";
+import { AnimatedNumber, EASE, springPop, springSnappy } from "@/lib/motion";
+import { useUiStore } from "@/lib/store";
 import { PLANS, planDef, type PlanDef, type PlanId } from "@/lib/usage-constants";
 import { cn } from "@/lib/utils";
 
@@ -36,25 +43,13 @@ const BADGE_TONE: Record<PlanId, string> = {
   MAX: "border-emerald-500/40 bg-emerald-500/15 text-emerald-500",
 };
 
-type AuthUserWithPlan = { plan?: string } | null;
-
-interface CheckoutResponse {
-  ok?: boolean;
-  plan?: string;
-  error?: string;
-}
-
 function PlanCard({
   plan,
   current,
-  pending,
-  onUpgrade,
   index = 0,
 }: {
   plan: PlanDef;
   current: boolean;
-  pending: PlanId | null;
-  onUpgrade: (plan: PlanId) => void;
   index?: number;
 }) {
   return (
@@ -69,6 +64,22 @@ function PlanCard({
         current && "ring-1 ring-primary/60",
       )}
     >
+      {/* Animated selection ring on the current plan */}
+      {current && (
+        <motion.span
+          aria-hidden
+          className="pointer-events-none absolute -inset-px rounded-2xl"
+          animate={{
+            boxShadow: [
+              "0 0 0 1px color-mix(in srgb, var(--primary) 30%, transparent)",
+              "0 0 18px 2px color-mix(in srgb, var(--primary) 22%, transparent)",
+              "0 0 0 1px color-mix(in srgb, var(--primary) 30%, transparent)",
+            ],
+          }}
+          transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+        />
+      )}
+
       {/* Texture layer: gradient accent + dot noise + radial sheen */}
       <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
         <div className={cn("absolute inset-0 bg-gradient-to-br", plan.accent)} />
@@ -91,7 +102,7 @@ function PlanCard({
             <motion.span
               initial={{ scale: 0.5, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              transition={{ ...springSnappy, delay: 0.2 + Math.min(index * 0.07, 0.35) }}
+              transition={{ ...springPop, delay: 0.2 + Math.min(index * 0.07, 0.35) }}
               className={cn(
                 "inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
                 BADGE_TONE[plan.id],
@@ -140,33 +151,23 @@ function PlanCard({
           </span>
         </div>
 
-        {plan.id === "FREE" ? (
-          <Button variant="outline" size="sm" className="mt-4 w-full" disabled>
-            {current ? "Current tier" : "Default"}
-          </Button>
-        ) : current ? (
-          <Button variant="outline" size="sm" className="mt-4 w-full" disabled>
-            Current plan
-          </Button>
-        ) : (
-          <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }} transition={springSnappy} className="mt-4 w-full">
-            <Button
-              size="sm"
-              className="w-full"
-              disabled={pending !== null}
-              onClick={() => onUpgrade(plan.id)}
+        {/* Current-plan marker (informational — no self-serve checkout here) */}
+        <div className="mt-4 h-9">
+          {current ? (
+            <motion.div
+              initial={{ scale: 0.94, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ ...springPop, delay: 0.3 }}
+              className="flex h-9 w-full items-center justify-center rounded-md border border-primary/40 bg-primary/10 text-xs font-semibold text-primary"
             >
-              {pending === plan.id ? (
-                <>
-                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
-                  Activating…
-                </>
-              ) : (
-                `Upgrade to ${plan.name}`
-              )}
-            </Button>
-          </motion.div>
-        )}
+              Current plan
+            </motion.div>
+          ) : (
+            <div className="flex h-9 w-full items-center justify-center rounded-md border border-border text-[11px] text-muted-foreground">
+              Available via the administrator
+            </div>
+          )}
+        </div>
       </div>
     </motion.div>
   );
@@ -175,36 +176,33 @@ function PlanCard({
 export function PlansDialog() {
   const open = useUiStore((s) => s.plansOpen);
   const setOpen = useUiStore((s) => s.setPlansOpen);
-  const user = useAuthStore((s) => s.user) as AuthUserWithPlan;
-  const [pending, setPending] = useState<PlanId | null>(null);
+  // Plan + role come from GET /api/me/session-state (the auth session type may
+  // not carry them) — fetched fresh every time the dialog opens.
+  const [session, setSession] = useState<{ plan?: string; role?: string } | null>(null);
 
-  const currentPlan = planDef(user?.plan ?? "FREE").id;
-
-  const onUpgrade = useCallback(
-    async (plan: PlanId) => {
-      setPending(plan);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    void (async () => {
       try {
-        const res = await fetch("/api/plans/checkout", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders() },
-          body: JSON.stringify({ plan }),
+        const res = await fetch("/api/me/session-state", {
+          cache: "no-store",
+          headers: authHeaders(),
         });
-        const data = (await res.json().catch(() => ({}))) as CheckoutResponse;
-        if (res.ok && data.ok) {
-          toast.success(`${planDef(plan).name} activated — enjoy the extra autonomy`);
-          await useAuthStore.getState().load();
-          setOpen(false);
-        } else {
-          toast.error(data.error ?? "Checkout failed");
-        }
+        if (!res.ok) throw new Error();
+        const data = (await res.json()) as { plan?: string; role?: string };
+        if (alive) setSession(data);
       } catch {
-        toast.error("Network error — try again");
-      } finally {
-        setPending(null);
+        if (alive) setSession(null);
       }
-    },
-    [setOpen],
-  );
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [open]);
+
+  const currentPlan = planDef(session?.plan ?? "FREE").id;
+  const isAdmin = session?.role === "ADMIN";
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -214,37 +212,45 @@ export function PlansDialog() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Crown className="size-5 text-primary" aria-hidden />
-              Upgrade Android Agent
+              Plans &amp; autonomy
             </DialogTitle>
             <DialogDescription>
-              Android Agent is usage-based: every plan unlocks more agent autonomy. Checkout is
-              instant in this preview.
+              Every plan unlocks more agent autonomy on Android Agent — this personal deployment
+              runs on the owner&apos;s PhysiX Cloud infrastructure.
             </DialogDescription>
           </DialogHeader>
         </motion.div>
 
         <div className="grid gap-3 sm:grid-cols-3">
           {PLANS.map((plan, i) => (
-            <PlanCard
-              key={plan.id}
-              plan={plan}
-              current={currentPlan === plan.id}
-              pending={pending}
-              onUpgrade={(p) => void onUpgrade(p)}
-              index={i}
-            />
+            <PlanCard key={plan.id} plan={plan} current={currentPlan === plan.id} index={i} />
           ))}
         </div>
+
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.45, ease: EASE }}
+          whileHover={{ scale: 1.008, transition: springSnappy }}
+          className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/40 px-3 py-2.5"
+        >
+          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Plan changes are managed by the administrator — there is no self-serve checkout on this
+            deployment.
+            {isAdmin
+              ? " As the super admin you can change any user's plan from User menu → Super Admin → Users."
+              : " Ask the owner (Chauhan Muzammil) to adjust your plan from the admin panel."}
+          </p>
+        </motion.div>
 
         <motion.p
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, delay: 0.5, ease: EASE }}
+          transition={{ duration: 0.45, delay: 0.55, ease: EASE }}
           className="text-center text-[11px] text-muted-foreground"
         >
-          Sandbox preview: checkout is instant and free — no card required. Attach
-          Stripe or Razorpay in <span className="font-mono">/api/plans/checkout</span>{" "}
-          for real payments.
+          PhysiX Cloud is owned by Chauhan Muzammil · informational only, no payments.
         </motion.p>
       </DialogContent>
     </Dialog>

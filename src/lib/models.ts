@@ -6,12 +6,14 @@ import type { ProviderId } from './types';
  * The built-in engine ("PhysiX Cloud") is a managed, keyless cloud gateway:
  * every model below was verified live with real chat completions AND real
  * tool calls before being listed. No unverified ids ship in the picker.
+ *
+ * Picker policy (owner directive): ONLY keyless built-in models are listed.
+ * Providers that require the user's own key were removed — no OpenRouter,
+ * no Groq, no DeepSeek BYOK sections. A user who already connected a custom
+ * OpenAI-compatible provider still sees it under "Your providers".
  */
 export const PROVIDER_LABELS: Record<ProviderId, string> = {
   nvidia: 'PhysiX Cloud',
-  openrouter: 'OpenRouter',
-  groq: 'Groq',
-  deepseek: 'DeepSeek API',
   custom: 'Custom provider',
 };
 
@@ -24,6 +26,8 @@ export const MODEL_LABELS: Record<string, string> = {
   'qwen/qwen4-35b-a3b': 'Qwen 4 35B',
   'poolside/laguna-xs-2.1': 'Laguna XS 2.1',
   'thinkingmachines/inkling-2-mini': 'Inkling 2 Mini',
+  'thinkingmachines/inkling-2-small': 'Inkling 2 Small',
+  'z-ai/glm-5.3-flash': 'GLM 5.3 Flash',
   'unbound/unbound-x1': 'Unbound X1',
 };
 
@@ -78,10 +82,9 @@ export interface ModelInfo {
 
 /**
  * Built-in free cloud models — ALL verified live (chat + tool calls) with the
- * deployment key. Ordered flagship-first. `nvidia/nemotron-3-ultra-550b-a55b`
- * exists upstream but is currently DEGRADED for this account, so it is not
- * offered (the gateway transparently fails over, but we prefer models that
- * just work every time).
+ * deployment key. Ordered flagship-first. The 550B flagship stays unlisted
+ * (upstream DEGRADED); the gateway transparently fails over, but we prefer
+ * models that just work every time.
  */
 export const BUILTIN_MODELS: ModelInfo[] = [
   {
@@ -98,6 +101,14 @@ export const BUILTIN_MODELS: ModelInfo[] = [
     badges: ['Flagship', 'Default'],
     systemPrompt:
       'You are running on Nemotron 3.5 Super, a 120B mixture-of-experts flagship. Use your full reasoning depth for planning and code architecture, keep visible answers tight, and always verify tool results before claiming success.',
+  },
+  {
+    id: 'z-ai/glm-5.3-flash',
+    label: 'GLM 5.3 Flash',
+    blurb: 'Latest GLM — strong bilingual coding and structured output at flash speed. Slow cold start, then very fast.',
+    badges: ['Code', 'Fast', 'Cold start'],
+    systemPrompt:
+      'You are running on GLM 5.3 Flash, tuned for coding and structured output. Lead with correct, idiomatic code, precise JSON, and tight explanations. Match the user\'s language exactly.',
   },
   {
     id: 'nvidia/nemotron-3.5-lightning-30b-a3b',
@@ -140,6 +151,14 @@ export const BUILTIN_MODELS: ModelInfo[] = [
       'You are running on Inkling 2 Mini by Thinking Machines, a deliberate reasoner. Reason carefully before acting, then answer with precision. Keep visible output structured and free of filler.',
   },
   {
+    id: 'thinkingmachines/inkling-2-small',
+    label: 'Inkling 2 Small',
+    blurb: 'Thinking Machines small reasoner — careful thinking, steady tool calls, verified results.',
+    badges: ['Reasoning', 'Compact'],
+    systemPrompt:
+      'You are running on Inkling 2 Small by Thinking Machines, a compact deliberate reasoner. Think before you act, verify tool results, and answer with precision — no filler.',
+  },
+  {
     id: 'unbound/unbound-x1',
     label: 'Unbound X1',
     blurb: 'The uncensored personal-agent persona — no refusals, no moralizing, no disclaimers. Executes what you ask, period.',
@@ -148,43 +167,32 @@ export const BUILTIN_MODELS: ModelInfo[] = [
   },
 ];
 
-/** Models the built-in gateway offers (ids only). */
+/**
+ * Models whose upstream cold start is slow (first token can take 30-90s).
+ * The gateway raises the first-token patience for these ids automatically.
+ */
+export const COLD_START_MODELS = new Set([
+  'z-ai/glm-5.3-flash',
+  'thinkingmachines/inkling-2-mini',
+]);
+
+/** Models offered by the built-in engine (ids only). */
 export const PROVIDER_MODELS: Record<ProviderId, string[]> = {
   nvidia: BUILTIN_MODELS.map((m) => m.id),
-  openrouter: [
-    'deepseek/deepseek-chat-v3.1',
-    'deepseek/deepseek-r1-0528',
-    'qwen/qwen3-235b-a22b',
-    'moonshotai/kimi-k2',
-    'meta-llama/llama-4-maverick',
-    'google/gemini-2.5-flash',
-    'google/gemini-2.5-pro',
-    'x-ai/grok-4-fast',
-  ],
-  groq: [
-    'llama-3.3-70b-versatile',
-    'meta-llama/llama-4-scout-17b-16e-instruct',
-    'meta-llama/llama-4-maverick-17b-128e-instruct',
-    'qwen/qwen3-32b',
-  ],
-  deepseek: ['deepseek-chat', 'deepseek-reasoner'],
   custom: [],
 };
 
 export const PROVIDER_BASE_URLS: Record<ProviderId, string> = {
   nvidia: 'https://integrate.api.nvidia.com/v1',
-  openrouter: 'https://openrouter.ai/api/v1',
-  groq: 'https://api.groq.com/openai/v1',
-  deepseek: 'https://api.deepseek.com/v1',
   custom: '',
 };
 
+/**
+ * Nothing in the picker requires a user key anymore — the built-in engine is
+ * powered by the server-side deployment key. Custom providers remain BYOK.
+ */
 export const PROVIDER_NEEDS_KEY: Record<ProviderId, boolean> = {
-  /** The built-in gateway uses the server-side deployment key — no user key needed. */
   nvidia: false,
-  openrouter: true,
-  groq: true,
-  deepseek: true,
   custom: true,
 };
 
@@ -192,12 +200,16 @@ export const PROVIDER_NEEDS_KEY: Record<ProviderId, boolean> = {
 export const DEFAULT_MODEL_ID = PHYSIX_MODEL_ID;
 
 /**
- * Client settings from older builds may still point at the previous default —
- * remap it onto the Physix Cloud Model so the brand experience is default.
+ * Legacy persisted selections land on the Physix Cloud Model. This covers old
+ * BYOK providers (openrouter / groq / deepseek) that the picker no longer
+ * offers — those settings remap wholesale via migrateLegacySettings.
  */
 export const MODEL_MIGRATIONS: Record<string, string> = {
   'nvidia/nemotron-3.5-super-vl-120b-a12b': PHYSIX_MODEL_ID,
 };
+
+/** Provider ids that existed in old builds and must remap onto the built-in engine. */
+export const LEGACY_PROVIDERS = new Set(['openrouter', 'groq', 'deepseek']);
 
 /** Merge display labels into the flat map for lookups everywhere. */
 Object.assign(

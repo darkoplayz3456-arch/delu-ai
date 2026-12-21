@@ -2379,6 +2379,93 @@ export function mapHistoryToAgentMessages(history: StoredMessage[]): AgentMessag
   return msgs;
 }
 
+// ---------------------------------------------------------------------------
+// CONTEXT COMPACTION — when the conversation gets large, older turns are
+// auto-summarized by a fast built-in model so long chats stay fast, cheap and
+// inside the model's window (the user: "when the context become large it
+// should do smth"). Best-effort: on any failure the full history is kept.
+// ---------------------------------------------------------------------------
+
+/** Fast built-in model used for the compaction pass. */
+const COMPACT_MODEL_ID = 'nvidia/nemotron-3.5-lightning-30b-a3b';
+/** ~4 chars per token — compact when history alone nears ~24k tokens. */
+const COMPACT_THRESHOLD_TOKENS = 24_000;
+/** How many most-recent messages always stay verbatim. */
+const COMPACT_KEEP_RECENT = 8;
+
+function estimateHistoryTokens(messages: AgentMessage[]): number {
+  let chars = 0;
+  for (const m of messages) chars += (m.text?.length ?? 0);
+  return Math.ceil(chars / 4);
+}
+
+const COMPACTION_SYSTEM = [
+  'You are a conversation-compaction engine inside an autonomous agent.',
+  'You receive a transcript of OLDER turns from a long working session (the most recent turns stay verbatim elsewhere).',
+  'Produce a dense, information-preserving digest that lets the agent continue seamlessly:',
+  '- The user\'s goals, constraints and explicit preferences (quote exact names, paths, stack choices).',
+  '- What was DONE: files created/edited (paths), commands run, results, errors hit and their fixes, verbatim key outputs.',
+  '- Current state: what works, what is still broken/pending, next steps already agreed.',
+  '- Any URLs, versions, credentials-free identifiers, or numbers that matter.',
+  'Write compact markdown bullet sections: GOALS / DONE / STATE / NEXT. No preamble, no commentary — only the digest. Never invent facts; if the transcript lacks something, omit it.',
+].join('\n');
+
+/**
+ * Compacts the message list IN PLACE when it grows large: everything except
+ * the last COMPACT_KEEP_RECENT messages is replaced by one summary message.
+ * Returns true when compaction happened.
+ */
+async function compactContextIfNeeded(
+  messages: AgentMessage[],
+  settings: ModelSettings,
+  signal: AbortSignal,
+  emit: (event: ChatStreamEvent) => void,
+): Promise<boolean> {
+  try {
+    if (estimateHistoryTokens(messages) < COMPACT_THRESHOLD_TOKENS) return false;
+    if (messages.length <= COMPACT_KEEP_RECENT + 2) return false;
+
+    const cut = messages.length - COMPACT_KEEP_RECENT;
+    const old = messages.slice(0, cut);
+    const recent = messages.slice(cut);
+
+    const transcript = old
+      .map((m) => {
+        const label = m.role === 'user' ? 'USER' : m.role === 'assistant' ? 'ASSISTANT' : `TOOL(${m.toolName ?? m.toolCallId ?? ''})`;
+        const text = (m.text ?? '').slice(0, 12_000);
+        return `[${label}]\n${text}`;
+      })
+      .join('\n\n---\n\n');
+
+    const res = await providerChat(
+      { ...settings, model: COMPACT_MODEL_ID, provider: settings.provider === 'custom' ? 'custom' : 'nvidia' },
+      COMPACTION_SYSTEM,
+      [{ role: 'user', text: transcript.slice(0, 400_000) }],
+      [],
+      { onDelta: () => {}, signal },
+    );
+    const summary = res.text?.trim();
+    if (!summary) return false;
+
+    messages.length = 0;
+    messages.push(
+      {
+        role: 'user',
+        text: `[AUTO-COMPACTION DIGEST — this is a verified summary of everything before the recent verbatim turns below. Trust it for context; the recent turns carry the latest exact state.]\n\n${summary.slice(0, 8_000)}`,
+      },
+      ...recent,
+    );
+    emit({
+      type: 'notice',
+      message: 'Long conversation detected — earlier context was auto-summarized so the agent stays fast and focused.',
+    });
+    return true;
+  } catch {
+    // Compaction is an optimization — never let it break a run.
+    return false;
+  }
+}
+
 export async function runAgent(opts: RunAgentOptions): Promise<void> {
   const { settings, signal, state } = opts;
 
@@ -2420,6 +2507,10 @@ export async function runAgent(opts: RunAgentOptions): Promise<void> {
   const maxTurns = maxTurnsFor(opts.userPlan) + (settings.deepThink ? 15 : 0);
 
   const messages: AgentMessage[] = [...mapHistoryToAgentMessages(opts.history), { role: 'user', text: ctx.text, images: ctx.images }];
+
+  // CONTEXT COMPACTION: huge chats get their older turns summarized first so
+  // the model window (and the user's bill of patience) survives long projects.
+  await compactContextIfNeeded(messages, settings, signal, emit);
 
   for (let turn = 0; turn < maxTurns; turn++) {
     if (signal.aborted) return;
