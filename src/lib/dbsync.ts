@@ -383,8 +383,10 @@ function sqliteDefault(field: DmmfField): string {
 
 async function ensureSqliteSchema(db: PrismaClient): Promise<boolean> {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const dmmf = (require('@prisma/client') as any)?.Prisma?.dmmf
+    // dmmf comes from the generated client — import dynamically so bundlers
+    // keep it out of the client graph but resolve it at runtime.
+    const { Prisma } = await import('@prisma/client')
+    const dmmf = (Prisma as unknown as { dmmf?: { datamodel?: { models?: DmmfModel[] } } }).dmmf
     const models: DmmfModel[] = dmmf?.datamodel?.models ?? []
     if (!models.length) return false
 
