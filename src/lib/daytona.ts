@@ -18,6 +18,27 @@ import { getSecret } from './secrets';
 
 const API_BASE = (process.env.DAYTONA_API_URL || 'https://app.daytona.io/api').replace(/\/$/, '');
 const PROXY = 'https://proxy.app.daytona.io/toolbox';
+
+// ---------------- toolbox proxy circuit breaker ----------------
+// The proxy can go DARK (connections hang with no RST — observed live). One
+// network-level failure trips the breaker; while OPEN every toolbox call
+// fails fast so agent.ts falls back to the local interpreter VM instead of
+// stalling an agent turn for 10 minutes per tool call.
+const BREAKER_OPEN_MS = 300_000;
+let breakerOpenUntil = 0;
+
+/** True while the toolbox proxy is known-dark (fast-fail zone). */
+export function daytonaProxyDown(): boolean {
+  return Date.now() < breakerOpenUntil;
+}
+
+function noteProxyFailure(): void {
+  breakerOpenUntil = Date.now() + BREAKER_OPEN_MS;
+}
+
+function noteProxySuccess(): void {
+  breakerOpenUntil = 0;
+}
 const SNAPSHOT = process.env.DAYTONA_SNAPSHOT || 'daytona-medium';
 const SBX_USER = 'daytona';
 const WORKSPACE = `/home/${SBX_USER}/workspace`;
@@ -469,17 +490,28 @@ function asRootScript(command: string, cwd: string): string {
 }
 
 async function toolboxExec(key: string, id: string, command: string, cwd: string, timeoutSec = 240): Promise<DaytonaExecResult> {
+  if (daytonaProxyDown()) {
+    return { ok: false, output: '', exitCode: null, error: 'toolbox proxy down (circuit breaker open)' };
+  }
   const res = await fetch(`${PROXY}/${id}/process/execute`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ command, cwd, envs: { TERM: 'dumb', NO_COLOR: '1', HOME: `/home/${SBX_USER}` }, timeout: timeoutSec }),
     signal: AbortSignal.timeout((timeoutSec + 40) * 1000),
-  }).catch((e) => null);
+  }).catch((e) => {
+    noteProxyFailure();
+    return null;
+  });
   if (!res || !res.ok) {
     const status = res?.status ?? 0;
-    const detail = res ? await res.text().catch(() => '') : 'network error';
+    if (!res) {
+      // Network-level failure — the breaker just tripped (or refired).
+      return { ok: false, output: '', exitCode: null, error: 'toolbox proxy unreachable (network hang)' };
+    }
+    const detail = await res.text().catch(() => '');
     return { ok: false, output: '', exitCode: null, error: `toolbox exec failed (HTTP ${status}): ${detail.slice(0, 200)}` };
   }
+  noteProxySuccess();
   const dto = await jsonOf<{ exitCode?: number; result?: string; stdout?: string; output?: string }>(res);
   const exitCode = typeof dto.exitCode === 'number' ? dto.exitCode : null;
   return { ok: exitCode === null ? true : exitCode === 0, output: dto.result ?? dto.stdout ?? dto.output ?? '', exitCode };
@@ -487,6 +519,7 @@ async function toolboxExec(key: string, id: string, command: string, cwd: string
 
 /** Uploads one VFS text file into the sandbox (multipart, /files/upload-v2). */
 async function toolboxUploadFile(key: string, id: string, destAbs: string, content: string): Promise<boolean> {
+  if (daytonaProxyDown()) return false;
   const form = new FormData();
   form.append('file', new Blob([content], { type: 'application/octet-stream' }), destAbs.split('/').pop() ?? 'file');
   const res = await fetch(`${PROXY}/${id}/files/upload-v2?path=${encodeURIComponent(destAbs)}`, {
@@ -494,17 +527,27 @@ async function toolboxUploadFile(key: string, id: string, destAbs: string, conte
     headers: { Authorization: `Bearer ${key}` },
     body: form,
     signal: AbortSignal.timeout(60_000),
-  }).catch(() => null);
-  return !!res && res.ok;
+  }).catch(() => {
+    noteProxyFailure();
+    return null;
+  });
+  const ok = !!res && res.ok;
+  if (ok) noteProxySuccess();
+  return ok;
 }
 
 /** Downloads one file from the sandbox as text (best-effort). */
 async function toolboxDownloadText(key: string, id: string, absPath: string): Promise<string | null> {
+  if (daytonaProxyDown()) return null;
   const res = await fetch(`${PROXY}/${id}/files/download?path=${encodeURIComponent(absPath)}`, {
     headers: { Authorization: `Bearer ${key}` },
     signal: AbortSignal.timeout(60_000),
-  }).catch(() => null);
+  }).catch(() => {
+    noteProxyFailure();
+    return null;
+  });
   if (!res || !res.ok) return null;
+  noteProxySuccess();
   const text = await res.text().catch(() => null);
   if (text === null || text.includes('\u0000')) return null;
   return text;
@@ -586,6 +629,7 @@ export interface DaytonaRunResult {
 
 /** Full run_shell path through Daytona (sync up → exec → sync down). */
 export async function daytonaShell(userId: string, command: string): Promise<DaytonaRunResult> {
+  if (daytonaProxyDown()) return { ok: false, output: '', used: false, error: 'proxy down (breaker)' };
   const { key } = await getDaytonaKey();
   if (!key) return { ok: false, output: '', used: false };
   try {
@@ -615,6 +659,7 @@ export async function daytonaShell(userId: string, command: string): Promise<Day
 
 /** Runs real Node/Python code inside the sandbox (for cloud run_* tools). */
 export async function daytonaRunCode(userId: string, kind: 'javascript' | 'python', code: string): Promise<DaytonaRunResult> {
+  if (daytonaProxyDown()) return { ok: false, output: '', used: false, error: 'proxy down (breaker)' };
   const { key } = await getDaytonaKey();
   if (!key) return { ok: false, output: '', used: false };
   try {

@@ -162,6 +162,14 @@ export function useAgentRuntime() {
   const conversationIdRef = useRef<string | null>(null);
   const abortRef = useRef<StreamChatHandle | null>(null);
   const isStreamingRef = useRef(false);
+  /**
+   * Boot-restore gate: while a localStorage conversation restore is still
+   * validating its id against the server, the id in conversationIdRef is NOT
+   * trustworthy (it may be a dead foreign id that resetOnFail is about to
+   * clear). A send that fires during that window used to grab the stale id
+   * and POST /api/chat would 404 forever. sendMessage waits for this gate.
+   */
+  const restoringRef = useRef(false);
 
   const setConv = useCallback((id: string | null) => {
     conversationIdRef.current = id;
@@ -253,7 +261,12 @@ export function useAgentRuntime() {
       setIsThinking(false);
       setIsLoading(true);
       setConv(id);
-      await refetchDetail(id, opts);
+      restoringRef.current = true;
+      try {
+        await refetchDetail(id, opts);
+      } finally {
+        restoringRef.current = false;
+      }
       setIsLoading(false);
     },
     [isLoading, refetchDetail, setConv, setStreaming],
@@ -366,16 +379,17 @@ export function useAgentRuntime() {
         setStreaming(true);
         setIsThinking(false);
         try {
+          // Restore gate: never send against an id that boot-restore is still
+          // validating — it may be a dead foreign id about to be cleared.
+          for (let i = 0; i < 130 && restoringRef.current; i++) {
+            await new Promise((r) => setTimeout(r, 150));
+          }
+          convId = conversationIdRef.current;
           const id = await ensureConversation();
-          const handle = streamChat(
-            {
-              conversationId: id,
-              message: trimmed,
-              attachmentIds,
-              settings: useSettingsStore.getState().settings,
-            },
-            {
-              onMeta: (serverConvId, userMessageId, assistantMessageId) => {
+          /** One-shot self-heal flag: only the FIRST stream may trigger it. */
+          let healed = false;
+          const runtimeHandlers: RuntimeStreamHandlers = {
+            onMeta: (serverConvId, userMessageId, assistantMessageId) => {
                 activeUserId = userMessageId;
                 activeAssistantId = assistantMessageId;
                 setMessages((prev) =>
@@ -486,6 +500,35 @@ export function useAgentRuntime() {
                 });
               },
               onError: (message) => {
+                // SELF-HEAL: a dead/stale conversation id (lost snapshot,
+                // foreign restore, pruned row) must never dead-end a send.
+                // Once — and only once — transparently start a fresh
+                // conversation and re-send the exact same message; the user
+                // just sees the reply arrive.
+                if (/conversation not found|HTTP 404/i.test(message) && convId && !healed) {
+                  healed = true;
+                  void (async () => {
+                    try {
+                      setConv(null);
+                      convId = null;
+                      const freshId = await ensureConversation();
+                      setStreaming(true);
+                      abortRef.current = streamChat(
+                        {
+                          conversationId: freshId,
+                          message: trimmed,
+                          attachmentIds,
+                          settings: useSettingsStore.getState().settings,
+                        },
+                        runtimeHandlers,
+                      );
+                    } catch {
+                      toast.error(message);
+                      setStreaming(false);
+                    }
+                  })();
+                  return;
+                }
                 toast.error(message);
               },
               onNotice: (message) => {
@@ -514,9 +557,16 @@ export function useAgentRuntime() {
                   void refetchDetail(convId);
                 }
               },
-            } as RuntimeStreamHandlers,
+          };
+          abortRef.current = streamChat(
+            {
+              conversationId: id,
+              message: trimmed,
+              attachmentIds,
+              settings: useSettingsStore.getState().settings,
+            },
+            runtimeHandlers,
           );
-          abortRef.current = handle;
         } catch (err) {
           toast.error(err instanceof Error ? err.message : "Could not send message");
           setStreaming(false);

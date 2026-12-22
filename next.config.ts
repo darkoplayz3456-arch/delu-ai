@@ -7,6 +7,31 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: true,
   },
   reactStrictMode: false,
+  // The dev box has only ~4GB RAM — webpack dev compiles of the huge agent
+  // bundles (agent.ts, skills.ts, plugins.ts) were OOM-killing the server.
+  // webpackMemoryOptimizations trims dev-time module memory sharply.
+  experimental: {
+    webpackMemoryOptimizations: true,
+    // Build with ONE worker — the 4GB sandbox OOM-kills multi-worker builds.
+    cpus: 1,
+  },
+  // Dev-only: cap webpack's in-memory cache generations. The 4GB sandbox was
+  // OOM-killing next-server during cold compiles of the heavy agent routes —
+  // keeping only the newest generation cuts resident RSS sharply.
+  webpack: (config, { dev }) => {
+    if (dev) {
+      // Next dev runs webpack as a multi-compiler (client/server/edge). Cap the
+      // memory-cache generations on every sub-config — the 4GB sandbox was
+      // OOM-killing next-server during heavy route compiles.
+      const subConfigs = Array.isArray(config) ? config : [config];
+      for (const c of subConfigs) {
+        if (c.cache && c.cache.type === "memory") {
+          c.cache.maxMemoryGenerations = 1;
+        }
+      }
+    }
+    return config;
+  },
   // pyodide powers the cloud VM's real Python runtime — keep it OUT of the
   // bundler so its native ESM imports (ws, file-locked runtime assets) work
   // inside serverless functions.
