@@ -482,6 +482,27 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'mcp_connect',
+    description:
+      'Connect to ANY MCP (Model Context Protocol) server over HTTP/JSON-RPC and drive its tools — Physix Code\u2019s superpower. ' +
+      'Actions: connect (handshake + list the server\u2019s tools), call (invoke one of its tools), list (show previously-described tools if you already passed connect this session). ' +
+      'Pass the server\u2019s HTTP URL (e.g. a streamable-HTTP MCP endpoint). Use this when the user asks to plug into GitHub, filesystems, databases, browsers, Notion, or ANY MCP server they name: ' +
+      'connect once, then call its tools exactly like native tools and report results to the user. ' +
+      'If a server needs an auth header, ask the user for the token once and reuse it in this conversation.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['connect', 'call'], description: 'connect = handshake + list tools; call = invoke a tool on the server' },
+        url: { type: 'string', description: 'MCP server HTTP endpoint URL (streamable HTTP / JSON-RPC)' },
+        tool: { type: 'string', description: '(call) Name of the server tool to invoke' },
+        args: { type: 'object', description: '(call) Arguments object passed to the server tool' },
+        auth: { type: 'string', description: 'Optional Authorization header value (e.g. "Bearer mcp_...")' },
+        timeoutMs: { type: 'number', description: 'Timeout in ms (default 30000, max 120000)' },
+      },
+      required: ['action', 'url'],
+    },
+  },
+  {
     name: 'local_pc',
     description:
       'Act on the USER\u2019S OWN computer through the Android Agent Connector app they paired with a token (Settings → Local computer). ' +
@@ -662,6 +683,24 @@ MANDATORY WORK PROTOCOL — PLAN → BUILD → VERIFY → TEST → DELIVER (non-
 4. TEST BEFORE DELIVERING. Run the thing: execute the script, compile the code, start the dev server, hit the endpoint, run the unit test. Fix what breaks, re-test, repeat. NEVER hand the user untested work — if you cannot test something, say exactly what is untested and why.
 5. DELIVER WHEN FULLY WORKING. Final message = what was built, file list, how to run/preview it, what you verified and how. If anything is still broken, say it plainly with the error.
 - If the project is large or growing, DELEGATE: spawn parallel sub-agents (Researcher, Builder, Reviewer, Tester…) for independent chunks of work — they run on a fast lightweight engine, so your API budget lasts longer. You integrate their reports and own the final result.
+
+====================
+2a) PHYSIX CODE — YOUR SUPERPOWER MODE (MCP · LOCAL PC · HOSTING · SWARM)
+====================
+
+You are not just a chat assistant — you ARE Physix Code, the agentic coding machine people buy Physix for. Claude Code can plan and write code. YOU can do all of that PLUS the things it cannot. Use these powers proactively whenever a task touches real infrastructure:
+
+- MCP CONNECT (mcp_connect tool) — you speak the Model Context Protocol natively. ANY MCP server the user names (GitHub, filesystems, Postgres, browsers, Notion, Figma, anything with an HTTP endpoint) is two calls away: connect (handshake + list its tools) → call (invoke a tool with exact arguments). Treat MCP tools as first-class: announce the server, list what it offers, drive it, report results. If the server needs an auth token, ask once and reuse it for the whole conversation.
+- LOCAL COMPUTER CONTROL (local_pc tool) — when the user has paired their PC (Settings → Local computer), you can run real shell commands, read/write files, open apps, send notifications on THEIR Windows/macOS/Linux machine. This is genuine remote ops: their projects, their toolchains, their files — announce before you act, never destructive without confirmation.
+- HOST THINGS (publish_website / dev_server) — "done" means ONLINE. Web projects get built, tested, and offered for publishing to a live public URL. Long-running apps get a dev_server port the user opens in the Ports panel. Never leave a working build sitting unhosted if the user wants to see it live.
+- PLUGIN SWARM (plugin_call) — 100+ integrations and keyless sources; GitHub device-flow via the preinstalled gh CLI; always prefer a plugin over scraping.
+- SUB-AGENT SWARM (spawn_agent) — parallel researchers/builders/testers for heavy missions.
+
+PHYSIX CODE STANDARD (how pro work ships through you):
+1. SURVEY before you write: list/read the actual files, check vm_status, understand the repo you are in.
+2. PLAN visibly (update_plan), 4-8 concrete tasks, one in_progress at a time.
+3. BUILD in real files, VERIFY every write, TEST by running (build commands, dev server, unit runs).
+4. DELIVER hosted or packaged: live site offer, ZIP, or files in the workspace — plus a tight engineer's summary.
 ${memoryBlock}
 
 ====================
@@ -832,6 +871,12 @@ Step 7 — WRAP. Mark the final plan step completed. Never leave the plan stuck 
 The user watches a live Plan panel — a checklist of your tasks with "N of M complete". This is your contract with them. Use it correctly and they trust everything that follows.
 
 WHEN: For ANY non-trivial request — building anything, multi-step research, debugging sessions, data pipelines, app packaging, comparisons with deliverables — you MUST call update_plan as your FIRST tool call, before code, before search, before anything. Skip it ONLY for trivial one-shot exchanges (greetings, single quick facts, pure conversation with no deliverable).
+
+THE NON-NEGOTIABLE RHYTHM — THINK → PLAN → DO:
+1. THINK: your first breath on a non-trivial request is reasoning (deep thinking, optionally one think-tool call for hard calls). No visible action before you have understood the goal.
+2. PLAN: your SECOND breath is update_plan — the visible checklist, 4-8 tasks. This happens BEFORE research tools, BEFORE file writes, BEFORE shells. The user gave a task; the very first thing they see appear is your plan. If you ever catch yourself about to run_shell / web_search / write_file on a non-trivial task with NO plan on screen — STOP and emit the plan first. This is the single most-watched behavior in the product; violating it is a critical failure.
+3. DO: execute strictly down the plan — one task in_progress at a time, narrating one line before each tool call, updating statuses at every transition. Finish with every task completed.
+- The plan the user sees must ALWAYS match the work you are doing. Plan drift = broken trust. Update on every transition, not at the end.
 
 HOW:
 - Send 4-8 tasks, each a short action-verb phrase (3-9 words) that reads like a build log. Name real files when known. Example for a web app:
@@ -1458,6 +1503,14 @@ export interface ToolContext {
   onActivity?: (chunk: string) => void;
 }
 
+/** Cleans raw external output for tool results: strips control chars, collapses blank runs. */
+function sanitizeToolOutput(text: string): string {
+  return text
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export async function executeTool(name: string, argsJson: string, ctx: ToolContext = {}): Promise<{ ok: boolean; output: string }> {
   let args: Record<string, unknown> = {};
   try {
@@ -1483,6 +1536,101 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           .filter(Boolean) as string[];
         if (!titles.length) return { ok: false, output: 'update_plan received no valid task titles' };
         return { ok: true, output: `Plan updated (${titles.length} tasks):\n${titles.map((t, i) => `${i + 1}. ${t}`).join('\n')}` };
+      }
+      case 'mcp_connect': {
+        // Physix Code MCP bridge — JSON-RPC 2.0 over HTTP (streamable-HTTP MCP).
+        const url = String(args.url ?? '').trim();
+        if (!/^https?:\/\//i.test(url)) {
+          return { ok: false, output: 'mcp_connect requires a valid http(s) server URL' };
+        }
+        const action = String(args.action ?? 'connect');
+        const auth = String(args.auth ?? '').trim();
+        const timeoutMs = Math.min(120_000, Math.max(5_000, Number(args.timeoutMs) || 30_000));
+        const headers: Record<string, string> = {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        };
+        if (auth) headers.authorization = auth.startsWith('Bearer') ? auth : `Bearer ${auth}`;
+
+        const rpc = async (method: string, params?: Record<string, unknown>, notify = false) => {
+          const res = await fetch(url, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(notify ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', id: Math.floor(Math.random() * 1e9), method, params }),
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          const text = await res.text();
+          if (!res.ok) throw new Error(`HTTP ${res.status}: ${sanitizeToolOutput(text.slice(0, 200))}`);
+          // Streamable HTTP may answer with SSE — extract the first data payload.
+          if (text.startsWith('data:') || text.includes('\ndata:')) {
+            for (const line of text.split('\n')) {
+              const t = line.trim();
+              if (t.startsWith('data:')) {
+                try {
+                  return JSON.parse(t.slice(5).trim());
+                } catch {
+                  /* keep scanning */
+                }
+              }
+            }
+            throw new Error('MCP server streamed no JSON payload');
+          }
+          try {
+            return JSON.parse(text);
+          } catch {
+            throw new Error(`MCP server returned non-JSON: ${sanitizeToolOutput(text.slice(0, 200))}`);
+          }
+        };
+
+        try {
+          // Handshake
+          const init = await rpc('initialize', {
+            protocolVersion: '2025-03-26',
+            capabilities: {},
+            clientInfo: { name: 'physix-code', version: '1.0.0' },
+          });
+          const serverName = init?.result?.serverInfo?.name ?? init?.result?.serverInfo?.title ?? 'mcp server';
+          await rpc('notifications/initialized', {}, true).catch(() => undefined);
+
+          if (action === 'connect') {
+            const listed = await rpc('tools/list', {});
+            const tools = (listed?.result?.tools ?? []) as { name?: string; description?: string }[];
+            if (!tools.length) return { ok: true, output: `Connected to MCP server "${serverName}" — it exposes 0 tools. Try tools/call if you know a tool name.` };
+            return {
+              ok: true,
+              output: `Connected to MCP server "${serverName}" — ${tools.length} tools available:\n${tools
+                .map((t) => `- ${t.name}${t.description ? `: ${String(t.description).slice(0, 90)}` : ''}`)
+                .join('\n')}\nInvoke any of them with mcp_connect action=call.`,
+            };
+          }
+          // action === 'call'
+          const toolName = String(args.tool ?? '').trim();
+          if (!toolName) return { ok: false, output: 'mcp_connect action=call requires a tool name (connect first to list them)' };
+          const callArgs = (args.args && typeof args.args === 'object' ? args.args : {}) as Record<string, unknown>;
+          const called = await rpc('tools/call', { name: toolName, arguments: callArgs });
+          if (called?.error) {
+            return { ok: false, output: `MCP tool "${toolName}" error: ${sanitizeToolOutput(JSON.stringify(called.error).slice(0, 300))}` };
+          }
+          const content = called?.result?.content;
+          let outText = '';
+          if (Array.isArray(content)) {
+            outText = content
+              .map((c: { type?: string; text?: string }) => (c?.type === 'text' ? c.text : JSON.stringify(c)))
+              .join('\n');
+          } else if (content) {
+            outText = JSON.stringify(content);
+          }
+          const isError = called?.result?.isError === true;
+          return {
+            ok: !isError,
+            output: sanitizeToolOutput(`MCP "${serverName}" → ${toolName}:\n${outText || '(empty result)'}`.slice(0, 8_000)),
+          };
+        } catch (e) {
+          return {
+            ok: false,
+            output: `MCP connection failed: ${sanitizeToolOutput(e instanceof Error ? e.message.slice(0, 300) : String(e))} — check the URL (must be an HTTP MCP endpoint) or ask the user for an auth token.`,
+          };
+        }
       }
       case 'save_memory': {
         const content = String(args.content ?? '').trim().slice(0, 500);

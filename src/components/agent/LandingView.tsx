@@ -1,16 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { motion, useScroll, useTransform } from "framer-motion";
+import { AnimatePresence, motion, useScroll, useTransform } from "framer-motion";
 import {
   ArrowRight,
+  BadgePercent,
   BrainCircuit,
   Check,
   Cloud,
   Cpu,
+  Flame,
   Globe,
   ImagePlus,
   Layers,
+  MonitorSmartphone,
+  PartyPopper,
+  Plug,
   Rocket,
   ShieldCheck,
   Sparkles,
@@ -20,7 +25,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EASE, springPop, springSnappy } from "@/lib/motion";
-import { PLANS } from "@/lib/usage-constants";
+import { LAUNCH_EVENT, PHYSIX_CODE, PLANS, eventPrice } from "@/lib/usage-constants";
 import { AndroidAgentMark } from "@/components/agent/AuthScreen";
 
 /* ------------------------------------------------------------------ */
@@ -147,7 +152,17 @@ const MARQUEE_MODELS = [
   "Physix Leviathan",
   "Physix Omni 1M",
   "Nemotron 3.5 Super 120B",
-  "GLM 5.3 Flash",
+  "Physix Savant",
+  "Physix Titan 501B",
+  "Physix Storm",
+  "Physix Drift",
+  "Physix Wave",
+  "Physix Prism",
+  "Physix Quantum",
+  "Physix Volt",
+  "Physix Nano",
+  "Physix Zephyr",
+  "Physix Tide",
   "Qwen 4 35B",
   "Physix Flint",
   "Unbound X1",
@@ -177,6 +192,161 @@ function ModelMarquee() {
         ))}
       </motion.div>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Physix Code — the Claude-Code-beater terminal section               */
+/* ------------------------------------------------------------------ */
+
+const TERMINAL_LINES = [
+  { prompt: "$", text: "physix code " + '"refactor the whole repo to React 19"', tone: "cmd" as const },
+  { prompt: ">", text: "Plan: 6 tasks — survey, deps, migrate, tests, verify, deliver", tone: "plan" as const },
+  { prompt: ">", text: "✔ survey · 214 files indexed in 1M-token context", tone: "ok" as const },
+  { prompt: ">", text: "✔ migrate · 38 files rewritten, types clean", tone: "ok" as const },
+  { prompt: ">", text: "✔ tests · 61/61 passing, dev server green", tone: "ok" as const },
+  { prompt: "$", text: "physix connect mcp github://server --tools git,prs", tone: "cmd" as const },
+  { prompt: ">", text: "✔ MCP server linked — 4 tools live in chat", tone: "ok" as const },
+  { prompt: "$", text: "physix pc shell " + '"npm run build"', tone: "cmd" as const },
+  { prompt: ">", text: "✔ ran on YOUR machine · exit 0 · 12.4s", tone: "ok" as const },
+];
+
+function PhysixCodeTerminal() {
+  const [lineCount, setLineCount] = useState(0);
+  const [chars, setChars] = useState(0);
+  useEffect(() => {
+    if (lineCount >= TERMINAL_LINES.length) {
+      const reset = setTimeout(() => {
+        setLineCount(0);
+        setChars(0);
+      }, 4_200);
+      return () => clearTimeout(reset);
+    }
+    const current = TERMINAL_LINES[lineCount];
+    if (chars < current.text.length) {
+      const t = setTimeout(() => setChars((c) => c + 1), current.tone === "cmd" ? 26 : 9);
+      return () => clearTimeout(t);
+    }
+    const t = setTimeout(() => {
+      setLineCount((l) => l + 1);
+      setChars(0);
+    }, current.tone === "cmd" ? 320 : 130);
+    return () => clearTimeout(t);
+  }, [lineCount, chars]);
+
+  const toneClass = (tone: "cmd" | "plan" | "ok") =>
+    tone === "cmd" ? "text-foreground" : tone === "plan" ? "text-muted-foreground" : "text-emerald-400";
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-emerald-500/25 bg-zinc-950/90 shadow-2xl shadow-emerald-950/40" aria-hidden>
+      <div className="flex items-center gap-1.5 border-b border-border/60 px-4 py-2.5">
+        <span className="size-2.5 rounded-full bg-red-500/70" />
+        <span className="size-2.5 rounded-full bg-amber-500/70" />
+        <span className="size-2.5 rounded-full bg-emerald-500/70" />
+        <span className="ml-2 font-mono text-[11px] text-muted-foreground">physix-code — agent shell</span>
+        <span className="ml-auto flex items-center gap-1.5 font-mono text-[10px] text-emerald-400">
+          <span className="relative flex size-1.5">
+            <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400/60" />
+            <span className="relative inline-flex size-1.5 rounded-full bg-emerald-400" />
+          </span>
+          LIVE
+        </span>
+      </div>
+      <div className="min-h-[228px] space-y-1.5 px-4 py-4 font-mono text-[12.5px] leading-relaxed">
+        {TERMINAL_LINES.slice(0, lineCount).map((l, i) => (
+          <div key={i} className="flex gap-2">
+            <span className={l.tone === "cmd" ? "text-emerald-400" : "text-muted-foreground/50"}>{l.prompt}</span>
+            <span className={toneClass(l.tone)}>{l.text}</span>
+          </div>
+        ))}
+        {lineCount < TERMINAL_LINES.length && (
+          <div className="flex gap-2">
+            <span className={TERMINAL_LINES[lineCount].tone === "cmd" ? "text-emerald-400" : "text-muted-foreground/50"}>
+              {TERMINAL_LINES[lineCount].prompt}
+            </span>
+            <span className={toneClass(TERMINAL_LINES[lineCount].tone)}>
+              {TERMINAL_LINES[lineCount].text.slice(0, chars)}
+              <motion.span
+                className="ml-0.5 inline-block h-3.5 w-[7px] translate-y-[2px] bg-emerald-400/80"
+                animate={{ opacity: [1, 0.15, 1] }}
+                transition={{ duration: 0.8, repeat: Infinity }}
+              />
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const PHYSIX_CODE_FEATURES = [
+  { icon: Plug, title: "MCP connect", body: "Plug in any MCP server — files, git, databases, browsers — and drive its tools live inside the chat." },
+  { icon: MonitorSmartphone, title: "Your machine, its hands", body: "Real shell, files, apps and processes on your own Windows / macOS / Linux box via the Connector." },
+  { icon: BrainCircuit, title: "Whole-repo brain", body: "1M-token models read entire codebases, plan the refactor, write the code, then TEST it." },
+  { icon: Cloud, title: "Ships it live", body: "One-click publish to a real URL, managed dev servers inside the VM — done means deployed." },
+];
+
+function PhysixCodeSection({ onGetStarted }: { onGetStarted: () => void }) {
+  return (
+    <section id="physix-code" className="relative overflow-hidden border-y border-emerald-500/15 bg-gradient-to-b from-emerald-500/[0.04] via-transparent to-transparent">
+      <div className="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6 sm:py-24">
+        <Reveal className="mx-auto max-w-2xl text-center">
+          <p className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.18em] text-emerald-500">
+            <TerminalSquare className="size-3.5" aria-hidden />
+            Physix Code · new
+          </p>
+          <h2 className="mt-4 font-serif-display text-3xl font-semibold tracking-tight sm:text-4xl">
+            Everything Claude Code does.
+            <br />
+            <span className="text-emerald-500">Plus the things it can&apos;t.</span>
+          </h2>
+          <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
+            The agentic coding superpower layer: MCP servers, your own machine,
+            whole-repo 1M-context coding, hosting and a 100+ integration plugin
+            swarm — driven by the same agent you already talk to.
+          </p>
+        </Reveal>
+
+        <div className="mt-12 grid items-center gap-8 lg:grid-cols-2">
+          <Reveal>
+            <PhysixCodeTerminal />
+          </Reveal>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {PHYSIX_CODE_FEATURES.map((f, i) => (
+              <Reveal key={f.title} delay={0.06 * i}>
+                <motion.div
+                  whileHover={{ y: -4 }}
+                  transition={springSnappy}
+                  className="h-full rounded-2xl border border-border/70 bg-card/50 p-5 backdrop-blur transition-colors hover:border-emerald-500/30"
+                >
+                  <f.icon className="size-5 text-emerald-500" aria-hidden />
+                  <h3 className="mt-3 text-[14.5px] font-semibold">{f.title}</h3>
+                  <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">{f.body}</p>
+                </motion.div>
+              </Reveal>
+            ))}
+            <Reveal delay={0.24} className="sm:col-span-2">
+              <motion.div
+                whileHover={{ scale: 1.01 }}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.07] px-5 py-4"
+              >
+                <div>
+                  <p className="text-[14px] font-semibold">
+                    {PHYSIX_CODE.name} — {PHYSIX_CODE.price}
+                    <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">{PHYSIX_CODE.cadence}</span>
+                  </p>
+                  <p className="text-[11.5px] text-emerald-500">{PHYSIX_CODE.highlight}</p>
+                </div>
+                <Button size="sm" className="h-9 gap-1.5 rounded-full bg-emerald-500 px-4 text-[13px] text-zinc-950 hover:bg-emerald-400" onClick={onGetStarted}>
+                  Get Physix Code
+                  <ArrowRight className="size-3.5" aria-hidden />
+                </Button>
+              </motion.div>
+            </Reveal>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -276,6 +446,12 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
             className="hidden rounded-full px-3 py-1.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground sm:block"
           >
             Features
+          </a>
+          <a
+            href="#physix-code"
+            className="hidden rounded-full px-3 py-1.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground sm:block"
+          >
+            Physix Code
           </a>
           <a
             href="#plans"
@@ -488,6 +664,9 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
         </div>
       </section>
 
+      {/* ---------------- Physix Code ---------------- */}
+      <PhysixCodeSection onGetStarted={onGetStarted} />
+
       {/* ---------------- plans teaser ---------------- */}
       <section id="plans" className="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
         <Reveal className="mx-auto max-w-2xl text-center">
@@ -501,6 +680,45 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
             Usage-based — unlimited messages on every plan, bigger brains and longer
             missions as you climb.
           </p>
+        </Reveal>
+
+        {/* ---- PAISA PHEK TAMASHA DEKH event ribbon ---- */}
+        <Reveal className="mt-8">
+          <motion.div
+            whileHover={{ y: -2 }}
+            className="relative mx-auto flex max-w-3xl flex-wrap items-center justify-center gap-x-4 gap-y-2 overflow-hidden rounded-2xl border border-amber-500/40 bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-amber-500/15 px-5 py-3.5 text-center"
+          >
+            <motion.span
+              aria-hidden
+              className="pointer-events-none absolute inset-0"
+              style={{
+                backgroundImage:
+                  "linear-gradient(115deg, transparent 20%, rgba(255,190,60,0.16) 45%, rgba(255,220,120,0.24) 50%, rgba(255,190,60,0.16) 55%, transparent 80%)",
+                backgroundSize: "220% 100%",
+              }}
+              animate={{ backgroundPosition: ["220% 0%", "-120% 0%"] }}
+              transition={{ duration: 5.5, repeat: Infinity, ease: "linear" }}
+            />
+            <span className="relative flex items-center gap-2 text-[13px] font-bold tracking-wide text-amber-500">
+              <motion.span
+                animate={{ rotate: [0, -10, 10, 0] }}
+                transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+              >
+                <PartyPopper className="size-4" aria-hidden />
+              </motion.span>
+              {LAUNCH_EVENT.name}
+              <motion.span animate={{ scale: [1, 1.2, 1] }} transition={{ duration: 1.6, repeat: Infinity }}>
+                <Flame className="size-3.5" aria-hidden />
+              </motion.span>
+            </span>
+            <span className="relative text-[12.5px] text-muted-foreground">
+              up to <span className="font-bold text-amber-500">50% OFF</span> first month
+            </span>
+            <span className="relative inline-flex items-center gap-1.5 rounded-lg border border-dashed border-amber-500/50 bg-amber-500/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-amber-500">
+              <BadgePercent className="size-3.5" aria-hidden />
+              {LAUNCH_EVENT.coupon}
+            </span>
+          </motion.div>
         </Reveal>
 
         <div className="mt-12 grid gap-4 md:grid-cols-3">
@@ -531,7 +749,21 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
                   <div className="flex items-baseline justify-between">
                     <h3 className="text-lg font-semibold">{p.name}</h3>
                     <div className="text-right">
-                      <span className="font-serif-display text-2xl font-semibold">{p.price}</span>
+                      {p.id === "PRO" || p.id === "MAX" ? (
+                        (() => {
+                          const deal = eventPrice(p.id);
+                          return deal ? (
+                            <div className="flex items-baseline gap-1.5">
+                              <span className="text-[11px] text-muted-foreground line-through">{deal.old}</span>
+                              <span className="font-serif-display text-2xl font-semibold text-amber-500">{deal.now}</span>
+                            </div>
+                          ) : (
+                            <span className="font-serif-display text-2xl font-semibold">{p.price}</span>
+                          );
+                        })()
+                      ) : (
+                        <span className="font-serif-display text-2xl font-semibold">{p.price}</span>
+                      )}
                       <span className="ml-1 text-[11px] text-muted-foreground">{p.cadence}</span>
                     </div>
                   </div>

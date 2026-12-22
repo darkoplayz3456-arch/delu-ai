@@ -46,8 +46,8 @@ export const PLANS: PlanDef[] = [
     perks: [
       'Unlimited messages — usage tracked, never gated',
       '40 agent turns per run',
-      'FREE BEASTS: Nemotron 3 Ultra 550B (1M context) + Physix Beast 1M, Agent-X and Flint from the Beast Network',
-      'PhysiX Cloud fleet: GLM 5.3 Flash, Qwen 4, Nemotron 120B Super, Unbound X1 and more',
+      'FREE BEASTS: Nemotron 3 Ultra 550B (1M context) + Physix Beast 1M, Agent-X, Flint and Volt from the Beast Network',
+      'PhysiX Cloud fleet: Qwen 4, Nemotron 120B Super, Nemotron 30B Lightning, Unbound X1 and more',
       'Sandbox: JS + Python + npm/pip + shell',
       'Live web research + YouTube learning',
       '3 live hosted sites',
@@ -98,3 +98,55 @@ export const PLANS: PlanDef[] = [
 export function planDef(id: string | undefined | null): PlanDef {
   return PLANS.find((p) => p.id === (id ?? 'FREE').toUpperCase()) ?? PLANS[0];
 }
+
+// ---------------- PAISA PHEK TAMASHA DEKH (launch festival) ----------------
+/**
+ * The launch festival: discounted first-month pricing on paid plans plus a
+ * coupon code the administrator can honor. Pure display data — the real
+ * discount is applied admin-side when a plan is granted.
+ */
+export const LAUNCH_EVENT = {
+  id: 'paisa-phek-tamasha-dekh',
+  name: 'PAISA PHEK TAMASHA DEKH',
+  tagline: 'Throw paisa, watch the tamasha — launch festival pricing on every paid plan.',
+  /** ISO date the festival display expires (countdown target). */
+  endsAt: '2027-01-31T23:59:59Z',
+  coupon: 'PAISA50',
+  /** Percent off the first month, per plan. */
+  off: { PRO: 50, MAX: 40 } as Record<'PRO' | 'MAX', number>,
+  currency: '$',
+} as const;
+
+/** Discounted first-month price string for a plan ("" when no discount). */
+export function eventPrice(planId: 'PRO' | 'MAX'): { old: string; now: string; off: number } | null {
+  const def = PLANS.find((p) => p.id === planId);
+  const off = LAUNCH_EVENT.off[planId];
+  if (!def || !off) return null;
+  const base = Number.parseFloat(def.price.replace('$', '')) || 0;
+  const now = Math.max(0.99, base * (1 - off / 100));
+  return { old: def.price, now: `$${now % 1 === 0 ? now.toFixed(0) : now.toFixed(2)}`, off };
+}
+
+// ---------------- Physix Code (the Claude-Code-beater add-on) ----------------
+/**
+ * Physix Code — the pro-developer superpower layer. Everything Claude Code
+ * does and the things it cannot: MCP servers, the user's own machine, whole
+ * -repo 1M-context coding, one-click hosting, a real Linux VM and a plugin
+ * swarm of 100+ integrations.
+ */
+export const PHYSIX_CODE = {
+  id: 'physix-code',
+  name: 'Physix Code',
+  tagline: 'The agentic coding superpower — Claude Code, but unbound.',
+  price: '$4.99',
+  cadence: 'per month add-on',
+  highlight: 'Included free with Max',
+  perks: [
+    'MCP CONNECT — plug in any MCP server (files, git, databases, browsers, anything with a URL) and drive its tools live in chat',
+    'LOCAL COMPUTER CONTROL — real shell, files, apps and processes on your own Windows/macOS/Linux machine via the Connector',
+    'WHOLE-REPO CODING — 1M-token models read entire codebases, plan refactors, write and TEST code',
+    'HOST THINGS — one-click publish to a live URL + managed dev servers inside the VM',
+    'PLUGIN SWARM — 100+ integrations (GitHub, Gmail, Slack, Stripe…) driven by the agent',
+    'SUB-AGENT SWARM — parallel worker agents on heavy missions',
+  ],
+} as const;

@@ -366,11 +366,25 @@ const MODEL_ALIASES: Record<string, string> = {
   'beast/physix-flash-1m': 'deepseek/deepseek-v4-flash-0731',
   'beast/physix-coder-1m': 'qwen/qwen4-35b-a3b',
   'beast/physix-leviathan-120b': 'openai/gpt-oss-120b',
-  'beast/physix-omni-1m': 'z-ai/glm-5.3:free',
+  'beast/physix-omni-1m': 'deepseek/deepseek-v4.1-flash-1214',
   // Free-tier beasts (verified live: chat + tools, 2026-02 reprobe)
   'beast/physix-beast-1m': 'nvidia/nemotron-3.5-super-vl:free',
   'beast/physix-agent-x': 'scaledown/toolcall:free',
   'beast/physix-flint': 'recursive/flint-v1.1:free',
+  'beast/physix-volt': 'nvidia/nemotron-3.5-lightning:free',
+  // 2026-12 fleet expansion — 13 cheap strong beasts, all probe-verified (chat + tools)
+  'beast/physix-savant': 'subquadratic/subq-savant-1.5',
+  'beast/physix-drift': 'deepseek/deepseek-v4.1-flash-1214',
+  'beast/physix-zephyr': 'deepseek/deepseek-v4.1-flash-1017',
+  'beast/physix-storm': 'mistralai/mistral-5-flash',
+  'beast/physix-nano': 'mistralai/mistral-5-nano',
+  'beast/physix-wave': 'tencent/hy4-flash',
+  'beast/physix-tide': 'tencent/hy4',
+  'beast/physix-prism': 'minimax/minimax-m3.1-flash',
+  'beast/physix-spark': 'inclusionai/ling-3.1-flash',
+  'beast/physix-swift': 'xiaomi/mimo-v2.6-flash',
+  'beast/physix-quantum': 'particle-ai/particle-1',
+  'beast/physix-titan': 'reflection/beam-1.0-501b-a23b',
 };
 
 function resolveModelAlias(model: string): string {
@@ -406,6 +420,20 @@ const BEAST_FAILOVER: Record<string, string> = {
   'beast/physix-beast-1m': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'beast/physix-agent-x': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   'beast/physix-flint': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/physix-volt': 'qwen/qwen4-35b-a3b',
+  // 2026-12 fleet — cheap beasts fail over to healthy PhysiX Cloud siblings
+  'beast/physix-savant': 'qwen/qwen4-35b-a3b',
+  'beast/physix-drift': 'qwen/qwen4-35b-a3b',
+  'beast/physix-zephyr': 'qwen/qwen4-35b-a3b',
+  'beast/physix-storm': 'qwen/qwen4-35b-a3b',
+  'beast/physix-nano': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/physix-wave': 'qwen/qwen4-35b-a3b',
+  'beast/physix-tide': 'qwen/qwen4-35b-a3b',
+  'beast/physix-prism': 'qwen/qwen4-35b-a3b',
+  'beast/physix-spark': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/physix-swift': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/physix-quantum': 'qwen/qwen4-35b-a3b',
+  'beast/physix-titan': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
 };
 
 export async function providerChat(

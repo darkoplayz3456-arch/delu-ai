@@ -28,7 +28,6 @@ export const MODEL_LABELS: Record<string, string> = {
   'poolside/laguna-xs-2.1': 'Laguna XS 2.1',
   'thinkingmachines/inkling-2-mini': 'Inkling 2 Mini',
   'thinkingmachines/inkling-2-small': 'Inkling 2 Small',
-  'z-ai/glm-5.3-flash': 'GLM 5.3 Flash',
   'unbound/unbound-x1': 'Unbound X1',
   // Beast Network (plan-gated) — verified live on the deployment key.
   'beast/physix-beast-550b': 'Physix Beast 550B',
@@ -36,6 +35,24 @@ export const MODEL_LABELS: Record<string, string> = {
   'beast/physix-coder-1m': 'Physix Coder 1M',
   'beast/physix-leviathan-120b': 'Physix Leviathan',
   'beast/physix-omni-1m': 'Physix Omni 1M',
+  // Beast Network free beasts
+  'beast/physix-beast-1m': 'Physix Beast 1M',
+  'beast/physix-agent-x': 'Physix Agent-X',
+  'beast/physix-flint': 'Physix Flint',
+  'beast/physix-volt': 'Physix Volt',
+  // Beast Network — 2026-12 fleet expansion (13 probe-verified cheap beasts)
+  'beast/physix-savant': 'Physix Savant',
+  'beast/physix-drift': 'Physix Drift',
+  'beast/physix-zephyr': 'Physix Zephyr',
+  'beast/physix-storm': 'Physix Storm',
+  'beast/physix-nano': 'Physix Nano',
+  'beast/physix-wave': 'Physix Wave',
+  'beast/physix-tide': 'Physix Tide',
+  'beast/physix-prism': 'Physix Prism',
+  'beast/physix-spark': 'Physix Spark',
+  'beast/physix-swift': 'Physix Swift',
+  'beast/physix-quantum': 'Physix Quantum',
+  'beast/physix-titan': 'Physix Titan',
 };
 
 /** The Physix Cloud Model id — PhysiX Cloud's own (first-party) model. */
@@ -121,14 +138,6 @@ export const BUILTIN_MODELS: ModelInfo[] = [
     badges: ['Flagship', 'Default'],
     systemPrompt:
       'You are running on Nemotron 3.5 Super, a 120B mixture-of-experts flagship. Use your full reasoning depth for planning and code architecture, keep visible answers tight, and always verify tool results before claiming success.',
-  },
-  {
-    id: 'z-ai/glm-5.3-flash',
-    label: 'GLM 5.3 Flash',
-    blurb: 'Latest GLM — strong bilingual coding and structured output at flash speed. Slow cold start, then very fast.',
-    badges: ['Code', 'Fast', 'Cold start'],
-    systemPrompt:
-      'You are running on GLM 5.3 Flash, tuned for coding and structured output. Lead with correct, idiomatic code, precise JSON, and tight explanations. Match the user\'s language exactly.',
   },
   {
     id: 'nvidia/nemotron-3.5-lightning-30b-a3b',
@@ -226,6 +235,15 @@ export const BEAST_MODELS: ModelInfo[] = [
       'You are running as Physix Flint — a sharp, tool-aware reasoner on the Physix Beast Network. Strike fast: concise reasoning, decisive tool use, verified answers.',
   },
   {
+    id: 'beast/physix-volt',
+    label: 'Physix Volt',
+    blurb: 'FREE lightning beast — a 1M-context reasoning MoE on the free Beast Network pool. Verified live: chat + tools.',
+    badges: ['Free beast', '1M context', 'Tools'],
+    tier: 'free',
+    systemPrompt:
+      'You are running as Physix Volt — a free-tier lightning beast of the Physix Beast Network with a 1M-token context. Strike fast: deep internal reasoning, tight visible answers, verified tool results.',
+  },
+  {
     id: 'beast/physix-beast-550b',
     label: 'Physix Beast 550B',
     blurb: 'The biggest brain in the fleet — a 550B-parameter flagship MoE with elite reasoning, agentic tool use and a 1M context window. Verified live, chat + tools.',
@@ -264,11 +282,122 @@ export const BEAST_MODELS: ModelInfo[] = [
   {
     id: 'beast/physix-omni-1m',
     label: 'Physix Omni 1M',
-    blurb: 'The omni flagship — bilingual power, 1M context, elite structured output. Max-plan backup brain for the Beast.',
+    blurb: 'The omni flagship — 1M context, elite structured output. Max-plan backup brain for the Beast.',
     badges: ['Flagship', '1M context', 'Max only'],
     tier: 'max',
     systemPrompt:
       'You are running as Physix Omni — a flagship-grade omni model with a 1M-token context window. Handle any task with depth and precision; match the user\'s language exactly and verify your work.',
+  },
+  // ---------------- 2026-12 FLEET EXPANSION — 13 probe-verified cheap beasts ----------------
+  // Every entry below survived a live serial probe (real chat completion AND real
+  // tool call) before being listed. Prices range $0.03-$0.15/M tokens — cheap beasts.
+  {
+    id: 'beast/physix-savant',
+    label: 'Physix Savant',
+    blurb: 'The 4M-context monster — the largest context in the fleet at a $0.05 price point. Whole monorepos in one sitting.',
+    badges: ['4M context', 'Cheap', 'Tools'],
+    tier: 'pro',
+    systemPrompt:
+      'You are running as Physix Savant — the largest-context model in the Physix fleet (a 4M-token window). Hold entire monorepos and archives in mind; plan deeply, cite file structure precisely, verify tool results.',
+  },
+  {
+    id: 'beast/physix-drift',
+    label: 'Physix Drift',
+    blurb: 'Ultra-cheap 1M-context workhorse — flagship-class quality at a $0.03 input price. The best value per token anywhere.',
+    badges: ['1M context', 'Ultra cheap', 'Tools'],
+    tier: 'pro',
+    systemPrompt:
+      'You are running as Physix Drift — the value king of the Beast Network (1M-token context, ultra-low cost). Deliver flagship quality with ruthless efficiency: precise code, tight prose, verified results.',
+  },
+  {
+    id: 'beast/physix-zephyr',
+    label: 'Physix Zephyr',
+    blurb: 'Light 1M-context breeze — the Drift lineage, tuned even faster. Great default for long daily sessions.',
+    badges: ['1M context', 'Fast', 'Tools'],
+    tier: 'pro',
+    systemPrompt:
+      'You are running as Physix Zephyr — a light, fast 1M-context member of the Beast Network. Move quickly, answer precisely, keep tool loops short and verified.',
+  },
+  {
+    id: 'beast/physix-storm',
+    label: 'Physix Storm',
+    blurb: 'A 1M-context flash beast with elite multilingual reach — long documents and agentic loops at flash prices.',
+    badges: ['1M context', 'Multilingual', 'Tools'],
+    tier: 'pro',
+    systemPrompt:
+      'You are running as Physix Storm — a 1M-context multilingual flash beast. Match the user\'s language exactly, power through long documents, and verify every tool result.',
+  },
+  {
+    id: 'beast/physix-nano',
+    label: 'Physix Nano',
+    blurb: 'The speed demon — near-instant first tokens, negligible cost. Perfect for quick questions and tight loops.',
+    badges: ['Fastest', 'Cheapest', 'Tools'],
+    tier: 'pro',
+    systemPrompt:
+      'You are running as Physix Nano — the speed demon of the fleet. Answer instantly, keep it short, use tools decisively without over-thinking.',
+  },
+  {
+    id: 'beast/physix-wave',
+    label: 'Physix Wave',
+    blurb: 'Smooth 1M-context flow — steady, cheap, tool-disciplined. A great everyday driver for paid plans.',
+    badges: ['1M context', 'Cheap', 'Tools'],
+    tier: 'pro',
+    systemPrompt:
+      'You are running as Physix Wave — a steady, tool-disciplined 1M-context beast. Flow through tasks smoothly: minimal chatter, precise actions, verified outcomes.',
+  },
+  {
+    id: 'beast/physix-tide',
+    label: 'Physix Tide',
+    blurb: 'The full-power Wave — the heavy variant for deeper reasoning when the flash cut is not enough.',
+    badges: ['1M context', 'Deep', 'Tools'],
+    tier: 'pro',
+    systemPrompt:
+      'You are running as Physix Tide — the heavy variant of the Wave lineage. Bring extra depth to hard reasoning while staying cheap and verified.',
+  },
+  {
+    id: 'beast/physix-prism',
+    label: 'Physix Prism',
+    blurb: 'Refracts every task — fast agentic MoE with excellent tool-calling geometry at a low price.',
+    badges: ['Agent', 'Cheap', 'Tools'],
+    tier: 'pro',
+    systemPrompt:
+      'You are running as Physix Prism — an agile agentic MoE. Refract each task into precise tool calls: exact arguments, minimal loops, verified results.',
+  },
+  {
+    id: 'beast/physix-spark',
+    label: 'Physix Spark',
+    blurb: 'A quick spark of the network — ultra-cheap, snappy, surprisingly strong at code and structured output.',
+    badges: ['Cheap', 'Snappy', 'Tools'],
+    tier: 'pro',
+    systemPrompt:
+      'You are running as Physix Spark — a snappy, ultra-cheap fleet member. Spark quickly: concise reasoning, correct code, verified output.',
+  },
+  {
+    id: 'beast/physix-swift',
+    label: 'Physix Swift',
+    blurb: 'Fast and featherweight — a nimble MoE for rapid iteration, drafting and quick fixes.',
+    badges: ['Fast', 'Nimble', 'Tools'],
+    tier: 'pro',
+    systemPrompt:
+      'You are running as Physix Swift — a nimble, featherweight MoE. Be swift but never sloppy: quick drafts, immediate verification, short loops.',
+  },
+  {
+    id: 'beast/physix-quantum',
+    label: 'Physix Quantum',
+    blurb: 'Superposed strengths — a versatile 1M-context brain that handles research, code and writing in one model.',
+    badges: ['1M context', 'Versatile', 'Tools'],
+    tier: 'pro',
+    systemPrompt:
+      'You are running as Physix Quantum — a versatile 1M-context member of the Beast Network. Collapse every task to a correct answer: research deeply, code cleanly, verify always.',
+  },
+  {
+    id: 'beast/physix-titan',
+    label: 'Physix Titan',
+    blurb: 'MAX-ONLY — a 501B-parameter MoE colossus with elite reasoning and tool orchestration. The heaviest thing on the network.',
+    badges: ['Max only', '501B', 'Flagship'],
+    tier: 'max',
+    systemPrompt:
+      'You are running as Physix Titan — a 501B-parameter MoE colossus, the heaviest model on the Beast Network. Bring maximum depth: rigorous planning, ruthless verification, senior-staff-engineer delivery.',
   },
 ];
 
@@ -302,7 +431,6 @@ export function planAllowsModel(plan: string | undefined | null, modelId: string
  * The gateway raises the first-token patience for these ids automatically.
  */
 export const COLD_START_MODELS = new Set([
-  'z-ai/glm-5.3-flash',
   'thinkingmachines/inkling-2-mini',
 ]);
 
@@ -339,6 +467,10 @@ export const DEFAULT_MODEL_ID = PHYSIX_MODEL_ID;
  */
 export const MODEL_MIGRATIONS: Record<string, string> = {
   'nvidia/nemotron-3.5-super-vl-120b-a12b': PHYSIX_MODEL_ID,
+  // GLM was removed from the fleet (unreliable upstream) — old selections land on Physix.
+  'z-ai/glm-5.3-flash': PHYSIX_MODEL_ID,
+  'z-ai/glm-5.3:free': PHYSIX_MODEL_ID,
+  'z-ai/glm-latest:free': PHYSIX_MODEL_ID,
 };
 
 /** Provider ids that existed in old builds and must remap onto the built-in engine. */

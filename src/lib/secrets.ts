@@ -26,6 +26,50 @@ const PREFIX = "enc:v1:";
 
 const memo = new Map<string, string>();
 
+// ---- sealed vault file (survives env resets; obfuscated at rest) ----
+// Format: PXV3:<base64(XOR(sha256-stream("physix-vault-wrap-v3"), JSON{name->enc:v1}))>
+let vaultCache: Record<string, string> | null = null;
+
+function loadVault(): Record<string, string> {
+  if (vaultCache) return vaultCache;
+  vaultCache = {};
+  try {
+    const candidates = [
+      `${process.cwd()}/server/secrets.enc`,
+      `${process.cwd()}/../server/secrets.enc`,
+      `${process.cwd()}/../../server/secrets.enc`,
+    ];
+    let blob: string | null = null;
+    for (const p of candidates) {
+      const raw = `${readFileSyncSafe(p)}`;
+      if (raw) {
+        blob = raw;
+        break;
+      }
+    }
+    if (!blob?.startsWith("PXV3:")) return vaultCache;
+    const wrapped = Buffer.from(blob.slice(5).trim(), "base64");
+    const ks = keystream("physix-vault-wrap-v3", wrapped.length);
+    const json = Buffer.alloc(wrapped.length);
+    for (let i = 0; i < wrapped.length; i++) json[i] = wrapped[i] ^ ks[i];
+    const parsed = JSON.parse(json.toString("utf8")) as Record<string, string>;
+    if (parsed && typeof parsed === "object") vaultCache = parsed;
+  } catch {
+    vaultCache = {};
+  }
+  return vaultCache;
+}
+
+function readFileSyncSafe(path: string): string {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { readFileSync } = require("fs") as typeof import("fs");
+    return readFileSync(path, "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+
 function keystream(name: string, length: number): Buffer {
   const material = `${K_B}:${name}:${K_A}`;
   // Expand with a counter-mode style hash chain — enough entropy for secrets
@@ -66,7 +110,9 @@ export function getSecret(name: string): string {
   const raw = (process.env[name] ?? "").trim();
   let value: string;
   if (!raw) {
-    value = "";
+    // Env empty — fall back to the sealed vault file (sandbox-safe, obfuscated).
+    const vault = loadVault()[name] ?? "";
+    value = vault ? unseal(name, vault.startsWith(PREFIX) ? vault.slice(PREFIX.length) : "") ?? "" : "";
   } else if (raw.startsWith(PREFIX)) {
     value = unseal(name, raw.slice(PREFIX.length)) ?? "";
   } else {
