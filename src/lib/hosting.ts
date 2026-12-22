@@ -30,7 +30,7 @@ function mimeFor(name: string): string {
 
 const NOT_FOUND_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>404 — Android Agent Hosting</title>
 <style>body{background:#0a0a0a;color:#f2f2f0;font-family:system-ui;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0}
-.c{text-align:center;padding:2rem}h1{font-size:3rem;margin:0;color:#e0763c}p{color:#8f8d86}a{color:#e0763c}</style></head>
+.c{text-align:center;padding:2rem}h1{font-size:3rem;margin:0;color:#fafafa}p{color:#8f8d86}a{color:#fafafa}</style></head>
 <body><div class="c"><h1>404</h1><p>This page is not part of the published site.</p><p><a href="/">&larr; Android Agent</a></p></div></body></html>`;
 
 const SUSPENDED_HTML = NOT_FOUND_HTML.replace('This page is not part of the published site.', 'This site has been unpublished by its owner.');

@@ -29,7 +29,7 @@ export const DEFAULT_SETTINGS: ModelSettings = {
 };
 
 /** Legacy provider ids from old installs map onto the built-in cloud engine. */
-const VALID_PROVIDERS = new Set(["nvidia", "custom"]);
+const VALID_PROVIDERS = new Set(["nvidia", "openrouter", "custom"]);
 function migrateLegacySettings(raw: unknown): ModelSettings | null {
   if (!raw || typeof raw !== "object") {
     return { ...DEFAULT_SETTINGS };
@@ -111,6 +111,8 @@ export interface AuthUser {
   name: string | null;
   /** 'ADMIN' for the super admin — gates the admin panel entry. */
   role?: string;
+  /** FREE | PRO | MAX — gates Beast Network model access. */
+  plan?: string;
 }
 
 export type AuthStatus = 'loading' | 'authed' | 'guest';
@@ -140,6 +142,20 @@ async function parseAuthResponse(
     return (await res.json()) as { user: AuthUser | null; token?: string; error?: string };
   } catch {
     return { user: null };
+  }
+}
+
+/**
+ * Wipes the persisted active-conversation id whenever the ACCOUNT changes
+ * (sign-out, different sign-in). Without this, a new account on the same
+ * browser would restore the previous account's conversation — a foreign id
+ * that made every send 404 ("conversation not found").
+ */
+function clearLastConversation(): void {
+  try {
+    window.localStorage.removeItem("lastConversationId");
+  } catch {
+    /* storage unavailable */
   }
 }
 
@@ -181,6 +197,7 @@ export const useAuthStore = create<AuthStore>()((set) => ({
     const data = await parseAuthResponse(res);
     if (!res.ok || !data.user) throw new Error(data.error || 'Could not start Android Agent — try again');
     storeToken(data.token ?? null);
+    clearLastConversation();
     set({ user: data.user, status: 'authed' });
   },
   emailSignIn: async (email, password) => {
@@ -192,6 +209,7 @@ export const useAuthStore = create<AuthStore>()((set) => ({
     const data = await parseAuthResponse(res);
     if (!res.ok || !data.user) throw new Error(data.error || 'Wrong email or password');
     storeToken(data.token ?? null);
+    clearLastConversation();
     set({ user: data.user, status: 'authed' });
   },
   register: async (email, password, name) => {
@@ -203,6 +221,7 @@ export const useAuthStore = create<AuthStore>()((set) => ({
     const data = await parseAuthResponse(res);
     if (!res.ok || !data.user) throw new Error(data.error || 'Could not create your account');
     storeToken(data.token ?? null);
+    clearLastConversation();
     set({ user: data.user, status: 'authed' });
   },
   signOut: async () => {
@@ -211,6 +230,7 @@ export const useAuthStore = create<AuthStore>()((set) => ({
       headers: authHeaders(),
     }).catch(() => {});
     storeToken(null);
+    clearLastConversation();
     set({ user: null, status: "guest" });
   },
 }));
@@ -575,4 +595,9 @@ export async function runCodeAndLog(
     ui.setArtifactPanelOpen(true);
     return null;
   }
+}
+
+// Debug hook (harmless): lets tooling inspect auth state from the console.
+if (typeof window !== "undefined") {
+  (window as unknown as { __authStore?: AuthStore }).__authStore = useAuthStore;
 }

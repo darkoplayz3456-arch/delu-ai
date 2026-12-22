@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Clock,
   Cloud,
+  Crown,
   Loader2,
   LogOut,
   Pencil,
@@ -17,6 +18,7 @@ import {
   Plus,
   Search,
   Settings,
+  ShieldCheck,
   Smartphone,
   Trash2,
   Wand2,
@@ -142,16 +144,20 @@ export function Sidebar({
   activeId,
   onSelect,
   onNewChat,
+  onOpenAdmin,
 }: {
   activeId: string | null;
   onSelect: (id: string) => void;
   onNewChat: () => void;
+  onOpenAdmin?: () => void;
 }) {
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
   const setSettingsOpen = useUiStore((s) => s.setSettingsOpen);
   const setUsageOpen = useUiStore((s) => s.setCreditsOpen);
+  const setPlansOpen = useUiStore((s) => s.setPlansOpen);
+  const isAdmin = (user as (typeof user & { role?: string }) | null)?.role === "ADMIN";
   const usageSummary = useUsageStore((s) => s.summary);
   const loadUsage = useUsageStore((s) => s.load);
   const [renaming, setRenaming] = useState<ConversationSummary | null>(null);
@@ -268,14 +274,14 @@ export function Sidebar({
         animate="show"
       >
         <motion.span
-          className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#e0763c] to-[#b34d1f] shadow-sm"
+          className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#fafafa] to-[#a1a1aa] shadow-sm"
           initial={{ scale: 0.6, opacity: 0, rotate: -8 }}
           animate={{ scale: 1, opacity: 1, rotate: 0 }}
           transition={springPop}
           whileHover={{ scale: 1.1, rotate: -5 }}
           aria-hidden
         >
-          <Bot className="size-[18px] text-white" />
+          <Bot className="size-[18px] text-black" />
         </motion.span>
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-semibold leading-tight tracking-tight">
@@ -515,6 +521,22 @@ export function Sidebar({
                 <Activity className="size-4" aria-hidden />
                 Usage dashboard
               </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setPlansOpen(true)}>
+                <Crown className="size-4" aria-hidden />
+                Plans &amp; Beast Network
+              </DropdownMenuItem>
+              {isAdmin && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => onOpenAdmin?.()}
+                    className="text-primary focus:text-primary"
+                  >
+                    <ShieldCheck className="size-4" aria-hidden />
+                    Super Admin
+                  </DropdownMenuItem>
+                </>
+              )}
               {installEvt && (
                 <DropdownMenuItem onClick={() => void installApp()}>
                   <Smartphone className="size-4" aria-hidden />
@@ -547,7 +569,7 @@ export function Sidebar({
           </motion.div>
         </div>
         <motion.p className="pb-0.5 pt-1.5 text-center text-[10px] text-faint" variants={fadeIn}>
-          PhysiX Cloud · owned by Chauhan Muzammil
+          Built by Chauhan Muzammil
         </motion.p>
       </motion.div>
 

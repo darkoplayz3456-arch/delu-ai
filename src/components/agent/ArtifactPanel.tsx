@@ -866,7 +866,7 @@ const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
   ssr: false,
   loading: () => (
     <div className="flex h-full items-center justify-center">
-      <Loader2 className="size-5 animate-spin text-[#e0763c]" aria-hidden />
+      <Loader2 className="size-5 animate-spin text-[#fafafa]" aria-hidden />
     </div>
   ),
 });
@@ -902,7 +902,7 @@ function VmFileIcon({
   className?: string;
 }) {
   if (node.isDir) {
-    return <Folder className={cn(className, "text-[#e0763c]/90")} aria-hidden />;
+    return <Folder className={cn(className, "text-[#fafafa]/90")} aria-hidden />;
   }
   const kind = vmMediaKind({ path: node.path, mime: node.mime ?? undefined });
   if (kind === "image") return <ImageIcon className={cn(className, "text-[#d9a441]")} aria-hidden />;
@@ -979,7 +979,7 @@ function VmTreeRow({
           <span className="min-w-0 flex-1 truncate text-[#ececee]">{node.name}</span>
           <motion.span
             key={node.children.length}
-            initial={{ scale: 1.3, color: "#e0763c" }}
+            initial={{ scale: 1.3, color: "#fafafa" }}
             animate={{ scale: 1, color: "" }}
             transition={{ duration: 0.3 }}
             className="shrink-0 text-[10px] tabular-nums text-[#9d9da4]"
@@ -1059,7 +1059,7 @@ function VmTreeRow({
         <span
           className={cn(
             "min-w-0 flex-1 truncate",
-            isEditorFile ? "text-[#e0763c]" : "text-[#ececee]",
+            isEditorFile ? "text-[#fafafa]" : "text-[#ececee]",
           )}
         >
           {node.name}
@@ -1271,7 +1271,7 @@ function VmFilesToolbar({
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search files…"
-            className="h-7 border-[#26262a] bg-[#141416] pl-8 pr-7 font-mono text-xs text-[#ececee] placeholder:text-[#6b6b73] focus-visible:ring-[#e0763c]/50"
+            className="h-7 border-[#26262a] bg-[#141416] pl-8 pr-7 font-mono text-xs text-[#ececee] placeholder:text-[#6b6b73] focus-visible:ring-[#fafafa]/50"
             aria-label="Search workspace files"
           />
           {search && (
@@ -1327,7 +1327,7 @@ function VmFilesToolbar({
                     ? "folder path, e.g. src/components"
                     : "file path, e.g. src/app.js"
                 }
-                className="h-7 border-[#26262a] bg-[#141416] font-mono text-xs text-[#ececee] placeholder:text-[#6b6b73] focus-visible:ring-[#e0763c]/50"
+                className="h-7 border-[#26262a] bg-[#141416] font-mono text-xs text-[#ececee] placeholder:text-[#6b6b73] focus-visible:ring-[#fafafa]/50"
                 aria-label="New entry path"
               />
               <Button
@@ -1371,7 +1371,7 @@ function VmFilesToolbar({
             <motion.div
               className={cn(
                 "h-full rounded-full",
-                pct > 90 ? "bg-destructive" : "bg-[#e0763c]",
+                pct > 90 ? "bg-destructive" : "bg-[#fafafa]",
               )}
               initial={{ width: 0 }}
               animate={{ width: `${pct}%` }}
@@ -1980,7 +1980,7 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
 
   const loadingState = entries === null ? (
     <div className="flex justify-center py-8">
-      <Loader2 className="size-5 animate-spin text-[#e0763c]" aria-hidden />
+      <Loader2 className="size-5 animate-spin text-[#fafafa]" aria-hidden />
     </div>
   ) : null;
 
@@ -2022,7 +2022,7 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
             className="overflow-hidden border-b border-[#26262a] bg-[#141416]"
           >
             <div className="flex items-center gap-1.5 px-2.5 py-2">
-              <ArrowUpDown className="size-3.5 shrink-0 text-[#e0763c]" aria-hidden />
+              <ArrowUpDown className="size-3.5 shrink-0 text-[#fafafa]" aria-hidden />
               <Input
                 autoFocus
                 value={renaming.to}
@@ -2031,7 +2031,7 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
                   if (e.key === "Enter") void commitRename();
                   if (e.key === "Escape") setRenaming(null);
                 }}
-                className="h-7 border-[#26262a] bg-[#0d0d0f] font-mono text-xs text-[#ececee] focus-visible:ring-[#e0763c]/50"
+                className="h-7 border-[#26262a] bg-[#0d0d0f] font-mono text-xs text-[#ececee] focus-visible:ring-[#fafafa]/50"
                 aria-label="New path"
               />
               <Button
@@ -2086,7 +2086,7 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
               >
                 <X className="size-3.5" aria-hidden />
               </Button>
-              <FileCode className="size-3.5 shrink-0 text-[#e0763c]" aria-hidden />
+              <FileCode className="size-3.5 shrink-0 text-[#fafafa]" aria-hidden />
               <span className="min-w-0 flex-1 truncate font-mono text-xs text-[#ececee]">
                 {editorFile.path}
               </span>
@@ -2116,7 +2116,7 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
             <div className="min-h-0 flex-1 bg-[#141416]">
               {editorLoading ? (
                 <div className="flex h-full items-center justify-center">
-                  <Loader2 className="size-5 animate-spin text-[#e0763c]" aria-hidden />
+                  <Loader2 className="size-5 animate-spin text-[#fafafa]" aria-hidden />
                 </div>
               ) : (
                 <MonacoEditor
@@ -2136,7 +2136,7 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
                         "editor.foreground": "#d4d4d8",
                         "editorLineNumber.foreground": "#4a4a52",
                         "editorLineNumber.activeForeground": "#9d9da4",
-                        "editorCursor.foreground": "#e0763c",
+                        "editorCursor.foreground": "#fafafa",
                         "editor.selectionBackground": "#33333855",
                         "editor.lineHighlightBackground": "#1a1a1e",
                       },
@@ -2351,7 +2351,7 @@ const vmTerminalHistory: string[] = [];
 const TERM_XTERM = {
   background: "#0d0d0f",
   foreground: "#d4d4d8",
-  cursor: "#e0763c",
+  cursor: "#fafafa",
   cursorAccent: "#0d0d0f",
   selectionBackground: "#33333855",
   black: "#26262a",
@@ -2637,14 +2637,14 @@ function TerminalTab() {
   return (
     <div className="flex h-full flex-col bg-[#0a0a0b]">
       <div className="flex items-center gap-2 border-b border-[#26262a] px-3 py-2">
-        <SquareTerminal className="size-4 text-[#e0763c]" aria-hidden />
+        <SquareTerminal className="size-4 text-[#fafafa]" aria-hidden />
         <span className="text-sm font-semibold text-[#ececee]">Terminal</span>
         {vmStatus && (
           <span
             className={cn(
               "rounded-full border px-2 py-0.5 text-[10px] font-medium tracking-wide",
               vmStatus.mode === "cloud"
-                ? "border-[#e0763c]/40 bg-[#e0763c]/10 text-[#e0763c]"
+                ? "border-[#fafafa]/40 bg-[#fafafa]/10 text-[#fafafa]"
                 : "border-emerald-500/30 bg-emerald-500/10 text-emerald-500",
             )}
           >
@@ -2737,7 +2737,7 @@ function PreviewTab() {
   if (entries === null) {
     return (
       <div className="flex h-full items-center justify-center bg-[#0a0a0b]">
-        <Loader2 className="size-5 animate-spin text-[#e0763c]" aria-hidden />
+        <Loader2 className="size-5 animate-spin text-[#fafafa]" aria-hidden />
       </div>
     );
   }
@@ -2759,7 +2759,7 @@ function PreviewTab() {
     <div className="flex h-full flex-col bg-[#0a0a0b]">
       <div className="flex items-center gap-1.5 border-b border-[#26262a] px-2 py-1.5">
         <span className="flex h-7 min-w-0 items-center gap-1.5 rounded-md border border-[#26262a] bg-[#141416] px-2 font-mono text-xs text-[#ececee]">
-          <Globe className="size-3.5 shrink-0 text-[#e0763c]" aria-hidden />
+          <Globe className="size-3.5 shrink-0 text-[#fafafa]" aria-hidden />
           <span className="truncate">index.html</span>
         </span>
 
@@ -2821,7 +2821,7 @@ function PreviewTab() {
           <div className="relative h-full min-h-[320px] overflow-hidden rounded-lg border border-[#26262a] bg-white shadow-lg">
             {frameLoading && (
               <div className="absolute inset-0 flex items-center justify-center bg-[#141416]">
-                <Loader2 className="size-5 animate-spin text-[#e0763c]" aria-hidden />
+                <Loader2 className="size-5 animate-spin text-[#fafafa]" aria-hidden />
               </div>
             )}
             <iframe
@@ -3146,7 +3146,7 @@ function PortsTab() {
   if (!resolved) {
     return (
       <div className="flex h-full items-center justify-center bg-[#0a0a0b]">
-        <Loader2 className="size-5 animate-spin text-[#e0763c]" aria-hidden />
+        <Loader2 className="size-5 animate-spin text-[#fafafa]" aria-hidden />
       </div>
     );
   }
@@ -3171,7 +3171,7 @@ function PortsTab() {
 // ---------------------------------------------------------------------------
 
 const TAB_TRIGGER_CLASSES =
-  "h-10 min-w-0 flex-1 gap-1 rounded-none border-0 border-b-2 border-transparent bg-transparent px-2 text-[11px] font-medium text-[#9d9da4] shadow-none transition-colors hover:text-[#ececee] dark:text-[#9d9da4] dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-[#ececee] dark:data-[state=active]:border-[#e0763c] data-[state=active]:border-[#e0763c] data-[state=active]:bg-transparent data-[state=active]:text-[#ececee] data-[state=active]:shadow-none";
+  "h-10 min-w-0 flex-1 gap-1 rounded-none border-0 border-b-2 border-transparent bg-transparent px-2 text-[11px] font-medium text-[#9d9da4] shadow-none transition-colors hover:text-[#ececee] dark:text-[#9d9da4] dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-[#ececee] dark:data-[state=active]:border-[#fafafa] data-[state=active]:border-[#fafafa] data-[state=active]:bg-transparent data-[state=active]:text-[#ececee] data-[state=active]:shadow-none";
 
 export function ArtifactPanel({ attachments }: { attachments: AttachmentRef[] }) {
   const activeTab = useUiStore((s) => s.activeArtifactTab);

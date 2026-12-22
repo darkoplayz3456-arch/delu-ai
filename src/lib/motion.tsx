@@ -408,7 +408,7 @@ export function ShimmerBar({ className }: { className?: string }) {
   return (
     <div className={`relative h-[3px] w-full overflow-hidden rounded-full bg-white/8 ${className ?? ""}`} aria-hidden>
       <motion.div
-        className="absolute inset-y-0 w-1/3 rounded-full bg-gradient-to-r from-transparent via-[#e0763c] to-transparent"
+        className="absolute inset-y-0 w-1/3 rounded-full bg-gradient-to-r from-transparent via-[#fafafa] to-transparent"
         initial={{ x: "-120%" }}
         animate={{ x: "360%" }}
         transition={{ duration: 1.35, repeat: Infinity, ease: "easeInOut" }}

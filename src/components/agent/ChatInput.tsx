@@ -21,6 +21,7 @@ import {
   Globe,
   ImageIcon,
   Loader2,
+  Lock,
   Mic,
   MonitorDown,
   Plug,
@@ -47,8 +48,11 @@ import {
 import { cn } from "@/lib/utils";
 import { authHeaders } from "@/lib/auth-token";
 import {
+  ALL_MODELS,
   BUILTIN_MODELS,
+  BEAST_MODELS,
   MODEL_LABELS,
+  planAllowsModel,
   PROVIDER_BASE_URLS,
   PROVIDER_LABELS,
 } from "@/lib/models";
@@ -58,7 +62,7 @@ import {
   isAutoSpeakEnabled,
   stopSpeaking,
 } from "@/components/agent/voice-speak";
-import { useSettingsStore, useUiStore } from "@/lib/store";
+import { useAuthStore, useSettingsStore, useUiStore } from "@/lib/store";
 import type { AttachmentRef, CustomProvider } from "@/lib/types";
 import {
   fadeIn,
@@ -119,6 +123,8 @@ function ModelRow({
   blurb,
   badges,
   dimmed,
+  locked,
+  lockHint,
   onSelect,
 }: {
   active: boolean;
@@ -126,6 +132,8 @@ function ModelRow({
   blurb?: string;
   badges?: string[];
   dimmed?: boolean;
+  locked?: boolean;
+  lockHint?: string;
   onSelect: () => void;
 }) {
   return (
@@ -133,14 +141,14 @@ function ModelRow({
       onClick={onSelect}
       className={cn(
         "gap-2.5 rounded-xl px-2 py-2 outline-none transition-colors focus:bg-[#232327] focus:text-[#ececee]",
-        dimmed && "opacity-50",
+        (dimmed || locked) && "opacity-60",
       )}
     >
       <span
         aria-hidden
         className={cn(
           "mt-1.5 size-2 shrink-0 rounded-full",
-          active ? "bg-[#e0763c]" : "bg-[#333338]",
+          active ? "bg-[#fafafa]" : "bg-[#333338]",
         )}
       />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -156,7 +164,17 @@ function ModelRow({
           </span>
         )}
       </span>
-      {active && <Check className="size-4 shrink-0 text-[#ececee]" aria-hidden />}
+      {locked ? (
+        <span
+          className="flex shrink-0 items-center gap-1 rounded-full border border-amber-400/30 bg-amber-400/10 px-1.5 py-px text-[10px] font-semibold text-amber-300"
+          aria-label={`${lockHint ?? "Pro"} plan required`}
+        >
+          <Lock className="size-3" aria-hidden />
+          {lockHint ?? "Pro"}
+        </span>
+      ) : (
+        active && <Check className="size-4 shrink-0 text-[#ececee]" aria-hidden />
+      )}
     </DropdownMenuItem>
   );
 }
@@ -176,22 +194,34 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
   const settings = useSettingsStore((s) => s.settings);
   const setSettings = useSettingsStore((s) => s.setSettings);
   const customProviders = useSettingsStore((s) => s.customProviders);
+  const user = useAuthStore((s) => s.user);
+  const setPlansOpen = useUiStore((s) => s.setPlansOpen);
   const deepThink = settings.deepThink ?? true;
   // Animation-only UI state: drives the model-picker chevron rotation.
   const [menuOpen, setMenuOpen] = useState(false);
 
+  const activeInfo = ALL_MODELS.find((m) => m.id === settings.model);
   const activeLabel =
     MODEL_LABELS[settings.model] ??
     (settings.model ? settings.model.split("/").pop() || settings.model : "Physix Cloud Model");
   const isBuiltIn = settings.provider === "nvidia";
+  const isBeast = settings.provider === "openrouter";
+  // The super admin (role ADMIN) unlocks every model; everyone else is gated
+  // by their plan. planAllowsModel handles both.
+  const unlocked = (m: { id: string; tier?: "free" | "pro" | "max" }) =>
+    planAllowsModel(user?.plan, m.id, user?.role);
 
   const pickBuiltIn = (model: string) =>
     setSettings({ provider: "nvidia", model, baseUrl: PROVIDER_BASE_URLS.nvidia });
+  const pickBeast = (model: string) =>
+    setSettings({ provider: "openrouter", model, baseUrl: PROVIDER_BASE_URLS.openrouter, apiKey: "" });
   const pickCustom = (p: CustomProvider, model: string) =>
     setSettings({ provider: "custom", baseUrl: p.baseUrl, apiKey: p.apiKey, model });
   const activeCustom = customProviders.find(
     (p) => settings.provider === "custom" && p.baseUrl === settings.baseUrl,
   );
+
+  const tierBadge = activeInfo?.tier === "max" ? "Max" : activeInfo?.tier === "pro" ? "Pro" : "Free";
 
   return (
     <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
@@ -212,18 +242,18 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
             aria-hidden
             className={cn(
               "size-2 shrink-0 rounded-full",
-              isBuiltIn ? "bg-[#e0763c]" : "bg-[#9d9da4]",
+              isBuiltIn ? "bg-[#fafafa]" : isBeast ? "bg-amber-400" : "bg-[#9d9da4]",
             )}
           />
           <span className={cn("truncate text-[13px] font-medium", TEXT)}>{activeLabel}</span>
-          {isBuiltIn && (
+          {(isBuiltIn || isBeast) && (
             <span
               className={cn(
                 "shrink-0 rounded-full bg-[#26262a] px-2 text-[11px] font-medium leading-5",
-                TEXT_SECONDARY,
+                activeInfo?.tier === "pro" || activeInfo?.tier === "max" ? "text-amber-300" : TEXT_SECONDARY,
               )}
             >
-              Free
+              {tierBadge}
             </span>
           )}
           <motion.span
@@ -253,7 +283,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
         </div>
 
         <div className="oc-scroll max-h-80 overflow-y-auto">
-          {/* PhysiX Cloud — the free built-in engine (the only keyless source) */}
+          {/* PhysiX Cloud — the free built-in engine */}
           <SectionHeader title={PROVIDER_LABELS.nvidia} hint="Included free · no key needed" />
           {BUILTIN_MODELS.map((m) => (
             <ModelRow
@@ -265,6 +295,39 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
               onSelect={() => pickBuiltIn(m.id)}
             />
           ))}
+
+          {/* Beast Network — the plan-gated heavyweights (deployment key
+              powers them; locked rows open the Plans dialog on click). */}
+          <DropdownMenuSeparator className="bg-[#26262a]" />
+          <SectionHeader
+            title={PROVIDER_LABELS.openrouter}
+            hint="Powerful cheap beasts · no key needed"
+          />
+          {BEAST_MODELS.map((m) => {
+            const allowed = unlocked(m);
+            return (
+              <ModelRow
+                key={m.id}
+                active={isBeast && (settings.model || "") === m.id}
+                label={m.label}
+                blurb={m.blurb}
+                badges={m.badges}
+                locked={!allowed}
+                lockHint={m.tier === "max" ? "Max" : "Pro"}
+                onSelect={() => {
+                  if (!allowed) {
+                    setMenuOpen(false);
+                    setPlansOpen(true);
+                    toast.info(`${m.label} is a ${m.tier === "max" ? "Max" : "Pro"}-plan beast`, {
+                      description: "Upgrade in Plans to unlock the Beast Network.",
+                    });
+                    return;
+                  }
+                  pickBeast(m.id);
+                }}
+              />
+            );
+          })}
 
           {/* Custom providers the user connected themselves (already saved —
               no picker section for adding new ones here) */}
@@ -1032,7 +1095,7 @@ export function ChatInput({
             "group relative rounded-[24px] border bg-[#17171a] shadow-[0_8px_32px_-12px_rgba(0,0,0,0.6)] transition-all duration-200",
             BORDER_SUBTLE,
             "hover:border-[#333338] focus-within:border-[#333338]",
-            "focus-within:shadow-[0_0_0_1px_rgba(224,118,60,0.22),0_8px_32px_-12px_rgba(0,0,0,0.6)]",
+            "focus-within:shadow-[0_0_0_1px_rgba(236,236,238,0.18),0_8px_32px_-12px_rgba(0,0,0,0.6)]",
             dragging && "border-[#333338] bg-[#1a1a1d]",
           )}
           onDragOver={(e) => {
@@ -1350,7 +1413,7 @@ export function ChatInput({
                 onClick={doSend}
                 disabled={!canSend}
                 aria-label="Send message"
-                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#ececee] text-black shadow-md transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-[#e0763c]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#17171a] disabled:bg-[#26262a] disabled:text-[#6e6e76] disabled:shadow-none"
+                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#ececee] text-black shadow-md transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-[#fafafa]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#17171a] disabled:bg-[#26262a] disabled:text-[#6e6e76] disabled:shadow-none"
                 initial={{ rotate: canSend ? -12 : 0 }}
                 animate={{ rotate: 0, transition: springPop }}
                 whileHover={{ scale: 1.06 }}
@@ -1375,7 +1438,6 @@ export function ChatInput({
           className={cn("mt-2 text-center text-[11px]", TEXT_MUTED)}>
           PhysiX plans, researches the live web, visits and reads sites, runs
           commands in its VM and builds APK · EXE · JAR — then hosts the result.
-          Owned by Chauhan Muzammil.
         </motion.p>
       </div>
     </div>

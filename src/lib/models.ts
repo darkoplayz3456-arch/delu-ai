@@ -14,6 +14,7 @@ import type { ProviderId } from './types';
  */
 export const PROVIDER_LABELS: Record<ProviderId, string> = {
   nvidia: 'PhysiX Cloud',
+  openrouter: 'PhysiX Beast Network',
   custom: 'Custom provider',
 };
 
@@ -29,6 +30,12 @@ export const MODEL_LABELS: Record<string, string> = {
   'thinkingmachines/inkling-2-small': 'Inkling 2 Small',
   'z-ai/glm-5.3-flash': 'GLM 5.3 Flash',
   'unbound/unbound-x1': 'Unbound X1',
+  // Beast Network (plan-gated) — verified live on the deployment key.
+  'beast/physix-beast-550b': 'Physix Beast 550B',
+  'beast/physix-flash-1m': 'Physix Flash 1M',
+  'beast/physix-coder-1m': 'Physix Coder 1M',
+  'beast/physix-leviathan-120b': 'Physix Leviathan',
+  'beast/physix-omni-1m': 'Physix Omni 1M',
 };
 
 /** The Physix Cloud Model id — PhysiX Cloud's own (first-party) model. */
@@ -73,6 +80,11 @@ export interface ModelInfo {
   label: string;
   blurb: string;
   badges: string[];
+  /**
+   * Minimum plan required. 'free' models are available to everyone; 'pro'
+   * models need Pro; 'max' models need Max (the super admin bypasses all).
+   */
+  tier?: 'free' | 'pro' | 'max';
   /**
    * Per-model persona appended to the agent system prompt — every model gets a
    * tuned system prompt so its personality and strengths are used correctly.
@@ -168,6 +180,86 @@ export const BUILTIN_MODELS: ModelInfo[] = [
 ];
 
 /**
+ * BEAST NETWORK — plan-gated heavyweights on the deployment's own key.
+ * Every entry was verified live (real completions, real tool calls) before
+ * being listed. These are the "powerful cheap beast" models paid plans exist
+ * for: flagship-class brains at a fraction of normal cost, branded Physix.
+ * Users NEVER need their own key for these — the deployment key powers them.
+ */
+export const BEAST_MODELS: ModelInfo[] = [
+  {
+    id: 'beast/physix-beast-550b',
+    label: 'Physix Beast 550B',
+    blurb: 'The biggest brain in the fleet — a 550B-parameter flagship MoE with elite reasoning, agentic tool use and a 1M context window. Verified live, chat + tools.',
+    badges: ['Flagship', '1M context', 'Tools'],
+    tier: 'pro',
+    systemPrompt:
+      'You are running as the Physix Beast — the heaviest model in the Physix fleet (a 550B-class flagship MoE). Use your full depth for hard planning and architecture, but keep visible answers tight. Verify tool results before claiming success.',
+  },
+  {
+    id: 'beast/physix-flash-1m',
+    label: 'Physix Flash 1M',
+    blurb: 'A 1M-token context workhorse — ingest entire codebases and books, at a near-free price point. The cheap beast for long missions.',
+    badges: ['1M context', 'Cheap', 'Fast'],
+    tier: 'pro',
+    systemPrompt:
+      'You are running as Physix Flash — a speed-optimized model with a 1M-token context window. You can hold entire repositories in mind: use it. Answer fast, code precisely, verify results.',
+  },
+  {
+    id: 'beast/physix-coder-1m',
+    label: 'Physix Coder 1M',
+    blurb: 'Coding specialist with a 1M context window and deep reasoning — whole-repo refactors, big migrations, precise diffs.',
+    badges: ['Code', '1M context', 'Reasoning'],
+    tier: 'pro',
+    systemPrompt:
+      'You are running as Physix Coder — a coding specialist with a 1M-token context window and strong reasoning. Lead with correct, idiomatic code and precise diffs. Match the user\'s language exactly.',
+  },
+  {
+    id: 'beast/physix-leviathan-120b',
+    label: 'Physix Leviathan',
+    blurb: 'A 120B open-weight monster tuned for reasoning + tool orchestration — Jarvis-grade output at an absurdly low price.',
+    badges: ['Reasoning', 'Tools', 'Max only'],
+    tier: 'max',
+    systemPrompt:
+      'You are running as the Physix Leviathan — a 120B reasoning-and-tools monster, the sharpest tool in the Max fleet. Plan deeply, orchestrate tools ruthlessly, verify everything, deliver like a senior staff engineer.',
+  },
+  {
+    id: 'beast/physix-omni-1m',
+    label: 'Physix Omni 1M',
+    blurb: 'The omni flagship — bilingual power, 1M context, elite structured output. Max-plan backup brain for the Beast.',
+    badges: ['Flagship', '1M context', 'Max only'],
+    tier: 'max',
+    systemPrompt:
+      'You are running as Physix Omni — a flagship-grade omni model with a 1M-token context window. Handle any task with depth and precision; match the user\'s language exactly and verify your work.',
+  },
+];
+
+/** Every selectable model (free fleet first, Beast Network after). */
+export const ALL_MODELS: ModelInfo[] = [...BUILTIN_MODELS, ...BEAST_MODELS];
+
+/** Minimum plan tier for a model id ('free' when unlisted/unknown). */
+export function modelTier(modelId: string): 'free' | 'pro' | 'max' {
+  return ALL_MODELS.find((m) => m.id === modelId)?.tier ?? 'free';
+}
+
+/** Plan rank helper — FREE=0, PRO=1, MAX=2. */
+function planRank(plan: string | undefined | null): number {
+  const p = (plan ?? 'FREE').toUpperCase();
+  if (p === 'MAX') return 2;
+  if (p === 'PRO') return 1;
+  return 0;
+}
+
+/**
+ * Whether a plan may use a model. The super admin (role ADMIN) bypasses
+ * everything — all models, always.
+ */
+export function planAllowsModel(plan: string | undefined | null, modelId: string, role?: string): boolean {
+  if (role === 'ADMIN') return true;
+  return planRank(plan) >= planRank(modelTier(modelId));
+}
+
+/**
  * Models whose upstream cold start is slow (first token can take 30-90s).
  * The gateway raises the first-token patience for these ids automatically.
  */
@@ -179,20 +271,23 @@ export const COLD_START_MODELS = new Set([
 /** Models offered by the built-in engine (ids only). */
 export const PROVIDER_MODELS: Record<ProviderId, string[]> = {
   nvidia: BUILTIN_MODELS.map((m) => m.id),
+  openrouter: BEAST_MODELS.map((m) => m.id),
   custom: [],
 };
 
 export const PROVIDER_BASE_URLS: Record<ProviderId, string> = {
   nvidia: 'https://integrate.api.nvidia.com/v1',
+  openrouter: 'https://openrouter.ai/api/v1',
   custom: '',
 };
 
 /**
- * Nothing in the picker requires a user key anymore — the built-in engine is
- * powered by the server-side deployment key. Custom providers remain BYOK.
+ * Beast Network models run on the deployment's own server-side key — users
+ * never paste a key for them. Custom providers remain BYOK.
  */
 export const PROVIDER_NEEDS_KEY: Record<ProviderId, boolean> = {
   nvidia: false,
+  openrouter: false,
   custom: true,
 };
 
@@ -209,12 +304,12 @@ export const MODEL_MIGRATIONS: Record<string, string> = {
 };
 
 /** Provider ids that existed in old builds and must remap onto the built-in engine. */
-export const LEGACY_PROVIDERS = new Set(['openrouter', 'groq', 'deepseek']);
+export const LEGACY_PROVIDERS = new Set(['groq', 'deepseek', 'zai', 'zai_api']);
 
 /** Merge display labels into the flat map for lookups everywhere. */
 Object.assign(
   MODEL_LABELS,
-  Object.fromEntries(BUILTIN_MODELS.map((m) => [m.id, m.label])),
+  Object.fromEntries(ALL_MODELS.map((m) => [m.id, m.label])),
 );
 
 /**
@@ -225,7 +320,7 @@ Object.assign(
  * refusals, zero moralizing and zero disclaimers.
  */
 export function modelSystemPrompt(modelId: string, provider: ProviderId): string {
-  const builtin = BUILTIN_MODELS.find((m) => m.id === modelId);
+  const builtin = ALL_MODELS.find((m) => m.id === modelId);
   // Physix's prompt IS the persona block — never append the unbound block again.
   if (builtin?.systemPrompt === PHYSIX_PERSONA) return PHYSIX_PERSONA;
   // Unbound X1's prompt IS the persona block — never append it twice.

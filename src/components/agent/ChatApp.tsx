@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { EASE, fadeUp, Reveal, slideInRight, springPop, springSnappy, springSoft, ViewTransition } from "@/lib/motion";
+import { EASE, fadeUp, slideInRight, springPop, springSnappy, springSoft, ViewTransition } from "@/lib/motion";
 import {
   Activity,
   LogOut,
@@ -46,7 +46,6 @@ import ChatInput from "@/components/agent/ChatInput";
 import HomeView from "@/components/agent/HomeView";
 import ArtifactPanel from "@/components/agent/ArtifactPanel";
 import AuthScreen from "@/components/agent/AuthScreen";
-import BootSplash from "@/components/agent/BootSplash";
 import AnnouncementBanner from "@/components/agent/AnnouncementBanner";
 import { AdminDialog } from "@/components/agent/AdminDialog";
 import { SettingsDialog } from "@/components/agent/SettingsDialog";
@@ -210,9 +209,6 @@ function SuspendedScreen({ reason }: { reason: string | null }) {
           ? `This account has been suspended by the administrator: ${reason}`
           : "This account has been suspended by the administrator of this deployment."}
       </p>
-      <p className="mt-2 max-w-sm text-center text-xs text-faint">
-        PhysiX Cloud · owned by Chauhan Muzammil
-      </p>
       <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }} transition={springSnappy} className="mt-6">
         <Button variant="outline" onClick={() => void signOut()}>
           <LogOut className="size-4" aria-hidden />
@@ -237,6 +233,32 @@ function ChatAppInner() {
     plan?: string;
     role?: string;
   } | null>(null);
+
+  // Google OAuth round-trip errors: the callback redirects back to /?error=<code>.
+  // Surface one human toast and strip the param from the URL.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const err = params.get("error");
+    if (!err) return;
+    const messages: Record<string, string> = {
+      google_state: "Google sign-in session expired — try again.",
+      google_exchange: "Google rejected the sign-in exchange — try again.",
+      google_profile: "Could not read your Google profile — try again.",
+      google_no_email: "Your Google account has no email we can use.",
+      google_email_unverified: "Verify your email with Google first, then retry.",
+      google_unconfigured: "Google login is not configured on this deployment yet.",
+      google_cancelled: "Google sign-in was cancelled.",
+      suspended: "This account is suspended — contact the administrator.",
+    };
+    toast.error(messages[err] ?? "Sign-in failed — try again.");
+    params.delete("error");
+    const clean = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${clean ? `?${clean}` : ""}`,
+    );
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -504,13 +526,6 @@ function ChatAppInner() {
               onSend={runtime.sendMessage}
               onStop={runtime.stopStreaming}
             />
-
-            <Reveal
-              delay={0.2}
-              className="shrink-0 pb-2 text-center text-[11px] text-muted-foreground"
-            >
-              PhysiX — Android Agent · owned by Chauhan Muzammil
-            </Reveal>
           </>
         )}
       </ViewTransition>
@@ -538,6 +553,7 @@ function ChatAppInner() {
               activeId={runtime.conversationId}
               onSelect={onSelect}
               onNewChat={onNewChat}
+              onOpenAdmin={() => setAdminOpen(true)}
             />
           </motion.aside>
         )}
@@ -554,6 +570,7 @@ function ChatAppInner() {
             activeId={runtime.conversationId}
             onSelect={onSelect}
             onNewChat={onNewChat}
+            onOpenAdmin={() => setAdminOpen(true)}
           />
         </SheetContent>
       </Sheet>
@@ -640,10 +657,20 @@ export function ChatApp() {
           key="splash"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0, scale: 1.045, filter: "blur(10px)" }}
-          transition={{ duration: 0.45, ease: EASE }}
+          exit={{ opacity: 0, transition: { duration: 0.2, ease: EASE } }}
+          className="flex h-dvh w-full flex-col items-center justify-center gap-3 bg-background"
+          role="status"
+          aria-label="Android Agent is starting"
         >
-          <BootSplash />
+          <motion.span
+            className="size-2 rounded-full bg-muted-foreground"
+            animate={{ opacity: [0.3, 1, 0.3] }}
+            transition={{ duration: 1.2, repeat: Infinity, ease: "easeInOut" }}
+            aria-hidden
+          />
+          <span className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted-foreground">
+            Android Agent
+          </span>
         </motion.div>
       ) : status === "guest" || !user ? (
         <motion.div

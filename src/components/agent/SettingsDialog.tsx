@@ -203,7 +203,7 @@ function ModelSection({
               {p === "nvidia" && (
                 <span
                   aria-hidden
-                  className={cn("size-2 rounded-full", active ? "bg-[#e0763c]" : "bg-[#333338]")}
+                  className={cn("size-2 rounded-full", active ? "bg-[#fafafa]" : "bg-[#333338]")}
                 />
               )}
               {PROVIDER_LABELS[p]}
@@ -754,7 +754,7 @@ interface ProjectItem {
   updatedAt: string;
 }
 
-const PROJECT_COLORS = ["#e0763c", "#3b82f6", "#22c55e", "#a855f7", "#eab308", "#6e6e76"];
+const PROJECT_COLORS = ["#fafafa", "#3b82f6", "#22c55e", "#a855f7", "#eab308", "#6e6e76"];
 
 function ProjectsSection() {
   const [projects, setProjects] = useState<ProjectItem[] | null>(null);
@@ -1524,7 +1524,7 @@ function AccountSection() {
         <div className="flex items-center gap-2.5">
           <span
             aria-hidden
-            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#e0763c] to-[#b34d1f] text-sm font-semibold text-white"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#fafafa] to-[#a1a1aa] text-sm font-semibold text-black"
           >
             {displayName.charAt(0).toUpperCase()}
           </span>

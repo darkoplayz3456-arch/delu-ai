@@ -524,7 +524,6 @@ export function DocsDialog() {
                     <FileText className="size-3" aria-hidden />
                     Docs v2 · Android Agent
                   </span>
-                  <span>PhysiX Cloud · owned by Chauhan Muzammil</span>
                 </motion.div>
               </nav>
 

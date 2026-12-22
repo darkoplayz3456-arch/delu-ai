@@ -96,6 +96,7 @@ export function sanitizeProviderMessage(text: string): string {
 
 export const DEFAULT_BASE_URLS: Record<ProviderId, string> = {
   nvidia: 'https://integrate.api.nvidia.com/v1',
+  openrouter: 'https://openrouter.ai/api/v1',
   custom: '',
 };
 
@@ -321,6 +322,13 @@ async function openaiFamilyChat(
       }
     }
   }
+  if (settings.provider === 'openrouter') {
+    // Beast Network: cap runaway chain-of-thought and tag the app (OpenRouter
+    // attribution headers — optional but polite + enables leaderboards).
+    body.max_tokens = 16_384;
+    headers['HTTP-Referer'] = 'https://android-agent.vercel.app';
+    headers['X-Title'] = 'Android Agent';
+  }
 
   const res = await fetch(joinUrl(baseUrl, '/chat/completions'), {
     method: 'POST',
@@ -346,10 +354,18 @@ async function openaiFamilyChat(
  *  - Physix Cloud Model: PhysiX Cloud's "own" first-party model — the alias
  *    maps to the most capable healthy built-in engine. The persona keeps the
  *    identity as Physix; the alias never surfaces to the user.
+ *  - Beast Network models: plan-gated Physix-branded heavyweights riding the
+ *    deployment's OpenRouter key. Verified live (chat + tools) before listing.
  */
 const MODEL_ALIASES: Record<string, string> = {
   'unbound/unbound-x1': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   'physix/physix-cloud-1': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  // Beast Network → upstream ids (all verified with real calls)
+  'beast/physix-beast-550b': 'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'beast/physix-flash-1m': 'deepseek/deepseek-v4-flash-0731',
+  'beast/physix-coder-1m': 'qwen/qwen4-35b-a3b',
+  'beast/physix-leviathan-120b': 'openai/gpt-oss-120b',
+  'beast/physix-omni-1m': 'z-ai/glm-5.3:free',
 };
 
 function resolveModelAlias(model: string): string {
@@ -370,6 +386,19 @@ const FAILOVER_CHAIN: Record<string, string> = {
   'qwen/qwen4-35b-a3b': 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
 };
 
+/**
+ * Beast Network upstream ids fail over ACROSS providers: if OpenRouter's
+ * shared pool rate-limits (429 is common on :free ids), the request lands on
+ * a healthy PhysiX Cloud sibling so paid users never see an error wall.
+ */
+const BEAST_FAILOVER: Record<string, string> = {
+  'beast/physix-beast-550b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/physix-flash-1m': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/physix-coder-1m': 'qwen/qwen4-35b-a3b',
+  'beast/physix-leviathan-120b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/physix-omni-1m': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+};
+
 export async function providerChat(
   settings: ModelSettings,
   system: string,
@@ -384,7 +413,17 @@ export async function providerChat(
     // that happens before any token streams, transparently reroute to a
     // healthy sibling instead of showing the user an error wall.
     const degraded = e instanceof ProviderError && /DEGRADED function cannot be invoked/i.test(e.message);
-    const fallback = degraded ? FAILOVER_CHAIN[settings.model] : undefined;
+    // Beast Network also fails over on rate limits / overload — the shared
+    // :free pool 429s often and paid users must never see that.
+    const beastRateLimited =
+      settings.provider === 'openrouter' &&
+      e instanceof ProviderError &&
+      /rate.?limit|429|overloaded|temporarily/i.test(e.message);
+    const fallback = degraded
+      ? FAILOVER_CHAIN[settings.model]
+      : beastRateLimited
+        ? BEAST_FAILOVER[settings.model]
+        : undefined;
     if (fallback) {
       // Alias-aware labels: for persona models (Physix, Unbound) the notice
       // must NEVER name the underlying engine — keep it brand-level.
@@ -393,13 +432,19 @@ export async function providerChat(
         ? 'a healthy backup'
         : MODEL_LABELS[fallback] ?? fallback.split('/')[1] ?? fallback;
       callbacks.onFallbackNotice?.(`${fromLabel} is briefly unavailable — routed to ${toLabel} automatically.`);
-      return openaiFamilyChat(
-        { ...settings, model: fallback },
-        system,
-        messages,
-        tools,
-        callbacks,
-      );
+      const fallbackIsBeast = fallback.startsWith('beast/');
+      // Cross-provider failover swaps the credential too: Beast → Cloud must
+      // carry the deployment's NVIDIA key, not the OpenRouter one.
+      const fallbackSettings: ModelSettings = fallbackIsBeast
+        ? { ...settings, model: fallback, provider: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', apiKey: settings.apiKey || (process.env.OPENROUTER_API_KEY ?? '') }
+        : {
+            ...settings,
+            model: fallback,
+            provider: 'nvidia',
+            baseUrl: 'https://integrate.api.nvidia.com/v1',
+            apiKey: process.env.NVIDIA_API_KEY ?? '',
+          };
+      return openaiFamilyChat(fallbackSettings, system, messages, tools, callbacks);
     }
     throw e;
   }

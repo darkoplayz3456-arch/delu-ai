@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { streamChat, type StreamChatHandle, type StreamChatHandlers } from "@/lib/chat-client";
@@ -166,6 +166,16 @@ export function useAgentRuntime() {
   const setConv = useCallback((id: string | null) => {
     conversationIdRef.current = id;
     setConversationId(id);
+    // Persist the active chat so a real page reload (user pull-to-refresh,
+    // OS kill, browser restart) restores the SAME conversation instead of
+    // dropping the user back on the home screen. This pairs with the
+    // PwaRegister no-reload fix to make "chat reset" impossible.
+    try {
+      if (id) window.localStorage.setItem("lastConversationId", id);
+      else window.localStorage.removeItem("lastConversationId");
+    } catch {
+      /* storage unavailable */
+    }
   }, []);
 
   const setStreaming = useCallback((streaming: boolean) => {
@@ -177,9 +187,15 @@ export function useAgentRuntime() {
     setIsStreaming(streaming);
   }, [setIsStreaming]);
 
-  /** Fetches the authoritative conversation detail and applies it if still active. */
+  /**
+   * Fetches the authoritative conversation detail and applies it if still active.
+   * `resetOnFail` (boot-restore path): a dead/foreign conversation id (e.g. a
+   * localStorage id left by a DIFFERENT account that signed in on this browser)
+   * must reset the runtime to a fresh new-chat instead of leaving a poisoned
+   * conversationIdRef that makes POST /api/chat 404 forever.
+   */
   const refetchDetail = useCallback(
-    async (id: string) => {
+    async (id: string, opts?: { resetOnFail?: boolean }) => {
       try {
         const detail = await queryClient.fetchQuery({
           queryKey: ["conversation", id],
@@ -200,11 +216,21 @@ export function useAgentRuntime() {
         }
         return detail;
       } catch (err) {
+        if (opts?.resetOnFail) {
+          // Dead restore — silently start clean (never surface a toast for it).
+          if (conversationIdRef.current === id) {
+            setConv(null);
+            setTitle(null);
+            setMessages([]);
+            setIsLoading(false);
+          }
+          return null;
+        }
         toast.error(err instanceof Error ? err.message : "Failed to sync conversation");
         return null;
       }
     },
-    [queryClient],
+    [queryClient, setConv],
   );
 
   const newChat = useCallback(() => {
@@ -219,7 +245,7 @@ export function useAgentRuntime() {
   }, [setConv, setStreaming]);
 
   const selectConversation = useCallback(
-    async (id: string) => {
+    async (id: string, opts?: { resetOnFail?: boolean }) => {
       if (conversationIdRef.current === id && !isLoading) return;
       abortRef.current?.abort();
       abortRef.current = null;
@@ -227,11 +253,30 @@ export function useAgentRuntime() {
       setIsThinking(false);
       setIsLoading(true);
       setConv(id);
-      await refetchDetail(id);
+      await refetchDetail(id, opts);
       setIsLoading(false);
     },
     [isLoading, refetchDetail, setConv, setStreaming],
   );
+
+  // Boot-time restore: if the app was reloaded mid-chat, reopen the last
+  // active conversation automatically (runs once per mount). Deferred with a
+  // macrotask so the restore never races the first render.
+  const restoreTried = useRef(false);
+  useEffect(() => {
+    if (restoreTried.current) return;
+    restoreTried.current = true;
+    const t = setTimeout(() => {
+      let id: string | null = null;
+      try {
+        id = window.localStorage.getItem("lastConversationId");
+      } catch {
+        id = null;
+      }
+      if (id) void selectConversation(id, { resetOnFail: true });
+    }, 0);
+    return () => clearTimeout(t);
+  }, [selectConversation]);
 
   const stopStreaming = useCallback(() => {
     abortRef.current?.abort();

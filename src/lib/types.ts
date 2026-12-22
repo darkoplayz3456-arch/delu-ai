@@ -1,6 +1,6 @@
 // Shared types between client and server for the Agent app.
 
-export type ProviderId = 'nvidia' | 'custom';
+export type ProviderId = 'nvidia' | 'openrouter' | 'custom';
 
 export interface ModelSettings {
   provider: ProviderId;

@@ -28,6 +28,8 @@ export interface PlanDef {
   cadence: string;
   badge?: string;
   accent: string; // texture accent class
+  /** Card header artwork (AI-generated, lives in /images/plans). */
+  image: string;
   perks: string[];
   limits: { turns: number; sites: number };
 }
@@ -40,9 +42,11 @@ export const PLANS: PlanDef[] = [
     price: '$0',
     cadence: 'forever',
     accent: 'from-zinc-700/40 via-zinc-800/20 to-transparent',
+    image: '/images/plans/free.jpg',
     perks: [
       'Unlimited messages — usage tracked, never gated',
       '40 agent turns per run',
+      'PhysiX Cloud fleet: 10 free models (Nemotron 120B flagship, GLM 5.3, Qwen 4, Unbound X1...)',
       'Sandbox: JS + Python + npm/pip + shell',
       'Live web research + YouTube learning',
       '3 live hosted sites',
@@ -52,17 +56,20 @@ export const PLANS: PlanDef[] = [
   {
     id: 'PRO',
     name: 'Pro',
-    tagline: 'For daily builders',
+    tagline: 'Beast mode for daily builders',
     price: '$9.99',
     cadence: 'per month',
     badge: 'Most popular',
     accent: 'from-primary/30 via-primary/10 to-transparent',
+    image: '/images/plans/pro.jpg',
     perks: [
       'Everything in Free',
+      'BEAST NETWORK: Physix Beast 550B (flagship MoE, 1M context, verified tools)',
+      'Physix Flash 1M — entire-codebase context at a near-free price',
+      'Physix Coder 1M — whole-repo coding specialist',
       '60 agent turns per run — longer autonomous missions',
       'Multi-agent swarm (up to 4 sub-agents)',
-      '10 live hosted sites',
-      'Priority sandbox queue',
+      '10 live hosted sites · priority sandbox queue',
     ],
     limits: { turns: 60, sites: 10 },
   },
@@ -74,13 +81,14 @@ export const PLANS: PlanDef[] = [
     cadence: 'per month',
     badge: 'Full power',
     accent: 'from-emerald-500/25 via-emerald-500/10 to-transparent',
+    image: '/images/plans/max.jpg',
     perks: [
       'Everything in Pro',
+      'ALL Beast Network models: Physix Leviathan (120B reasoning monster) + Physix Omni 1M',
       '80 agent turns per run',
       'Multi-agent swarm (up to 8 sub-agents)',
       '25 live hosted sites',
-      'Early access to new agent skills',
-      'Founder badge',
+      'Early access to new agent skills · Founder badge',
     ],
     limits: { turns: 80, sites: 25 },
   },

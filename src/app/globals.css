@@ -79,14 +79,16 @@
   --border: #26262a;
   --input: #26262a;
   --ring: #333338;
-  /* brand accent — orange, reserved for brand moments */
-  --brand: #e0763c;
-  --brand-deep: #b34d1f;
+  /* brand accent — white/silver (neutral, bolt.new-style). Dark is the only
+     surface in this app (:root and .dark share identical dark values), so the
+     accent stays white in both scopes to keep contrast correct. */
+  --brand: #fafafa;
+  --brand-deep: #a1a1aa;
   --destructive: #e5484d;
-  --chart-1: #e0763c;
+  --chart-1: #fafafa;
   --chart-2: #9d9da4;
   --chart-3: #6e6e76;
-  --chart-4: #b34d1f;
+  --chart-4: #a1a1aa;
   --chart-5: #333338;
   /* sidebar */
   --sidebar: #101012;
@@ -120,13 +122,13 @@
   --border: #26262a;
   --input: #26262a;
   --ring: #333338;
-  --brand: #e0763c;
-  --brand-deep: #b34d1f;
+  --brand: #fafafa;
+  --brand-deep: #a1a1aa;
   --destructive: #e5484d;
-  --chart-1: #e0763c;
+  --chart-1: #fafafa;
   --chart-2: #9d9da4;
   --chart-3: #6e6e76;
-  --chart-4: #b34d1f;
+  --chart-4: #a1a1aa;
   --chart-5: #333338;
   --sidebar: #101012;
   --sidebar-foreground: #ececee;
@@ -225,7 +227,7 @@ body::after {
   background-size: 160px 160px;
 }
 
-/* ---- Ambient glow utilities (neutral; orange only on focused composer) ---- */
+/* ---- Ambient glow utilities (neutral) ---- */
 
 .glow-composer {
   box-shadow:
@@ -242,7 +244,7 @@ body::after {
   box-shadow: 0 12px 44px rgba(0, 0, 0, 0.5);
 }
 
-/* ---- Streaming cursor (brand orange — a small highlight) ---- */
+/* ---- Streaming cursor (white accent — a small highlight) ---- */
 
 .stream-cursor {
   display: inline-block;
@@ -533,7 +535,7 @@ body::after {
   inset: 0;
   pointer-events: none;
   background-image:
-    linear-gradient(rgba(224, 118, 60, 0.02), rgba(224, 118, 60, 0.02)),
+    linear-gradient(rgba(236, 236, 238, 0.02), rgba(236, 236, 238, 0.02)),
     repeating-linear-gradient(transparent 0 2px, rgba(0, 0, 0, 0.22) 2px 4px);
 }
 
@@ -549,18 +551,18 @@ body::after {
   will-change: transform;
 }
 .oc-orb {
-  background: radial-gradient(closest-side, rgba(224, 118, 60, 0.4), transparent 70%);
+  background: radial-gradient(closest-side, rgba(236, 236, 238, 0.3), transparent 70%);
 }
 .oc-orb-2 {
   background: radial-gradient(closest-side, rgba(157, 157, 164, 0.22), transparent 70%);
 }
 .oc-orb-3 {
-  background: radial-gradient(closest-side, rgba(179, 77, 31, 0.28), transparent 70%);
+  background: radial-gradient(closest-side, rgba(161, 161, 170, 0.25), transparent 70%);
 }
 
-/* Gradient headline text (restrained: white → brand → white). */
+/* Gradient headline text (restrained: white → silver → white). */
 .oc-gradient-text {
-  background: linear-gradient(90deg, #ececee, #e0763c, #ececee);
+  background: linear-gradient(90deg, #ececee, #a1a1aa, #ececee);
   background-size: 300% 100%;
   -webkit-background-clip: text;
   background-clip: text;

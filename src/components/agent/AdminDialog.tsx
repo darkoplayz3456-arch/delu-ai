@@ -124,7 +124,7 @@ const CARD = "border border-[#26262a] bg-[#1a1a1d]";
 
 const PLAN_PILL: Record<string, string> = {
   FREE: "border-[#333338] bg-[#26262a] text-[#9d9da4]",
-  PRO: "border-[#e0763c]/40 bg-[#e0763c]/15 text-[#e0763c]",
+  PRO: "border-[#fafafa]/40 bg-[#fafafa]/15 text-[#fafafa]",
   MAX: "border-emerald-500/40 bg-emerald-500/15 text-emerald-400",
 };
 
@@ -955,11 +955,11 @@ export function AdminDialog({ open, onOpenChange }: { open: boolean; onOpenChang
     () =>
       stats
         ? [
-            { icon: Users, label: "Users", value: stats.users, accent: "text-[#e0763c]" },
+            { icon: Users, label: "Users", value: stats.users, accent: "text-[#fafafa]" },
             { icon: Activity, label: "Active today", value: stats.activeToday, accent: "text-emerald-400" },
             { icon: MessagesSquare, label: "Conversations", value: stats.conversations },
             { icon: MessageSquare, label: "Messages", value: stats.messages },
-            { icon: Hourglass, label: "Tokens today", value: stats.tokensToday, format: fmtTokens, accent: "text-[#e0763c]" },
+            { icon: Hourglass, label: "Tokens today", value: stats.tokensToday, format: fmtTokens, accent: "text-[#fafafa]" },
             { icon: ShieldCheck, label: "Admins", value: stats.admins, accent: "text-sky-400" },
             { icon: Ban, label: "Suspended", value: stats.suspended, accent: "text-red-400" },
           ]
@@ -984,9 +984,9 @@ export function AdminDialog({ open, onOpenChange }: { open: boolean; onOpenChang
                   initial={{ scale: 0.6, opacity: 0, rotate: -8 }}
                   animate={{ scale: 1, opacity: 1, rotate: 0 }}
                   transition={springPop}
-                  className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#e0763c] to-[#b34d1f] shadow-sm"
+                  className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#fafafa] to-[#a1a1aa] shadow-sm"
                 >
-                  <ShieldCheck className="size-5 text-white" aria-hidden />
+                  <ShieldCheck className="size-5 text-black" aria-hidden />
                 </motion.span>
                 <div className="min-w-0 flex-1">
                   <h2 className={cn("flex items-center gap-2 text-base font-semibold", TEXT)}>
@@ -1013,7 +1013,7 @@ export function AdminDialog({ open, onOpenChange }: { open: boolean; onOpenChang
                     <TabsTrigger
                       key={id}
                       value={id}
-                      className="h-9 shrink-0 gap-1.5 rounded-none border-0 border-b-2 border-transparent bg-transparent px-3 text-[12.5px] font-medium text-[#9d9da4] shadow-none transition-colors hover:text-[#ececee] data-[state=active]:border-[#e0763c] data-[state=active]:bg-transparent data-[state=active]:text-[#ececee] data-[state=active]:shadow-none"
+                      className="h-9 shrink-0 gap-1.5 rounded-none border-0 border-b-2 border-transparent bg-transparent px-3 text-[12.5px] font-medium text-[#9d9da4] shadow-none transition-colors hover:text-[#ececee] data-[state=active]:border-[#fafafa] data-[state=active]:bg-transparent data-[state=active]:text-[#ececee] data-[state=active]:shadow-none"
                       aria-label={`${label} tab`}
                     >
                       <Icon className="size-3.5 shrink-0" aria-hidden />
@@ -1069,7 +1069,7 @@ export function AdminDialog({ open, onOpenChange }: { open: boolean; onOpenChang
                           </div>
                         )}
                         <p className={cn("mt-2.5 text-[11px]", TEXT_MUTED)}>
-                          PhysiX Cloud · owned by Chauhan Muzammil — {stats?.users ?? 0} accounts, {stats?.conversations ?? 0} conversations and counting.
+                          {stats?.users ?? 0} accounts, {stats?.conversations ?? 0} conversations and counting.
                         </p>
                       </motion.div>
                     </TabsContent>

@@ -4,7 +4,7 @@ import { getSessionUser } from '@/lib/auth';
 import { runAgent } from '@/lib/agent';
 import { toAttachmentRef } from '@/lib/files';
 import { ProviderError, sanitizeProviderMessage } from '@/lib/providers';
-import { DEFAULT_MODEL_ID } from '@/lib/models';
+import { DEFAULT_MODEL_ID, modelTier, planAllowsModel } from '@/lib/models';
 import { recordUsage } from '@/lib/usage';
 import { detectJailbreak, rateLimit, recordSecurityEvent, clientIpHash } from '@/lib/security';
 import type { AttachmentRef, ChatStreamEvent, ModelSettings, StoredMessage, ToolCallInfo } from '@/lib/types';
@@ -56,8 +56,11 @@ export async function POST(req: NextRequest) {
 
   const settingsRaw = body.settings ?? {};
   const NVIDIA_ENV_KEY = (process.env.NVIDIA_API_KEY ?? '').trim();
+  const OPENROUTER_ENV_KEY = (process.env.OPENROUTER_API_KEY ?? '').trim();
   let settings: ModelSettings = {
-    provider: (settingsRaw.provider as ModelSettings['provider']) === 'custom' ? 'custom' : 'nvidia',
+    provider: (['nvidia', 'openrouter', 'custom'] as string[]).includes(settingsRaw.provider as string)
+      ? (settingsRaw.provider as ModelSettings['provider'])
+      : 'nvidia',
     apiKey: settingsRaw.apiKey || '',
     baseUrl: settingsRaw.baseUrl || '',
     model: settingsRaw.model || '',
@@ -73,17 +76,32 @@ export async function POST(req: NextRequest) {
     settings = { ...settings, apiKey: NVIDIA_ENV_KEY, baseUrl: settings.baseUrl || 'https://integrate.api.nvidia.com/v1' };
   }
 
+  // Beast Network — the deployment key powers plan-gated models; users never
+  // paste a key for them.
+  if (settings.provider === 'openrouter') {
+    if (!OPENROUTER_ENV_KEY) {
+      return jsonError('The Beast Network is not configured on this deployment', 400);
+    }
+    settings = { ...settings, apiKey: settings.apiKey || OPENROUTER_ENV_KEY, baseUrl: settings.baseUrl || 'https://openrouter.ai/api/v1' };
+  }
+
+  // PLAN GATE — Beast Network models are the paid-plan perk. FREE accounts
+  // that somehow request one are downgraded to the free flagship with a clear
+  // notice; the super admin (role ADMIN) bypasses every gate. Role/plan come
+  // from the fresh DB row below (stateless session tokens don't carry role).
+  let upgradeNotice: string | undefined;
+
   // Legacy clients may still send removed providers — map them onto the
   // built-in cloud engine instead of erroring.
   const legacy = settingsRaw.provider as string;
-  if (legacy && !['nvidia', 'custom'].includes(legacy)) {
+  if (legacy && !['nvidia', 'openrouter', 'custom'].includes(legacy)) {
     settings = { ...settings, provider: 'nvidia', apiKey: settings.apiKey || NVIDIA_ENV_KEY, baseUrl: '', model: settings.model || DEFAULT_MODEL_ID };
   }
 
   if (settings.provider === 'custom' && !settings.baseUrl) {
     return jsonError('Base URL is required for custom providers', 400);
   }
-  if (settings.provider !== 'nvidia' && !settings.apiKey) {
+  if (settings.provider !== 'nvidia' && settings.provider !== 'openrouter' && !settings.apiKey) {
     return jsonError('API key is required for this provider (or switch back to the built-in engine)', 400);
   }
   if (!settings.model) {
@@ -112,9 +130,18 @@ export async function POST(req: NextRequest) {
   if (!resolved) return jsonError('Conversation not found — please start a new chat', 404);
 
   // Standing instructions: user-level (Settings) + project-level (this conversation's project).
-  const userRow = await db.user.findUnique({ where: { id: user.id }, select: { systemInstructions: true, suspended: true, suspendedReason: true } });
+  const userRow = await db.user.findUnique({ where: { id: user.id }, select: { systemInstructions: true, suspended: true, suspendedReason: true, role: true, plan: true } });
   if (userRow?.suspended) {
     return jsonError(`Your account is suspended: ${userRow.suspendedReason ?? 'contact the administrator'}`, 403);
+  }
+
+  if (!planAllowsModel(userRow?.plan ?? user.plan, settings.model, userRow?.role)) {
+    const tier = modelTier(settings.model);
+    settings = { ...settings, provider: 'nvidia', apiKey: NVIDIA_ENV_KEY, baseUrl: 'https://integrate.api.nvidia.com/v1', model: DEFAULT_MODEL_ID };
+    upgradeNotice =
+      tier === 'max'
+        ? 'That model is reserved for the Max plan — routed to the free flagship instead. Upgrade in Plans.'
+        : 'That model is a Pro-plan beast — routed to the free flagship instead. Upgrade in Plans.';
   }
 
   // Load attachment records
@@ -198,6 +225,8 @@ export async function POST(req: NextRequest) {
         assistantMessageId: assistantMessage.id,
       });
       if (titleUpdated) send({ type: 'title', title: titleUpdated });
+      // Plan-gate downgrade notice.
+      if (upgradeNotice) send({ type: 'notice', message: upgradeNotice });
 
       // SSE heartbeat: comment frames every 15s keep proxies/browsers from
       // killing the connection during long silent tool runs (installs, builds).

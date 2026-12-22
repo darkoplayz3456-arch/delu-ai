@@ -96,22 +96,34 @@ function PlanCard({
       </div>
 
       <div className="relative flex h-full flex-col">
-        {/* Fixed-height badge slot keeps the three cards aligned */}
-        <div className="mb-3 h-5">
+        {/* Card artwork header — AI-generated per-plan visual */}
+        <motion.div
+          className="relative -mx-5 -mt-5 mb-3 h-32 overflow-hidden rounded-t-2xl border-b bg-muted"
+          initial={{ opacity: 0, scale: 1.06 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.55, ease: EASE, delay: Math.min(index * 0.07, 0.35) }}
+        >
+          <img
+            src={plan.image}
+            alt={`${plan.name} plan artwork`}
+            className="size-full object-cover"
+            loading="lazy"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-card via-card/30 to-transparent" />
           {plan.badge && (
             <motion.span
               initial={{ scale: 0.5, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               transition={{ ...springPop, delay: 0.2 + Math.min(index * 0.07, 0.35) }}
               className={cn(
-                "inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                "absolute right-3 top-3 inline-flex items-center rounded-full border bg-background/80 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide backdrop-blur",
                 BADGE_TONE[plan.id],
               )}
             >
               {plan.badge}
             </motion.span>
           )}
-        </div>
+        </motion.div>
 
         <p className="text-sm font-semibold">{plan.name}</p>
         <p className="mt-0.5 text-xs text-muted-foreground">{plan.tagline}</p>
@@ -215,8 +227,8 @@ export function PlansDialog() {
               Plans &amp; autonomy
             </DialogTitle>
             <DialogDescription>
-              Every plan unlocks more agent autonomy on Android Agent — this personal deployment
-              runs on the owner&apos;s PhysiX Cloud infrastructure.
+              Every plan unlocks more agent autonomy — bigger models, longer runs, more hosted
+              sites. The Beast Network heavyweights are the paid-plan perk.
             </DialogDescription>
           </DialogHeader>
         </motion.div>
@@ -236,22 +248,12 @@ export function PlansDialog() {
         >
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
           <p className="text-xs leading-relaxed text-muted-foreground">
-            Plan changes are managed by the administrator — there is no self-serve checkout on this
-            deployment.
+            Plan changes are managed by the administrator — there is no self-serve checkout.
             {isAdmin
               ? " As the super admin you can change any user's plan from User menu → Super Admin → Users."
-              : " Ask the owner (Chauhan Muzammil) to adjust your plan from the admin panel."}
+              : " Ask the administrator to adjust your plan from the admin panel."}
           </p>
         </motion.div>
-
-        <motion.p
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, delay: 0.55, ease: EASE }}
-          className="text-center text-[11px] text-muted-foreground"
-        >
-          PhysiX Cloud is owned by Chauhan Muzammil · informational only, no payments.
-        </motion.p>
       </DialogContent>
     </Dialog>
   );

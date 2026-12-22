@@ -563,7 +563,9 @@ export function AuthScreen() {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
                   autoComplete={emailSubmode === "login" ? "current-password" : "new-password"}
-                  minLength={6}
+                  // NOTE: no minLength on sign-in — the operator's password is
+                  // whatever it is (e.g. the 5-char owner password). Registration
+                  // enforces its own 6+ check in the submit handler below.
                   required
                 />
                 {emailSubmode === "register" && (
@@ -632,7 +634,6 @@ export function AuthScreen() {
           >
             Terms &amp; Conditions
           </button>
-          <p className="text-[10px] text-faint">PhysiX Cloud is owned by Chauhan Muzammil</p>
         </motion.div>
       </motion.div>
 
