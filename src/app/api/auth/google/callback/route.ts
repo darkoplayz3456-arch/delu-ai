@@ -10,6 +10,7 @@ import {
   sessionCookieOptions,
 } from '@/lib/auth';
 import { clientIpHash, recordSecurityEvent } from '@/lib/security';
+import { getSecret } from '@/lib/secrets';
 
 export const runtime = 'nodejs';
 
@@ -81,8 +82,8 @@ export async function GET(req: NextRequest) {
       return failRedirect(req, 'google_state');
     }
 
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    const clientId = getSecret('GOOGLE_CLIENT_ID');
+    const clientSecret = getSecret('GOOGLE_CLIENT_SECRET');
     if (!clientId || !clientSecret) {
       return failRedirect(req, 'google_unconfigured');
     }

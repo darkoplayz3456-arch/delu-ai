@@ -3,6 +3,7 @@ import { gzipSync, gunzipSync } from 'zlib'
 import { existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import { put as blobPut, list as blobList, get as blobGet } from '@vercel/blob'
 import type { PrismaClient } from '@prisma/client'
+import { getSecret } from './secrets';
 
 /**
  * Durable SQLite over GitHub (primary) with Vercel Blob fallback — how the
@@ -31,7 +32,7 @@ const SYNC_INTERVAL_MS = 15_000
 
 function ghConfig(): { repo: string; token: string } | null {
   const repo = (process.env.GITHUB_DB_REPO ?? '').trim()
-  const token = (process.env.GITHUB_TOKEN ?? '').trim()
+  const token = getSecret('GITHUB_TOKEN')
   if (!repo || !token) return null
   return { repo, token }
 }

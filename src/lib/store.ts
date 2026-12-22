@@ -3,8 +3,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { CustomProvider, ModelSettings, SandboxResult } from "@/lib/types";
-import { authHeaders, storeToken } from "@/lib/auth-token";
-import { getDeviceId, getSavedName } from "@/lib/device";
+import { authHeaders, hasStoredToken, storeToken } from "@/lib/auth-token";
 import { BUILTIN_MODELS, DEFAULT_MODEL_ID, MODEL_MIGRATIONS } from "@/lib/models";
 
 // ---------------------------------------------------------------------------
@@ -117,17 +116,10 @@ export interface AuthUser {
 
 export type AuthStatus = 'loading' | 'authed' | 'guest';
 
-/** Device users have a synthetic email (device-…@delu.local) — never show it. */
-export function isDeviceEmail(email: string | null | undefined): boolean {
-  return !!email && email.endsWith('@delu.local');
-}
-
 interface AuthStore {
   user: AuthUser | null;
   status: AuthStatus;
   load: () => Promise<void>;
-  /** Instant device sign-in — no email/OTP/password anywhere. */
-  deviceSignIn: (name?: string) => Promise<void>;
   /** Private account sign-in with email + password. */
   emailSignIn: (email: string, password: string) => Promise<void>;
   /** Create a private email + password account. */
@@ -173,32 +165,26 @@ export const useAuthStore = create<AuthStore>()((set) => ({
         set({ user: data.user, status: "authed" });
         return;
       }
-      // Dead session (expired cookie, evicted token, Safari 7-day cap) — heal
-      // silently when the device identity is still in storage, so the user
-      // never lands on the auth screen out of nowhere.
-      if (await trySilentReauth()) {
-        const healed = useAuthStore.getState().user;
-        set({ user: healed, status: healed ? "authed" : "guest" });
-        return;
-      }
       set({ user: null, status: "guest" });
     } catch {
+      // Transient network error during boot — if a session token is still in
+      // storage, retry once before showing the guest state (never logs a
+      // signed-in user out because of one flaky request).
+      if (hasStoredToken()) {
+        await new Promise((r) => setTimeout(r, 700));
+        try {
+          const res = await fetch("/api/auth/me", { cache: "no-store", headers: authHeaders() });
+          const data = await parseAuthResponse(res);
+          if (data.user) {
+            set({ user: data.user, status: "authed" });
+            return;
+          }
+        } catch {
+          /* fall through to guest */
+        }
+      }
       set({ user: null, status: "guest" });
     }
-  },
-  deviceSignIn: async (name) => {
-    const deviceId = getDeviceId();
-    if (!deviceId) throw new Error('Storage unavailable — enable localStorage and retry');
-    const res = await fetch('/api/auth/device', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deviceId, name }),
-    });
-    const data = await parseAuthResponse(res);
-    if (!res.ok || !data.user) throw new Error(data.error || 'Could not start Android Agent — try again');
-    storeToken(data.token ?? null);
-    clearLastConversation();
-    set({ user: data.user, status: 'authed' });
   },
   emailSignIn: async (email, password) => {
     const res = await fetch('/api/auth/login', {
@@ -236,21 +222,19 @@ export const useAuthStore = create<AuthStore>()((set) => ({
 }));
 
 /**
- * Silent re-auth — the fix for the intermittent "sign in error" and
- * "Could not start a new conversation" failures: whenever a 401 hits but the
- * anonymous device identity is still in storage, transparently sign in again
- * (one POST) and keep going. The user is never shown a dead session.
+ * Session healing — 401 recovery for ALREADY-SIGNED-IN users only.
+ * Physix Cloud requires a real account: there is deliberately NO anonymous
+ * device sign-in any more. If a request 401s but a session token is still in
+ * storage, re-validate it once (the signed token may have raced a DB sync);
+ * if the token is truly dead, the user is shown the sign-in screen. No
+ * account is ever created silently.
  */
 export async function trySilentReauth(): Promise<boolean> {
   const st = useAuthStore.getState();
   if (st.user) return true;
-  if (st.status === "loading") {
-    // An in-flight boot load may be about to resolve — give it a beat first.
-    await new Promise((r) => setTimeout(r, 400));
-    if (useAuthStore.getState().user) return true;
-  }
+  if (!hasStoredToken()) return false;
   try {
-    await useAuthStore.getState().deviceSignIn(getSavedName() ?? undefined);
+    await useAuthStore.getState().load();
     return !!useAuthStore.getState().user;
   } catch {
     return false;
@@ -599,5 +583,5 @@ export async function runCodeAndLog(
 
 // Debug hook (harmless): lets tooling inspect auth state from the console.
 if (typeof window !== "undefined") {
-  (window as unknown as { __authStore?: AuthStore }).__authStore = useAuthStore;
+  (window as unknown as { __authStore?: unknown }).__authStore = useAuthStore;
 }

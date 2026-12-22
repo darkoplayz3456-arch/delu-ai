@@ -1,5 +1,6 @@
 import { randomBytes } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { getSecret } from '@/lib/secrets';
 
 export const runtime = 'nodejs';
 
@@ -22,7 +23,7 @@ function googleRedirectUri(req: NextRequest): string {
 }
 
 function isGoogleConfigured(): boolean {
-  return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+  return Boolean(getSecret('GOOGLE_CLIENT_ID') && getSecret('GOOGLE_CLIENT_SECRET'));
 }
 
 /* GET /api/auth/google — starts the Google OAuth flow.
@@ -52,7 +53,7 @@ export async function GET(req: NextRequest) {
 
   const state = randomBytes(16).toString('hex');
   const authorizeUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-  authorizeUrl.searchParams.set('client_id', process.env.GOOGLE_CLIENT_ID as string);
+  authorizeUrl.searchParams.set('client_id', getSecret('GOOGLE_CLIENT_ID'));
   authorizeUrl.searchParams.set('redirect_uri', redirectUri);
   authorizeUrl.searchParams.set('response_type', 'code');
   authorizeUrl.searchParams.set('scope', 'openid email profile');

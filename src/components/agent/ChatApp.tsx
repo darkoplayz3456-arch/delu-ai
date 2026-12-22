@@ -39,13 +39,14 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { authHeaders } from "@/lib/auth-token";
 import type { AttachmentRef } from "@/lib/types";
-import { useAuthStore, useUsageStore, useUiStore, isDeviceEmail } from "@/lib/store";
+import { useAuthStore, useUsageStore, useUiStore } from "@/lib/store";
 import Sidebar, { ThemeToggle } from "@/components/agent/Sidebar";
 import ChatMessages from "@/components/agent/ChatMessages";
 import ChatInput from "@/components/agent/ChatInput";
 import HomeView from "@/components/agent/HomeView";
 import ArtifactPanel from "@/components/agent/ArtifactPanel";
 import AuthScreen from "@/components/agent/AuthScreen";
+import LandingView from "@/components/agent/LandingView";
 import AnnouncementBanner from "@/components/agent/AnnouncementBanner";
 import { AdminDialog } from "@/components/agent/AdminDialog";
 import { SettingsDialog } from "@/components/agent/SettingsDialog";
@@ -110,7 +111,7 @@ function UserMenu({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
             <span className="flex items-center gap-1.5 truncate text-sm font-medium">
               {displayName}
             </span>
-            {user?.email && !isDeviceEmail(user.email) && (
+            {user?.email && (
               <span className="truncate text-xs font-normal text-muted-foreground">
                 {user.email}
               </span>
@@ -645,14 +646,52 @@ export function ChatApp() {
   const status = useAuthStore((s) => s.status);
   const user = useAuthStore((s) => s.user);
   const load = useAuthStore((s) => s.load);
+  // Beginners land on the marketing page first — the app is one click away.
+  // `stageOverride` is ONLY set by user actions ("Get started" / "← back"),
+  // and the effective view is derived from it + auth status. No sync effects.
+  const [stageOverride, setStageOverride] = useState<"auth" | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      return window.sessionStorage.getItem("physix-stage") === "auth" ? "auth" : null;
+    } catch {
+      return null;
+    }
+  });
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  const enterAuth = () => {
+    setStageOverride("auth");
+    try {
+      window.sessionStorage.setItem("physix-stage", "auth");
+    } catch {
+      /* storage unavailable */
+    }
+  };
+
+  const backToLanding = () => {
+    setStageOverride(null);
+    try {
+      window.sessionStorage.removeItem("physix-stage");
+    } catch {
+      /* storage unavailable */
+    }
+  };
+
+  const view =
+    status === "loading"
+      ? "splash"
+      : status === "authed" && user
+        ? "app"
+        : stageOverride === "auth"
+          ? "auth"
+          : "landing";
+
   return (
     <AnimatePresence mode="wait" initial={false}>
-      {status === "loading" ? (
+      {view === "splash" ? (
         <motion.div
           key="splash"
           initial={{ opacity: 0 }}
@@ -672,7 +711,16 @@ export function ChatApp() {
             Android Agent
           </span>
         </motion.div>
-      ) : status === "guest" || !user ? (
+      ) : view === "landing" ? (
+        <motion.div
+          key="landing"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, transition: { duration: 0.25, ease: EASE } }}
+        >
+          <LandingView onGetStarted={enterAuth} />
+        </motion.div>
+      ) : view === "auth" ? (
         <motion.div
           key="auth"
           initial={{ opacity: 0, y: 10 }}
@@ -680,11 +728,11 @@ export function ChatApp() {
           exit={{ opacity: 0, y: -10 }}
           transition={{ duration: 0.25 }}
         >
-          <AuthScreen />
+          <AuthScreen onBackToLanding={backToLanding} />
         </motion.div>
       ) : (
         <motion.div
-          key={`app-${user.id}`}
+          key={`app-${user?.id ?? "anon"}`}
           initial={{ opacity: 0, y: 14, filter: "blur(6px)" }}
           animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
           exit={{ opacity: 0 }}

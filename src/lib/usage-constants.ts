@@ -46,7 +46,8 @@ export const PLANS: PlanDef[] = [
     perks: [
       'Unlimited messages — usage tracked, never gated',
       '40 agent turns per run',
-      'PhysiX Cloud fleet: 10 free models (Nemotron 120B flagship, GLM 5.3, Qwen 4, Unbound X1...)',
+      'FREE BEASTS: Nemotron 3 Ultra 550B (1M context) + Physix Beast 1M, Agent-X and Flint from the Beast Network',
+      'PhysiX Cloud fleet: GLM 5.3 Flash, Qwen 4, Nemotron 120B Super, Unbound X1 and more',
       'Sandbox: JS + Python + npm/pip + shell',
       'Live web research + YouTube learning',
       '3 live hosted sites',

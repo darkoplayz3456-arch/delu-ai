@@ -1,8 +1,9 @@
 // TEMP shared decrypt helper (mirrors dbsync.ts decryptDb without side effects).
 import { createDecipheriv, scryptSync } from 'crypto'
+import { getSecret } from './secrets';
 
 function deriveKey(): Buffer {
-  const secret = process.env.ENCRYPTION_SECRET ?? 'physix-local-dev-secret'
+  const secret = getSecret('ENCRYPTION_SECRET') || 'physix-local-dev-secret'
   return scryptSync(secret, 'physix-db-v1-salt', 32)
 }
 

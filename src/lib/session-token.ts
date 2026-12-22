@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'crypto';
+import { getSecret } from './secrets';
 
 /**
  * Stateless session tokens — the fix for the "sometimes sign-in error /
@@ -28,7 +29,7 @@ export interface SessionPayload {
 }
 
 function secretKey(): string {
-  return process.env.ENCRYPTION_SECRET ?? 'physix-local-dev-secret';
+  return getSecret('ENCRYPTION_SECRET') || 'physix-local-dev-secret';
 }
 
 function b64url(input: Buffer | string): string {

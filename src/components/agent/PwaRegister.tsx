@@ -35,12 +35,27 @@ export function PwaRegister() {
         .then((reg) => {
           // A waiting worker activates immediately (see sw.js skipWaiting) so
           // deploys propagate on their own — but we NEVER reload the page.
+          // Extra guard: while a response is streaming (or a chat is open),
+          // SKIP_WAITING is deferred to the next update ping so activation
+          // can never land mid-conversation even if timing shifts.
           reg.addEventListener("updatefound", () => {
             const next = reg.installing;
             if (!next) return;
             next.addEventListener("statechange", () => {
               if (next.state === "installed" && navigator.serviceWorker.controller) {
-                next.postMessage("SKIP_WAITING");
+                const streaming = Boolean(
+                  (window as typeof window & { __physixRuntime?: { streaming?: boolean } }).__physixRuntime?.streaming,
+                );
+                const chatting = (() => {
+                  try {
+                    return Boolean(window.localStorage.getItem("lastConversationId"));
+                  } catch {
+                    return false;
+                  }
+                })();
+                if (!streaming) next.postMessage("SKIP_WAITING");
+                else if (!chatting) setTimeout(() => next.postMessage("SKIP_WAITING"), 4_000);
+                // streaming + chatting: the next reg.update() ping retries.
               }
             });
           });

@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import path from 'path';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { db, flushDbNow } from './db';
+import { getSecret } from './secrets';
 
 /* ============================================================================
  * Security helpers: in-memory rate limiting, security-event telemetry,
@@ -121,7 +122,7 @@ export function clientIpHash(req: Request): string {
     const fwd = req.headers.get('x-forwarded-for') ?? '';
     const first = fwd.split(',')[0]?.trim() || req.headers.get('x-real-ip') || '';
     if (!first) return 'unknown';
-    const salt = process.env.ENCRYPTION_SECRET ?? 'physix-local-dev-secret';
+    const salt = getSecret('ENCRYPTION_SECRET') || 'physix-local-dev-secret';
     return createHash('sha256').update(`${salt}:${first}`).digest('hex').slice(0, 16);
   } catch {
     return 'unknown';

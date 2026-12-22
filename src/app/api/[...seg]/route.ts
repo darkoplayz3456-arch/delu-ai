@@ -86,86 +86,23 @@ export const maxDuration = 300;
  * ========================================================================== */
 
 /* ---------------------------------------------------------------------------
- * Merged handler: POST /api/auth/device
+ * Merged handler: POST /api/auth/device — REMOVED (sign-in is required).
  * ------------------------------------------------------------------------- */
-interface DeviceBody {
-  deviceId?: string;
-  name?: string;
-}
-
-function sanitizeDeviceId(raw: string): string | null {
-  const id = raw.trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
-  if (id.length < 8 || id.length > 64) return null;
-  return id;
-}
 
 async function authDevicePOST(req: NextRequest) {
-  // Abuse throttle: 10 device sign-ins per minute per IP.
-  const rl = rateLimit(req, 'device', 10, 60_000);
-  if (!rl.ok) {
-    void recordSecurityEvent({
-      kind: 'rate_limit',
-      detail: 'device sign-in rate limit hit',
-      ipHash: clientIpHash(req),
-    });
-    return NextResponse.json({ error: 'Too many attempts — try again in a minute' }, { status: 429 });
-  }
-
-  let body: DeviceBody;
-  try {
-    body = (await req.json()) as DeviceBody;
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
-
-  const deviceId = sanitizeDeviceId(body.deviceId ?? '');
-  if (!deviceId) {
-    return NextResponse.json({ error: 'A valid deviceId is required' }, { status: 400 });
-  }
-
-  const email = `device-${deviceId}@delu.local`;
-  const name = (body.name ?? '').trim().slice(0, 80) || null;
-
-  let user;
-  try {
-    // Upsert by email — idempotent on every instance and adopts the legacy
-    // user id when the account already exists anywhere in the fleet.
-    const existing = await db.user.findUnique({ where: { email } });
-    user = await ensureUserRow({
-      email,
-      // Adopt a display name the first time it is offered (keep the older one otherwise).
-      name: existing?.name ?? name,
-    });
-  } catch {
-    return NextResponse.json({ error: 'Could not create your workspace — try again' }, { status: 500 });
-  }
-
-  // Suspension blocks device sign-in exactly like password sign-in.
-  const deviceState = await dbx.user
-    .findUnique({ where: { email }, select: { suspended: true, suspendedReason: true } })
-    .catch(() => null);
-  if (deviceState?.suspended) {
-    return NextResponse.json(
-      { error: `Your account is suspended: ${deviceState.suspendedReason ?? 'contact the administrator'}` },
-      { status: 403 },
-    );
-  }
-
-  await flushDbNow();
-
-  const { token, expiresAt } = createSession(user);
-  const res = NextResponse.json({
-    user: {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      plan: user.plan ?? 'FREE',
-      role: (user as typeof user & { role?: string }).role ?? 'USER',
-    },
-    token,
+  // SIGN-IN IS REQUIRED on Physix Cloud — anonymous device accounts were
+  // removed by owner directive. The endpoint answers 410 Gone so stale
+  // clients fail fast instead of silently minting an account.
+  void req;
+  void recordSecurityEvent({
+    kind: 'auth_fail',
+    detail: 'device sign-in attempted after removal (sign-in is required)',
+    ipHash: clientIpHash(req),
   });
-  res.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(expiresAt));
-  return res;
+  return NextResponse.json(
+    { error: 'Sign-in is required to use Physix Cloud — create an account or sign in with Google.' },
+    { status: 410 },
+  );
 }
 
 /* ---------------------------------------------------------------------------

@@ -6,6 +6,8 @@ import { toAttachmentRef } from '@/lib/files';
 import { ProviderError, sanitizeProviderMessage } from '@/lib/providers';
 import { DEFAULT_MODEL_ID, modelTier, planAllowsModel } from '@/lib/models';
 import { recordUsage } from '@/lib/usage';
+import { getSecret } from '@/lib/secrets';
+import { parsePersonalization } from '@/lib/me-personalization';
 import { detectJailbreak, rateLimit, recordSecurityEvent, clientIpHash } from '@/lib/security';
 import type { AttachmentRef, ChatStreamEvent, ModelSettings, StoredMessage, ToolCallInfo } from '@/lib/types';
 
@@ -55,8 +57,8 @@ export async function POST(req: NextRequest) {
   }
 
   const settingsRaw = body.settings ?? {};
-  const NVIDIA_ENV_KEY = (process.env.NVIDIA_API_KEY ?? '').trim();
-  const OPENROUTER_ENV_KEY = (process.env.OPENROUTER_API_KEY ?? '').trim();
+  const NVIDIA_ENV_KEY = getSecret('NVIDIA_API_KEY');
+  const OPENROUTER_ENV_KEY = getSecret('OPENROUTER_API_KEY');
   let settings: ModelSettings = {
     provider: (['nvidia', 'openrouter', 'custom'] as string[]).includes(settingsRaw.provider as string)
       ? (settingsRaw.provider as ModelSettings['provider'])
@@ -130,7 +132,7 @@ export async function POST(req: NextRequest) {
   if (!resolved) return jsonError('Conversation not found — please start a new chat', 404);
 
   // Standing instructions: user-level (Settings) + project-level (this conversation's project).
-  const userRow = await db.user.findUnique({ where: { id: user.id }, select: { systemInstructions: true, suspended: true, suspendedReason: true, role: true, plan: true } });
+  const userRow = await db.user.findUnique({ where: { id: user.id }, select: { systemInstructions: true, personalization: true, suspended: true, suspendedReason: true, role: true, plan: true } });
   if (userRow?.suspended) {
     return jsonError(`Your account is suspended: ${userRow.suspendedReason ?? 'contact the administrator'}`, 403);
   }
@@ -283,6 +285,7 @@ export async function POST(req: NextRequest) {
           userId: user.id,
           userPlan: user.plan,
           userInstructions: userRow?.systemInstructions ?? undefined,
+          personalization: parsePersonalization(userRow?.personalization) ?? undefined,
           projectInstructions: resolved.project?.instructions ?? undefined,
           projectName: resolved.project?.name ?? undefined,
           onToolUsed: (toolName) => {

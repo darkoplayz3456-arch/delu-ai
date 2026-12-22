@@ -35,6 +35,11 @@ export function storeToken(token: string | null): void {
   }
 }
 
+/** True when a session token is present (localStorage or in-memory mirror). */
+export function hasStoredToken(): boolean {
+  return getStoredToken() !== null;
+}
+
 /** Headers to merge into every authenticated API request. */
 export function authHeaders(): Record<string, string> {
   const token = getStoredToken();

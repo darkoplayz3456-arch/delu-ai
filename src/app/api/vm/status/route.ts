@@ -22,6 +22,11 @@ export const maxDuration = 60;
  * exec, otherwise the built-in local VM) plus the cloud recycle-pool telemetry.
  */
 export async function GET(req: NextRequest) {
+  // Sign-in required — VM diagnostics are account-scoped infra detail.
+  const authUser = await getSessionUser(req);
+  if (!authUser) {
+    return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+  }
   const status = await vmStatus();
   const native = await nativeExecAvailable();
   const { source } = await getDaytonaKey().catch(() => ({ source: 'none' as const }));
@@ -29,12 +34,9 @@ export async function GET(req: NextRequest) {
   let used = 0;
   let files = 0;
   try {
-    const user = await getSessionUser(req);
-    if (user) {
-      used = await vmUsedBytes(user.id);
-      files = await vmFileCount(user.id);
-    }
-  } catch { /* guest */ }
+    used = await vmUsedBytes(authUser.id);
+    files = await vmFileCount(authUser.id);
+  } catch { /* workspace empty */ }
   return NextResponse.json({
     ...status,
     mode: native ? 'native' : 'cloud',

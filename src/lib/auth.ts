@@ -2,6 +2,7 @@ import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'crypto';
 import { cookies } from 'next/headers';
 import { db } from './db';
 import { mintSessionToken, verifySessionToken } from './session-token';
+import { getSecret } from './secrets';
 
 export const SESSION_COOKIE = 'frek_session';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days (informational)
@@ -119,7 +120,7 @@ export async function getSessionUser(req?: Request): Promise<SessionUser | null>
  * EMAIL, so it adopts whatever id the user already has.
  */
 export function derivePreferredUserId(email: string): string {
-  const pepper = process.env.ENCRYPTION_SECRET ?? 'physix-local-dev-secret';
+  const pepper = getSecret('ENCRYPTION_SECRET') || 'physix-local-dev-secret';
   const h = createHash('sha256').update(`${pepper}:${email}`).digest('hex');
   return `u${h.slice(0, 24)}`;
 }

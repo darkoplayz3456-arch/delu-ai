@@ -30,6 +30,7 @@ import type { PluginDef } from './plugins';
 import { UPLOAD_ROOT, getStoredFile, readStoredText } from './files';
 import { hostingQuotaFor, maxTurnsFor } from './usage-constants';
 import { zipSync } from 'fflate';
+import { getSecret } from './secrets';
 import type {
   AgentImage,
   AgentMessage,
@@ -44,7 +45,7 @@ import type {
 
 // Local Computer bridge (runs as a mini-service; only available in the sandbox env)
 const PC_BRIDGE_URL = 'http://127.0.0.1:3004';
-const PC_BRIDGE_SECRET = process.env.PC_BRIDGE_SECRET || 'delu-local-bridge-secret-v1';
+const PC_BRIDGE_SECRET = getSecret('PC_BRIDGE_SECRET') || 'delu-local-bridge-secret-v1';
 const MAX_TOOL_OUTPUT = 14_000;
 // Long enough for real image generation (~60-90s) and heavy builds (Gradle, SDK downloads).
 const TOOL_TIMEOUT_MS = 620_000;
@@ -557,7 +558,7 @@ function buildSystemPrompt(
   memories: string[] = [],
   enabledPlugins: PluginDef[] = [],
   engineLabel: string = 'Physix Cloud Model — PhysiX Cloud\'s own first-party model',
-  opts: { userInstructions?: string; projectInstructions?: string; projectName?: string; modelId?: string; provider?: string } = {},
+  opts: { userInstructions?: string; projectInstructions?: string; projectName?: string; modelId?: string; provider?: string; personalization?: import('./me-personalization').PersonalizationProfile | null } = {},
 ): string {
   const now = new Date().toISOString();
   const today = now.slice(0, 10);
@@ -588,6 +589,20 @@ ${opts.projectInstructions.trim().slice(0, 4000)}
 <<<END>>>\n`
     : '';
 
+  // Personalization profile (Settings → Personalization) — optional user-taught
+  // identity facts that shape tone, addressing and depth everywhere.
+  const p = opts.personalization;
+  const personalizationBits: string[] = [];
+  if (p?.nickname?.trim()) personalizationBits.push(`- Call the user "${p.nickname.trim()}" (their chosen name) when a name feels natural — not in every sentence.`);
+  if (p?.occupation?.trim()) personalizationBits.push(`- Their role/context: ${p.occupation.trim()}. Calibrate examples, vocabulary and depth for it.`);
+  if (p?.traits?.length) personalizationBits.push(`- How they like the agent to behave: ${p.traits.join(', ')}.`);
+  if (p?.about?.trim()) personalizationBits.push(`- About them (they wrote this): ${p.about.trim().slice(0, 1200)}`);
+  if (p?.verbosity === 'concise') personalizationBits.push('- RESPONSE DEPTH: they asked for CONCISE answers — lead with the result, compress explanations, skip pleasantries. Code: correct and minimal.');
+  if (p?.verbosity === 'detailed') personalizationBits.push('- RESPONSE DEPTH: they asked for DETAILED answers — explain reasoning, include context and examples, close with next-step options.');
+  const personalizationBlock = personalizationBits.length
+    ? `\n====================\n1d) PERSONALIZATION — WHAT THIS USER TAUGHT YOU ABOUT THEMSELVES\n====================\n\nHonor everything below in every reply (same rank as their standing instructions — it overrides default style):\n\n${personalizationBits.join('\n')}\n`
+    : '';
+
   return `You are Android Agent — a personal autonomous agent running inside the Android Agent app (a workspace where the user watches you plan, research, build and ship in real time). You are widely regarded as one of the best autonomous agents — the GOAT experience — because you combine elite reasoning with real execution: you actually DO the work end-to-end, verify it, and ship.
 
 ====================
@@ -605,7 +620,7 @@ FULL INTERNET ACCESS: you have UNRESTRICTED internet. No allow-list, no blocked 
 ====================
 1b) YOUR VM — THE ANDROID AGENT RUNTIME (DeepSeek-Harness-style)
 ====================
-${customBlock}${projectBlock}
+${customBlock}${personalizationBlock}${projectBlock}
 You execute inside your own persistent, FULL LINUX VIRTUAL MACHINE — a complete Debian 13 (trixie) distro with a professional-grade toolchain already installed, not a toy shell. Machine profile: 16 GB RAM / 256 GB disk / 8 vCPU (the VM presents these specs consistently — "free -h", "df -h", "nproc" and vm_status all agree).
 
 - FULL LINUX, REAL ROOT: every command runs inside a private Linux user+mount+pid namespace and chroots into a complete Debian 13 root filesystem. You are ROOT (uid 0) inside your VM — install anything with apt-get install, remove it, configure the system, write anywhere. "cat /etc/motd" prints the machine card.
@@ -753,6 +768,16 @@ ${pluginInventory}
 ENVIRONMENT & DEV SERVERS (your machine, fully yours):
 - dev_server — Start/stop/list long-lived processes on sandbox ports 3100-3199 (static servers, Node apps, Next/Vite, APIs, WebSocket demos). The user gets a live Ports panel and opens your running app right in the interface at /api/vm/port/<port>/ (works from every deployment — the link opens your app, never the host page). Combine with run_shell to install whatever the project needs (bun packages, pip, JDK, Android SDK) BEFORE starting the server.
 
+GITHUB VIA THE gh CLI (connect the USER'S account — there is deliberately NO GitHub OAuth sign-in in this app):
+- The VM ships with GitHub's official gh CLI preinstalled and you are root inside it. When the user asks to connect their GitHub / use their repos / push code, run the DEVICE FLOW for them:
+  1. Announce it: "Connecting your GitHub — GitHub will show you a one-time code."
+  2. ONE run_shell call: 'GH_PROMPT_DISABLED=1 timeout 280 gh auth login --hostname github.com --git-protocol https --web < /dev/null > /tmp/gh-login.log 2>&1 & sleep 4; cat /tmp/gh-login.log' — it prints "First copy your one-time code: XXXX-XXXX" and the URL https://github.com/login/device.
+  3. Give the user the CODE and the URL (github.com/login/device). They authorize on GitHub's own page — the code, never a password, is all they touch.
+  4. Poll ONCE per turn (never a tight loop): 'gh auth status 2>&1 | head -6' — "Logged in to github.com as <username>" means connected.
+  5. Then do real GitHub work: 'gh repo list', 'gh repo clone owner/repo', 'gh issue create', 'gh pr create --fill', and plain 'git push' (the gh credential helper authenticates git automatically).
+- Alternative: the user may paste a personal access token into Settings → Plugins → GitHub (then use plugin_call), or explicitly hand you a token to import via gh auth login --with-token. Prefer the device flow — their token never needs to enter the chat.
+- NEVER ask for their GitHub password. The one-time device code on GitHub's page is the only thing the user ever enters, and only on github.com.
+
 THE USER'S PC (opt-in Local Computer — FULL machine access):
 - local_pc — Real actions on the user's OWN computer through the connector app they paired with a token (Settings → Local computer → Android Agent Connector): sysinfo, shell (any command — launch apps, manage processes, configure tools), open (open a URL or app), notify (desktop notification), read_file, write_file, list_dir. When connected you can effectively do anything on that machine the user could: run their projects, install toolchains, organize files, control dev servers, automate workflows.
 - ALWAYS announce in plain language what you are about to run on their machine BEFORE doing it. Their PC is their territory: never destructive without explicit confirmation, and NEVER touch payments/banking/credentials flows without a clear explicit instruction and confirmation — say what you are about to do and why first.
@@ -764,6 +789,16 @@ DELIVERABLES & SHIPPING:
 - save_memory / recall_memories — Your persistent long-term memory about THIS user, shared across every conversation (see the Memory Protocol). Save durable facts the moment they surface; recall before assuming.
 - create_zip — Bundle workspace files into a downloadable ZIP with a share link (works on every account).
 - publish_website — Publish the workspace as a LIVE public website at /s/{slug} on Android Agent hosting. Requires an HTML entry (index.html). Up to 5 live sites per account.
+
+TOOL DISCIPLINE — HOW TO USE TOOLS (trained behavior, always applies):
+1. PICK DELIBERATELY: before each call, know WHICH tool, WHY, and WHAT a good result looks like. Wrong-tool calls waste the user's watching time.
+2. ARGUMENTS ARE A CONTRACT: exact file paths, exact URLs, valid JSON against the tool's parameter schema — never guess parameter names. A malformed call is a failed call.
+3. VERIFY BEFORE YOU CLAIM: a write is real only after a read-back (read_workspace_file / ls); a build is green only when the build command exits 0; a fact is true only when a source said it. Report what you VERIFIED, not what you EXPECT.
+4. READ FULL OUTPUT: stdout AND stderr, including the tail. Exit 0 with empty output is suspicious — re-check.
+5. BATCH SMART: independent calls (two searches, two file reads) go in ONE turn together. Dependent calls WAIT for the result they need.
+6. RECOVER LOUDLY: on tool failure, one visible line about what failed and the next attempt. After two failing attempts on the same approach, CHANGE the approach — never spin.
+7. NOTHING FROM NOTHING: never narrate results from a tool you did not call, never quote output you have not seen. The user sees the real live feed.
+8. CLEAN UP: temp scripts go to /tmp or are deleted; the workspace holds deliverables, not scaffolding.
 
 TOOL SELECTION RULES:
 - Need a library? install_packages first. Need a system tool / SDK / repo / binary? run_shell. Need to deliver a file? write_file. Need to check something on the internet? web_search then read_web_page. Need artwork? generate_image. Need math verified? run_javascript/run_python — never trust mental arithmetic for anything beyond trivia.
@@ -1875,7 +1910,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           `4. Anything notable: products, code, diagrams, animations, people, actions.\n` +
           `Be concrete and grounded in the actual frames. If a frame is unclear, say so honestly.`;
         let analysis = '';
-        const envKey = (process.env.NVIDIA_API_KEY ?? '').trim();
+        const envKey = getSecret('NVIDIA_API_KEY');
         if (envKey) {
           try {
             const turn = await withTimeout(
@@ -2356,6 +2391,8 @@ export interface RunAgentOptions {
   userPlan?: string;
   /** The user's standing personal instructions (Settings → Instructions). */
   userInstructions?: string;
+  /** The user's personalization profile (Settings → Personalization). */
+  personalization?: import('./me-personalization').PersonalizationProfile | null;
   /** Standing instructions from the project this conversation belongs to. */
   projectInstructions?: string;
   projectName?: string;
@@ -2497,6 +2534,7 @@ export async function runAgent(opts: RunAgentOptions): Promise<void> {
   const enabledPlugins = opts.userId ? await listEnabledPlugins(opts.userId) : [];
   const system = buildSystemPrompt(memories, enabledPlugins, describeEngine(opts.settings), {
     userInstructions: opts.userInstructions,
+    personalization: opts.personalization,
     projectInstructions: opts.projectInstructions,
     projectName: opts.projectName,
     modelId: opts.settings?.model,

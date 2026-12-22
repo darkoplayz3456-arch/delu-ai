@@ -8,6 +8,7 @@ import type {
   ToolDef,
 } from './types';
 import { MODEL_LABELS } from './models';
+import { getSecret } from './secrets';
 
 export class ProviderError extends Error {
   status?: number;
@@ -366,6 +367,10 @@ const MODEL_ALIASES: Record<string, string> = {
   'beast/physix-coder-1m': 'qwen/qwen4-35b-a3b',
   'beast/physix-leviathan-120b': 'openai/gpt-oss-120b',
   'beast/physix-omni-1m': 'z-ai/glm-5.3:free',
+  // Free-tier beasts (verified live: chat + tools, 2026-02 reprobe)
+  'beast/physix-beast-1m': 'nvidia/nemotron-3.5-super-vl:free',
+  'beast/physix-agent-x': 'scaledown/toolcall:free',
+  'beast/physix-flint': 'recursive/flint-v1.1:free',
 };
 
 function resolveModelAlias(model: string): string {
@@ -375,6 +380,7 @@ function resolveModelAlias(model: string): string {
 /** Healthy built-in fallback chain for upstream DEGRADED flags (flagship first). */
 const FAILOVER_CHAIN: Record<string, string> = {
   'nvidia/nemotron-3-ultra-550b-a55b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'nvidia/nemotron-3-ultra-550b-a55b:free': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'moonshotai/kimi-k3.1-pro': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'minimaxai/minimax-m3.1-flash': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   'z-ai/glm-5.3-flash': 'qwen/qwen4-35b-a3b',
@@ -397,6 +403,9 @@ const BEAST_FAILOVER: Record<string, string> = {
   'beast/physix-coder-1m': 'qwen/qwen4-35b-a3b',
   'beast/physix-leviathan-120b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'beast/physix-omni-1m': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/physix-beast-1m': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/physix-agent-x': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/physix-flint': 'nvidia/nemotron-3.5-lightning-30b-a3b',
 };
 
 export async function providerChat(
@@ -436,13 +445,13 @@ export async function providerChat(
       // Cross-provider failover swaps the credential too: Beast → Cloud must
       // carry the deployment's NVIDIA key, not the OpenRouter one.
       const fallbackSettings: ModelSettings = fallbackIsBeast
-        ? { ...settings, model: fallback, provider: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', apiKey: settings.apiKey || (process.env.OPENROUTER_API_KEY ?? '') }
+        ? { ...settings, model: fallback, provider: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', apiKey: settings.apiKey || getSecret('OPENROUTER_API_KEY') }
         : {
             ...settings,
             model: fallback,
             provider: 'nvidia',
             baseUrl: 'https://integrate.api.nvidia.com/v1',
-            apiKey: process.env.NVIDIA_API_KEY ?? '',
+            apiKey: getSecret('NVIDIA_API_KEY'),
           };
       return openaiFamilyChat(fallbackSettings, system, messages, tools, callbacks);
     }

@@ -23,6 +23,7 @@ import {
   ScrollText,
   SlidersHorizontal,
   Trash2,
+  UserCog,
   UserRound,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -56,7 +57,12 @@ import {
 } from "@/lib/models";
 import type { CustomProvider, ProviderId } from "@/lib/types";
 import { authHeaders } from "@/lib/auth-token";
-import { isDeviceEmail, useAuthStore, useSettingsStore, useUiStore } from "@/lib/store";
+import {
+  emptyPersonalization,
+  PERSONALIZATION_TRAITS,
+  type PersonalizationProfile,
+} from "@/lib/me-personalization";
+import { useAuthStore, useSettingsStore, useUiStore } from "@/lib/store";
 import { EASE, HoverLift, springPop } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { EngineStatus } from "@/components/agent/EngineStatus";
@@ -734,6 +740,206 @@ function InstructionsSection() {
               </Button>
             </div>
           </>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Personalization — the user teaches the agent who they are (optional)
+// ---------------------------------------------------------------------------
+
+function PersonalizationSection() {
+  const [profile, setProfile] = useState<PersonalizationProfile | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/me/instructions", { cache: "no-store", headers: authHeaders() })
+      .then((r) => r.json())
+      .then((d: { personalization?: PersonalizationProfile | null }) => {
+        if (alive) setProfile(d.personalization ?? emptyPersonalization());
+      })
+      .catch(() => {
+        if (alive) setProfile(emptyPersonalization());
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const patch = (p: Partial<PersonalizationProfile>) =>
+    setProfile((cur) => (cur ? { ...cur, ...p } : cur));
+
+  const toggleTrait = (t: string) =>
+    setProfile((cur) => {
+      if (!cur) return cur;
+      const has = (cur.traits ?? []).includes(t);
+      return {
+        ...cur,
+        traits: has ? (cur.traits ?? []).filter((x) => x !== t) : [...(cur.traits ?? []), t],
+      };
+    });
+
+  const save = async () => {
+    if (!profile) return;
+    setSaving(true);
+    try {
+      const res = await fetch("/api/me/instructions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ personalization: profile }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(data?.error || `Save failed (HTTP ${res.status})`);
+      }
+      setJustSaved(true);
+      setTimeout(() => setJustSaved(false), 2000);
+      toast.success("Personalization saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save personalization");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const fieldCls = cn(FIELD, "h-9 text-[13px]");
+
+  return (
+    <Section
+      icon={UserCog}
+      title="Personalization"
+      description="Teach the agent who you are — optional. It adjusts tone, depth and examples in every chat."
+      delay={0.1}
+    >
+      <div className={cn("rounded-2xl p-3", CARD)}>
+        {profile === null ? (
+          <div className="flex items-center justify-center gap-2 py-6">
+            <Loader2 className={cn("size-4 animate-spin", TEXT_MUTED)} aria-hidden />
+            <span className={cn("text-xs", TEXT_MUTED)}>Loading profile…</span>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label htmlFor="pers-nickname" className={cn("text-[11px] font-medium uppercase tracking-wide", TEXT_MUTED)}>
+                  What should the agent call you?
+                </label>
+                <Input
+                  id="pers-nickname"
+                  value={profile.nickname ?? ""}
+                  onChange={(e) => patch({ nickname: e.target.value })}
+                  placeholder="e.g. Muzammil, Boss, Captain"
+                  className={fieldCls}
+                  maxLength={60}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="pers-occupation" className={cn("text-[11px] font-medium uppercase tracking-wide", TEXT_MUTED)}>
+                  What do you do?
+                </label>
+                <Input
+                  id="pers-occupation"
+                  value={profile.occupation ?? ""}
+                  onChange={(e) => patch({ occupation: e.target.value })}
+                  placeholder="e.g. high school student, indie dev"
+                  className={fieldCls}
+                  maxLength={120}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className={cn("text-[11px] font-medium uppercase tracking-wide", TEXT_MUTED)}>
+                How should the agent behave? <span className="normal-case tracking-normal">(pick any)</span>
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {PERSONALIZATION_TRAITS.map((t) => {
+                  const active = (profile.traits ?? []).includes(t);
+                  return (
+                    <motion.button
+                      key={t}
+                      type="button"
+                      whileTap={{ scale: 0.95 }}
+                      whileHover={{ y: -1 }}
+                      onClick={() => toggleTrait(t)}
+                      aria-pressed={active}
+                      className={cn(
+                        "rounded-full border px-2.5 py-1 text-[12px] transition-colors",
+                        active
+                          ? "border-foreground/40 bg-foreground/10 text-foreground"
+                          : "border-border bg-transparent text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {active && <Check className="mr-1 inline size-3" aria-hidden />}
+                      {t}
+                    </motion.button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="pers-about" className={cn("text-[11px] font-medium uppercase tracking-wide", TEXT_MUTED)}>
+                Anything else the agent should know about you? <span className="normal-case tracking-normal">(optional)</span>
+              </label>
+              <Textarea
+                id="pers-about"
+                value={profile.about ?? ""}
+                onChange={(e) => patch({ about: e.target.value })}
+                placeholder="e.g. I build Android apps with Kotlin. I prefer dark UI. Explain tricky parts twice."
+                aria-label="About you (shared with the agent)"
+                className={cn("min-h-16 resize-y text-[13px]", FIELD, "px-2.5 py-2")}
+                maxLength={1200}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <span className={cn("text-[11px] font-medium uppercase tracking-wide", TEXT_MUTED)}>
+                Response depth
+              </span>
+              <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-muted/40 p-1" role="radiogroup" aria-label="Response depth">
+                {(["concise", "balanced", "detailed"] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="radio"
+                    aria-checked={profile.verbosity === v}
+                    onClick={() => patch({ verbosity: v })}
+                    className={cn(
+                      "flex h-8 items-center justify-center rounded-lg text-[12.5px] font-medium capitalize transition-colors",
+                      (profile.verbosity ?? "balanced") === v
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {v}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end pt-1">
+              <Button
+                size="sm"
+                className={cn("h-8 gap-1.5", BTN_PRIMARY)}
+                onClick={() => void save()}
+                disabled={saving}
+              >
+                {justSaved ? (
+                  <Check className="size-3.5" aria-hidden />
+                ) : saving ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <Save className="size-3.5" aria-hidden />
+                )}
+                {justSaved ? "Saved" : "Save"}
+              </Button>
+            </div>
+          </div>
         )}
       </div>
     </Section>
@@ -1510,7 +1716,7 @@ function AccountSection() {
   const user = useAuthStore((s) => s.user);
   const google = useGoogleSignIn();
   const displayName = user?.name || user?.email?.split("@")[0] || "You";
-  const email = user?.email && !isDeviceEmail(user.email) ? user.email : null;
+  const email = user?.email ?? null;
 
   return (
     <Section
@@ -1701,6 +1907,8 @@ function SettingsForm() {
         </Section>
 
         <InstructionsSection />
+
+        <PersonalizationSection />
 
         <ProjectsSection />
 

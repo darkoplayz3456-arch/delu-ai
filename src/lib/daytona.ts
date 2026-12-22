@@ -1,5 +1,6 @@
 import { db } from './db';
 import { vmAllRows, vmReadText, vmWriteFile } from './vmfs';
+import { getSecret } from './secrets';
 
 /**
  * Daytona cloud sandbox — a REAL cloud Linux VM per user (ubuntu, true shell,
@@ -34,7 +35,7 @@ export interface DaytonaExecResult {
 // ---------------- key management ----------------
 
 export async function getDaytonaKey(): Promise<{ key: string; source: 'env' | 'db' | 'none' }> {
-  const envKey = (process.env.DAYTONA_API_KEY ?? '').trim();
+  const envKey = getSecret('DAYTONA_API_KEY');
   if (envKey) return { key: envKey, source: 'env' };
   try {
     const row = await db.appSetting.findUnique({ where: { key: KEY_SETTING } });

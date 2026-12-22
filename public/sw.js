@@ -1,8 +1,8 @@
 /* PhysiX service worker — app-shell caching for PWA installs.
- * physix-shell-v14: never reloads the page on activation (chat-reset fix) —
+ * physix-shell-v15: never reloads the page on activation (chat-reset fix) —
  * new versions serve on the next natural navigation instead.
  */
-const CACHE = "physix-shell-v14";
+const CACHE = "physix-shell-v15";
 const SHELL = [
   "/",
   "/logo.png",

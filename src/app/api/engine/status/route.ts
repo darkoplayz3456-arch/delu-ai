@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getSecret } from '@/lib/secrets';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,7 +17,7 @@ export async function GET() {
   if (Date.now() - cache.at < 45_000) {
     return NextResponse.json({ online: cache.online, label: 'PhysiX Cloud' });
   }
-  const key = (process.env.NVIDIA_API_KEY ?? '').trim();
+  const key = getSecret('NVIDIA_API_KEY');
   if (!key) {
     cache.at = Date.now();
     cache.online = false;

@@ -94,9 +94,9 @@ export interface ModelInfo {
 
 /**
  * Built-in free cloud models — ALL verified live (chat + tool calls) with the
- * deployment key. Ordered flagship-first. The 550B flagship stays unlisted
- * (upstream DEGRADED); the gateway transparently fails over, but we prefer
- * models that just work every time.
+ * deployment key. Ordered flagship-first. The 550B flagship runs directly on
+ * the built-in engine (re-verified with real tool calls) so FREE users get a
+ * true beast — no plan gate.
  */
 export const BUILTIN_MODELS: ModelInfo[] = [
   {
@@ -105,6 +105,14 @@ export const BUILTIN_MODELS: ModelInfo[] = [
     blurb: "PhysiX Cloud's own model — fast, powerful, and it is Physix through and through. The default brain.",
     badges: ['Own model', 'Default', 'Flagship'],
     systemPrompt: PHYSIX_PERSONA,
+  },
+  {
+    id: 'nvidia/nemotron-3-ultra-550b-a55b',
+    label: 'Nemotron 3 Ultra 550B',
+    blurb: 'A 550B-parameter beast MoE with a 1M-token context — the biggest brain on the free tier, verified live with real tool calls.',
+    badges: ['Beast', 'Free', '1M context'],
+    systemPrompt:
+      'You are running on Nemotron 3 Ultra, a 550B-parameter flagship MoE with a 1M-token context window. Bring your full depth to hard planning and architecture, orchestrate tools aggressively, verify every result, and keep visible answers tight.',
   },
   {
     id: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
@@ -187,6 +195,36 @@ export const BUILTIN_MODELS: ModelInfo[] = [
  * Users NEVER need their own key for these — the deployment key powers them.
  */
 export const BEAST_MODELS: ModelInfo[] = [
+  {
+    // FREE-TIER BEASTS — verified live (real completions + real tool calls).
+    // The user asked for beasts in the free tier: same Physix-branded network,
+    // zero cost, no plan gate.
+    id: 'beast/physix-beast-1m',
+    label: 'Physix Beast 1M',
+    blurb: 'FREE beast — a 1M-token-context Super flagship on the Beast Network. Entire codebases in one conversation, zero cost.',
+    badges: ['Free beast', '1M context', 'Tools'],
+    tier: 'free',
+    systemPrompt:
+      'You are running as Physix Beast 1M — a free-tier member of the Physix Beast Network with a 1M-token context window. Hold whole repositories in mind, plan deeply, verify tool results, and keep answers tight.',
+  },
+  {
+    id: 'beast/physix-agent-x',
+    label: 'Physix Agent-X',
+    blurb: 'FREE tool-calling specialist — built for flawless function calling: precise arguments, disciplined tool loops, verified results.',
+    badges: ['Free beast', 'Tools', 'Agent'],
+    tier: 'free',
+    systemPrompt:
+      'You are running as Physix Agent-X — a tool-calling specialist of the Physix Beast Network. Your calling is precision: exact tool arguments, minimal chatter between calls, and verified results before any claim. When a task needs many tools, batch independent ones.',
+  },
+  {
+    id: 'beast/physix-flint',
+    label: 'Physix Flint',
+    blurb: 'FREE sharp reasoner — fast, honest, tool-aware. A spark of the Beast Network for everyday missions.',
+    badges: ['Free beast', 'Reasoning'],
+    tier: 'free',
+    systemPrompt:
+      'You are running as Physix Flint — a sharp, tool-aware reasoner on the Physix Beast Network. Strike fast: concise reasoning, decisive tool use, verified answers.',
+  },
   {
     id: 'beast/physix-beast-550b',
     label: 'Physix Beast 550B',

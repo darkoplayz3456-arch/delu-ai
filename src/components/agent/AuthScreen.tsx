@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
 import { EASE, scaleIn, springPop, springSnappy, staggerContainer, staggerItem } from "@/lib/motion";
-import { ArrowRight, Check, Copy, Loader2, Lock, LogIn, Mail, UserPlus, Zap } from "lucide-react";
+import { Check, Copy, Loader2, Lock, LogIn, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,7 +17,6 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/lib/store";
-import { getSavedName, saveDisplayName } from "@/lib/device";
 import { TermsDialog } from "@/components/agent/TermsDialog";
 
 const container = {
@@ -29,8 +28,6 @@ const item = {
   hidden: { opacity: 0, y: 14 },
   show: { opacity: 1, y: 0, transition: { duration: 0.35, ease: [0.22, 1, 0.36, 1] as const } },
 };
-
-const AUTH_MODE_KEY = "oc-auth-mode";
 
 /** The PhysiX mark — a minimal robot glyph drawn in code (no image, no runtime cost). */
 export function AndroidAgentMark({ className }: { className?: string }) {
@@ -233,55 +230,23 @@ function BackgroundDots() {
   );
 }
 
-type Mode = "instant" | "email";
-
 /**
- * Welcome screen — two private channels:
- *  1. Instant access: the device identity is created silently, one click in.
- *  2. Email + password: a private account that survives across devices.
- * Returning instant users slip straight back in automatically.
+ * Sign-in screen — Physix Cloud requires a real account (no anonymous access).
+ * Two private channels: email + password, and Google. The optional
+ * `onBackToLanding` returns the beginner to the marketing landing page.
  */
-export function AuthScreen() {
-  const deviceSignIn = useAuthStore((s) => s.deviceSignIn);
+export function AuthScreen({ onBackToLanding }: { onBackToLanding?: () => void }) {
   const emailSignIn = useAuthStore((s) => s.emailSignIn);
   const register = useAuthStore((s) => s.register);
   const google = useGoogleSignIn();
 
-  const [mode, setMode] = useState<Mode>("instant");
-  const [emailSubmode, setEmailSubmode] = useState<"login" | "register">("login");
+  const [emailSubmode, setEmailSubmode] = useState<"login" | "register">("register");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [termsOpen, setTermsOpen] = useState(false);
-  const startedRef = useRef(false);
-
-  const enterInstant = useCallback(
-    async (displayName?: string) => {
-      if (startedRef.current) return;
-      startedRef.current = true;
-      setPending("instant");
-      setError(null);
-      try {
-        await deviceSignIn(displayName);
-        if (displayName) saveDisplayName(displayName);
-      } catch (err) {
-        startedRef.current = false;
-        setError(err instanceof Error ? err.message : "Could not start the agent — try again");
-      } finally {
-        setPending(null);
-      }
-    },
-    [deviceSignIn],
-  );
-
-  // Returning instant visitor (picked a name before AND has not switched to
-  // the email channel): slip straight in.
-  useEffect(() => {
-    const saved = getSavedName();
-    if (saved && localStorage.getItem(AUTH_MODE_KEY) !== "email") void enterInstant(saved);
-  }, [enterInstant]);
 
   const submitEmail = (e: FormEvent) => {
     e.preventDefault();
@@ -292,7 +257,6 @@ export function AuthScreen() {
       setError("Enter your email and password");
       return;
     }
-    startedRef.current = true;
     setPending(emailSubmode);
     setError(null);
     const action =
@@ -300,20 +264,10 @@ export function AuthScreen() {
         ? () => emailSignIn(trimmedEmail, trimmedPassword)
         : () => register(trimmedEmail, trimmedPassword, name.trim() || undefined);
     action()
-      .then(() => {
-        localStorage.setItem(AUTH_MODE_KEY, "email");
-      })
       .catch((err: unknown) => {
-        startedRef.current = false;
         setError(err instanceof Error ? err.message : "Sign-in failed — try again");
       })
       .finally(() => setPending(null));
-  };
-
-  const switchToEmail = () => {
-    localStorage.setItem(AUTH_MODE_KEY, "email");
-    setMode("email");
-    setError(null);
   };
 
   return (
@@ -342,6 +296,21 @@ export function AuthScreen() {
         free models · persistent workspace
       </motion.div>
 
+      {onBackToLanding && (
+        <motion.button
+          type="button"
+          onClick={onBackToLanding}
+          whileHover={{ x: -2 }}
+          whileTap={{ scale: 0.97 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 0.55 }}
+          className="absolute left-4 top-12 font-mono text-[10px] uppercase tracking-[0.16em] text-faint transition-colors hover:text-foreground sm:left-6 sm:top-14"
+        >
+          ← back
+        </motion.button>
+      )}
+
       <motion.div
         variants={container}
         initial="hidden"
@@ -363,7 +332,7 @@ export function AuthScreen() {
           <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted-foreground">
             Android Agent
           </p>
-          <p className="text-sm text-muted-foreground">Your personal autonomous agent</p>
+          <p className="text-sm text-muted-foreground">Sign in to command your agent</p>
         </motion.div>
 
         {/* Card */}
@@ -384,96 +353,6 @@ export function AuthScreen() {
                 {pending === "register" ? "setting up your secure workspace" : "connecting to your VM"}
               </p>
             </div>
-          ) : mode === "instant" ? (
-            <motion.div
-              className="space-y-4"
-              variants={staggerContainer(0.07)}
-              initial="hidden"
-              animate="show"
-            >
-              <motion.p
-                variants={staggerItem}
-                className="rounded-lg border border-border bg-secondary px-3 py-2 text-xs text-muted-foreground"
-              >
-                No sign-up. No email. You are in — just say your name.
-              </motion.p>
-
-              <motion.div variants={staggerItem} className="space-y-2">
-                <label htmlFor="welcome-name" className="text-sm font-medium">
-                  What should Android Agent call you? <span className="text-muted-foreground">(optional)</span>
-                </label>
-                <Input
-                  id="welcome-name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Your name"
-                  autoComplete="name"
-                  maxLength={80}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void enterInstant(name.trim() || undefined);
-                  }}
-                />
-              </motion.div>
-
-              {error && (
-                <motion.p
-                  initial={{ opacity: 0, y: -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  role="alert"
-                  aria-live="polite"
-                  className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-                >
-                  {error}
-                </motion.p>
-              )}
-
-              <motion.div
-                variants={staggerItem}
-                className="w-full"
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.97 }}
-                transition={springPop}
-              >
-                <Button
-                  type="button"
-                  className="w-full"
-                  onClick={() => void enterInstant(name.trim() || undefined)}
-                >
-                  <Zap className="size-4" aria-hidden />
-                  Start instantly
-                  <ArrowRight className="size-4" aria-hidden />
-                </Button>
-              </motion.div>
-
-              <motion.div variants={staggerItem} className="flex items-center gap-3">
-                <span className="h-px flex-1 bg-border" />
-                <span className="text-[11px] uppercase tracking-wide text-muted-foreground">or</span>
-                <span className="h-px flex-1 bg-border" />
-              </motion.div>
-
-              <motion.div variants={staggerItem} className="w-full">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full"
-                  onClick={switchToEmail}
-                >
-                  <Mail className="size-4" aria-hidden />
-                  Sign in with email &amp; password
-                </Button>
-              </motion.div>
-
-              <motion.div variants={staggerItem} className="w-full">
-                <GoogleSignInButton busy={google.busy} onStart={() => void google.start()} />
-              </motion.div>
-
-              <motion.p
-                variants={staggerItem}
-                className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground"
-              >
-                Plan, code, research, build, ship — one agent, everything included.
-              </motion.p>
-            </motion.div>
           ) : (
             <motion.form
               onSubmit={submitEmail}
@@ -600,24 +479,16 @@ export function AuthScreen() {
                 </Button>
               </motion.div>
 
-              <motion.button
-                type="button"
-                onClick={() => {
-                  localStorage.setItem(AUTH_MODE_KEY, "instant");
-                  setMode("instant");
-                  setError(null);
-                }}
-                whileHover={{ scale: 1.03 }}
-                whileTap={{ scale: 0.97 }}
-                className="w-full text-center text-[12px] text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline"
-                variants={staggerItem}
-              >
-                Use instant access instead
-              </motion.button>
-
               <motion.div variants={staggerItem} className="w-full">
                 <GoogleSignInButton busy={google.busy} onStart={() => void google.start()} />
               </motion.div>
+
+              <motion.p
+                variants={staggerItem}
+                className="text-center text-[11px] text-muted-foreground"
+              >
+                A free account unlocks your VM workspace, the whole free model fleet and usage tracking.
+              </motion.p>
             </motion.form>
           )}
         </motion.div>
