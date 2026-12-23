@@ -773,10 +773,10 @@ function SessionUploads({ uploads }: { uploads: AttachmentRef[] }) {
   }
 
   return (
-    <div className="mt-3 border-t border-[#26262a] pt-2">
+    <div className="mt-3 border-t border-[var(--border)] pt-2">
       <Collapsible open={open} onOpenChange={setOpen}>
         <CollapsibleTrigger
-          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium text-[#9d9da4] transition-colors hover:bg-[#1a1a1e] hover:text-[#ececee]"
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
           aria-label="Toggle session uploads"
         >
           <ChevronRight
@@ -866,7 +866,7 @@ const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
   ssr: false,
   loading: () => (
     <div className="flex h-full items-center justify-center">
-      <Loader2 className="size-5 animate-spin text-[#fafafa]" aria-hidden />
+      <Loader2 className="size-5 animate-spin text-[var(--brand)]" aria-hidden />
     </div>
   ),
 });
@@ -902,7 +902,7 @@ function VmFileIcon({
   className?: string;
 }) {
   if (node.isDir) {
-    return <Folder className={cn(className, "text-[#fafafa]/90")} aria-hidden />;
+    return <Folder className={cn(className, "text-[var(--brand)]/90")} aria-hidden />;
   }
   const kind = vmMediaKind({ path: node.path, mime: node.mime ?? undefined });
   if (kind === "image") return <ImageIcon className={cn(className, "text-[#d9a441]")} aria-hidden />;
@@ -915,9 +915,9 @@ function VmFileIcon({
     return <Icon className={cn(className, styled.color)} aria-hidden />;
   }
   if (node.binary) {
-    return <FileText className={cn(className, "text-[#9d9da4]")} aria-hidden />;
+    return <FileText className={cn(className, "text-[var(--muted-foreground)]")} aria-hidden />;
   }
-  return <FileCode className={cn(className, "text-[#9d9da4]")} aria-hidden />;
+  return <FileCode className={cn(className, "text-[var(--muted-foreground)]")} aria-hidden />;
 }
 
 function VmTreeRow({
@@ -963,26 +963,26 @@ function VmTreeRow({
           transition={{ duration: 0.22, delay: Math.min(index * 0.025, 0.4), ease: "easeOut" }}
           whileHover={{ x: 2 }}
           whileTap={{ scale: 0.985 }}
-          className="flex w-full items-center gap-1.5 rounded-md py-1.5 text-left text-sm transition-colors hover:bg-[#1a1a1e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex w-full items-center gap-1.5 rounded-md py-1.5 text-left text-sm transition-colors hover:bg-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           style={{ paddingLeft: `${depth * 14 + 8}px`, paddingRight: "8px" }}
           aria-expanded={open}
           aria-label={`Toggle folder ${node.path}`}
         >
           <ChevronRight
             className={cn(
-              "size-3.5 shrink-0 text-[#9d9da4] transition-transform duration-200",
+              "size-3.5 shrink-0 text-[var(--muted-foreground)] transition-transform duration-200",
               open && "rotate-90",
             )}
             aria-hidden
           />
           <VmFileIcon node={node} className="size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1 truncate text-[#ececee]">{node.name}</span>
+          <span className="min-w-0 flex-1 truncate text-[var(--foreground)]">{node.name}</span>
           <motion.span
             key={node.children.length}
-            initial={{ scale: 1.3, color: "#fafafa" }}
+            initial={{ scale: 1.3, color: "var(--brand)" }}
             animate={{ scale: 1, color: "" }}
             transition={{ duration: 0.3 }}
-            className="shrink-0 text-[10px] tabular-nums text-[#9d9da4]"
+            className="shrink-0 text-[10px] tabular-nums text-[var(--muted-foreground)]"
           >
             {node.children.length}
           </motion.span>
@@ -1034,7 +1034,7 @@ function VmTreeRow({
       transition={{ duration: 0.22, delay: Math.min(index * 0.025, 0.4), ease: "easeOut" }}
       className={cn(
         "group flex items-center gap-1 pr-1.5 transition-colors",
-        isEditorFile && "bg-[#141416]",
+        isEditorFile && "bg-[var(--muted)]",
       )}
       style={{ paddingLeft: `${depth * 14 + 22}px` }}
     >
@@ -1043,7 +1043,7 @@ function VmTreeRow({
         onClick={() => onOpen(node)}
         whileHover={{ x: 2 }}
         whileTap={{ scale: 0.985 }}
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pl-1.5 text-left text-sm transition-colors hover:bg-[#1a1a1e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pl-1.5 text-left text-sm transition-colors hover:bg-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`Open ${node.path}`}
       >
         {vmMediaKind({ path: node.path, mime: node.mime ?? undefined }) === "image" ? (
@@ -1051,7 +1051,7 @@ function VmTreeRow({
             src={vmServeUrl(node.path)}
             alt=""
             aria-hidden
-            className="size-5 shrink-0 rounded-sm border border-[#26262a] bg-[#0d0d0f] object-cover"
+            className="size-5 shrink-0 rounded-sm border border-[var(--border)] bg-[var(--secondary)] object-cover"
           />
         ) : (
           <VmFileIcon node={node} className="size-3.5 shrink-0" />
@@ -1059,12 +1059,12 @@ function VmTreeRow({
         <span
           className={cn(
             "min-w-0 flex-1 truncate",
-            isEditorFile ? "text-[#fafafa]" : "text-[#ececee]",
+            isEditorFile ? "text-[var(--brand)]" : "text-[var(--foreground)]",
           )}
         >
           {node.name}
         </span>
-        <span className="shrink-0 text-[10px] tabular-nums text-[#9d9da4]">
+        <span className="shrink-0 text-[10px] tabular-nums text-[var(--muted-foreground)]">
           {formatBytes(node.size)}
         </span>
       </motion.button>
@@ -1073,7 +1073,7 @@ function VmTreeRow({
           <button
             type="button"
             onClick={() => onEdit(node)}
-            className="flex size-6 items-center justify-center rounded-md text-[#9d9da4] transition-colors hover:bg-[#26262a] hover:text-[#ececee]"
+            className="flex size-6 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--border)] hover:text-[var(--foreground)]"
             aria-label={`Edit ${node.name}`}
             title="Edit"
           >
@@ -1083,7 +1083,7 @@ function VmTreeRow({
         <button
           type="button"
           onClick={() => onRename(node)}
-          className="flex size-6 items-center justify-center rounded-md text-[#9d9da4] transition-colors hover:bg-[#26262a] hover:text-[#ececee]"
+          className="flex size-6 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--border)] hover:text-[var(--foreground)]"
           aria-label={`Rename or move ${node.name}`}
           title="Rename / move"
         >
@@ -1092,7 +1092,7 @@ function VmTreeRow({
         <button
           type="button"
           onClick={() => onDuplicate(node)}
-          className="flex size-6 items-center justify-center rounded-md text-[#9d9da4] transition-colors hover:bg-[#26262a] hover:text-[#ececee]"
+          className="flex size-6 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--border)] hover:text-[var(--foreground)]"
           aria-label={`Duplicate ${node.name}`}
           title="Duplicate"
         >
@@ -1101,7 +1101,7 @@ function VmTreeRow({
         <button
           type="button"
           onClick={() => onCopyPath(node)}
-          className="flex size-6 items-center justify-center rounded-md text-[#9d9da4] transition-colors hover:bg-[#26262a] hover:text-[#ececee]"
+          className="flex size-6 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--border)] hover:text-[var(--foreground)]"
           aria-label={`Copy path of ${node.name}`}
           title="Copy path"
         >
@@ -1110,7 +1110,7 @@ function VmTreeRow({
         <button
           type="button"
           onClick={() => onDownload(node)}
-          className="flex size-6 items-center justify-center rounded-md text-[#9d9da4] transition-colors hover:bg-[#26262a] hover:text-[#ececee]"
+          className="flex size-6 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--border)] hover:text-[var(--foreground)]"
           aria-label={`Download ${node.name}`}
           title="Download"
         >
@@ -1120,7 +1120,7 @@ function VmTreeRow({
           type="button"
           onClick={() => onDelete(node)}
           disabled={deleting}
-          className="flex size-6 items-center justify-center rounded-md text-[#9d9da4] transition-colors hover:bg-[#26262a] hover:text-destructive"
+          className="flex size-6 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--border)] hover:text-destructive"
           aria-label={`Delete ${node.name}`}
           title="Delete"
         >
@@ -1187,12 +1187,12 @@ function VmFilesToolbar({
     usage && usage.quota > 0 ? Math.min(100, (usage.used / usage.quota) * 100) : 0;
 
   return (
-    <div className="shrink-0 border-b border-[#26262a] px-2.5 py-2">
+    <div className="shrink-0 border-b border-[var(--border)] px-2.5 py-2">
       <div className="flex items-center gap-1">
         <Button
           size="sm"
           variant="ghost"
-          className="h-7 gap-1.5 px-2 text-xs text-[#9d9da4] hover:text-[#ececee]"
+          className="h-7 gap-1.5 px-2 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
           onClick={() => onComposerChange("file")}
           aria-label="New file"
         >
@@ -1202,7 +1202,7 @@ function VmFilesToolbar({
         <Button
           size="sm"
           variant="ghost"
-          className="h-7 gap-1.5 px-2 text-xs text-[#9d9da4] hover:text-[#ececee]"
+          className="h-7 gap-1.5 px-2 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
           onClick={() => onComposerChange("folder")}
           aria-label="New folder"
         >
@@ -1211,7 +1211,7 @@ function VmFilesToolbar({
         </Button>
         <label
           className={cn(
-            "flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs text-[#9d9da4] transition-colors hover:bg-[#1a1a1e] hover:text-[#ececee]",
+            "flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]",
             uploading && "pointer-events-none opacity-60",
           )}
           aria-label="Upload files from your computer"
@@ -1235,7 +1235,7 @@ function VmFilesToolbar({
         <Button
           size="sm"
           variant="ghost"
-          className="h-7 gap-1.5 px-2 text-xs text-[#9d9da4] hover:text-[#ececee]"
+          className="h-7 gap-1.5 px-2 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
           onClick={onRefresh}
           disabled={loading}
           aria-label="Refresh files"
@@ -1247,7 +1247,7 @@ function VmFilesToolbar({
           <Button
             size="sm"
             variant="ghost"
-            className="h-7 gap-1.5 px-2 text-xs text-[#9d9da4] hover:text-[#ececee]"
+            className="h-7 gap-1.5 px-2 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
             onClick={onHostSite}
             aria-label="Host site"
           >
@@ -1255,7 +1255,7 @@ function VmFilesToolbar({
             Host site
           </Button>
         )}
-        <span className="ml-auto shrink-0 text-[11px] text-[#9d9da4]">
+        <span className="ml-auto shrink-0 text-[11px] text-[var(--muted-foreground)]">
           {fileCount} file{fileCount === 1 ? "" : "s"}
         </span>
       </div>
@@ -1264,21 +1264,21 @@ function VmFilesToolbar({
       <div className="mt-2 flex items-center gap-1.5">
         <div className="relative min-w-0 flex-1">
           <Search
-            className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-[#6b6b73]"
+            className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-[var(--faint)]"
             aria-hidden
           />
           <Input
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search files…"
-            className="h-7 border-[#26262a] bg-[#141416] pl-8 pr-7 font-mono text-xs text-[#ececee] placeholder:text-[#6b6b73] focus-visible:ring-[#fafafa]/50"
+            className="h-7 border-[var(--border)] bg-[var(--muted)] pl-8 pr-7 font-mono text-xs text-[var(--foreground)] placeholder:text-[var(--faint)] focus-visible:ring-[var(--brand)]/50"
             aria-label="Search workspace files"
           />
           {search && (
             <button
               type="button"
               onClick={() => onSearchChange("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#6b6b73] transition-colors hover:text-[#ececee]"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--faint)] transition-colors hover:text-[var(--foreground)]"
               aria-label="Clear search"
             >
               <X className="size-3.5" aria-hidden />
@@ -1287,7 +1287,7 @@ function VmFilesToolbar({
         </div>
         <Select value={sort} onValueChange={(v) => onSortChange(v as VmSortKey)}>
           <SelectTrigger
-            className="h-7 w-28 shrink-0 border-[#26262a] bg-[#141416] text-xs text-[#9d9da4]"
+            className="h-7 w-28 shrink-0 border-[var(--border)] bg-[var(--muted)] text-xs text-[var(--muted-foreground)]"
             aria-label="Sort files"
           >
             <span className="flex items-center gap-1.5">
@@ -1295,10 +1295,10 @@ function VmFilesToolbar({
               <SelectValue />
             </span>
           </SelectTrigger>
-          <SelectContent className="border-[#26262a] bg-[#141416] text-xs">
-            <SelectItem value="name" className="text-[#ececee]">Name</SelectItem>
-            <SelectItem value="size" className="text-[#ececee]">Size</SelectItem>
-            <SelectItem value="recent" className="text-[#ececee]">Recent</SelectItem>
+          <SelectContent className="border-[var(--border)] bg-[var(--muted)] text-xs">
+            <SelectItem value="name" className="text-[var(--foreground)]">Name</SelectItem>
+            <SelectItem value="size" className="text-[var(--foreground)]">Size</SelectItem>
+            <SelectItem value="recent" className="text-[var(--foreground)]">Recent</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -1327,7 +1327,7 @@ function VmFilesToolbar({
                     ? "folder path, e.g. src/components"
                     : "file path, e.g. src/app.js"
                 }
-                className="h-7 border-[#26262a] bg-[#141416] font-mono text-xs text-[#ececee] placeholder:text-[#6b6b73] focus-visible:ring-[#fafafa]/50"
+                className="h-7 border-[var(--border)] bg-[var(--muted)] font-mono text-xs text-[var(--foreground)] placeholder:text-[var(--faint)] focus-visible:ring-[var(--brand)]/50"
                 aria-label="New entry path"
               />
               <Button
@@ -1361,7 +1361,7 @@ function VmFilesToolbar({
       {usage && usage.quota > 0 && (
         <div className="mt-2 flex items-center gap-2">
           <div
-            className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-[#26262a]"
+            className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--border)]"
             role="progressbar"
             aria-valuenow={Math.round(pct)}
             aria-valuemin={0}
@@ -1371,14 +1371,14 @@ function VmFilesToolbar({
             <motion.div
               className={cn(
                 "h-full rounded-full",
-                pct > 90 ? "bg-destructive" : "bg-[#fafafa]",
+                pct > 90 ? "bg-destructive" : "bg-[var(--brand)]",
               )}
               initial={{ width: 0 }}
               animate={{ width: `${pct}%` }}
               transition={{ type: "spring", stiffness: 120, damping: 22 }}
             />
           </div>
-          <span className="shrink-0 font-mono text-[10px] tabular-nums text-[#9d9da4]">
+          <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--muted-foreground)]">
             {formatBytes(usage.used)} / {formatBytes(usage.quota)}
           </span>
         </div>
@@ -1869,8 +1869,8 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
 
   if (imagePreview) {
     return (
-      <div className="flex h-full flex-col bg-[#0a0a0b]">
-        <div className="flex items-center gap-2 border-b border-[#26262a] px-2.5 py-2">
+      <div className="flex h-full flex-col bg-[var(--background)]">
+        <div className="flex items-center gap-2 border-b border-[var(--border)] px-2.5 py-2">
           <Button
             variant="ghost"
             size="icon"
@@ -1880,14 +1880,14 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
           >
             <ArrowLeft className="size-4" aria-hidden />
           </Button>
-          <p className="min-w-0 truncate font-mono text-sm text-[#ececee]">
+          <p className="min-w-0 truncate font-mono text-sm text-[var(--foreground)]">
             {imagePreview.path}
           </p>
           <a
             href={vmServeUrl(imagePreview.path)}
             target="_blank"
             rel="noopener noreferrer"
-            className="ml-auto flex size-7 items-center justify-center rounded-md text-[#9d9da4] transition-colors hover:bg-[#26262a] hover:text-[#ececee]"
+            className="ml-auto flex size-7 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--border)] hover:text-[var(--foreground)]"
             aria-label="Open image in a new tab"
           >
             <ExternalLink className="size-3.5" aria-hidden />
@@ -1928,7 +1928,7 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
 
   const searchResultsList = search.trim() ? (
     <div className="py-1" role="list" aria-label="Search results">
-      <p className="px-2 pb-1 pt-1.5 text-[10px] uppercase tracking-widest text-[#6b6b73]">
+      <p className="px-2 pb-1 pt-1.5 text-[10px] uppercase tracking-widest text-[var(--faint)]">
         {searchMatches.length} match{searchMatches.length === 1 ? "" : "es"}
       </p>
       {searchMatches.map((entry, i) => {
@@ -1964,28 +1964,28 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
   const emptyState =
     entries !== null && tree.length === 0 && !search.trim() ? (
       <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-        <FolderOpen className="size-8 text-[#6b6b73]" aria-hidden />
-        <p className="text-sm font-medium text-[#ececee]">Your VM workspace is empty</p>
-        <p className="max-w-72 text-xs text-[#9d9da4]">
+        <FolderOpen className="size-8 text-[var(--faint)]" aria-hidden />
+        <p className="text-sm font-medium text-[var(--foreground)]">Your VM workspace is empty</p>
+        <p className="max-w-72 text-xs text-[var(--muted-foreground)]">
           Create a file or folder above, or ask the agent to build something — everything it
           writes lands here and persists across sessions.
         </p>
       </div>
     ) : search.trim() && searchMatches.length === 0 ? (
       <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-        <Search className="size-8 text-[#6b6b73]" aria-hidden />
-        <p className="text-sm font-medium text-[#ececee]">No files match "{search}"</p>
+        <Search className="size-8 text-[var(--faint)]" aria-hidden />
+        <p className="text-sm font-medium text-[var(--foreground)]">No files match "{search}"</p>
       </div>
     ) : null;
 
   const loadingState = entries === null ? (
     <div className="flex justify-center py-8">
-      <Loader2 className="size-5 animate-spin text-[#fafafa]" aria-hidden />
+      <Loader2 className="size-5 animate-spin text-[var(--brand)]" aria-hidden />
     </div>
   ) : null;
 
   return (
-    <div className="flex h-full flex-col bg-[#0a0a0b]">
+    <div className="flex h-full flex-col bg-[var(--background)]">
       <VmFilesToolbar
         loading={loading}
         onRefresh={() => void loadTree()}
@@ -2019,10 +2019,10 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.2, ease: "easeOut" }}
-            className="overflow-hidden border-b border-[#26262a] bg-[#141416]"
+            className="overflow-hidden border-b border-[var(--border)] bg-[var(--muted)]"
           >
             <div className="flex items-center gap-1.5 px-2.5 py-2">
-              <ArrowUpDown className="size-3.5 shrink-0 text-[#fafafa]" aria-hidden />
+              <ArrowUpDown className="size-3.5 shrink-0 text-[var(--brand)]" aria-hidden />
               <Input
                 autoFocus
                 value={renaming.to}
@@ -2031,7 +2031,7 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
                   if (e.key === "Enter") void commitRename();
                   if (e.key === "Escape") setRenaming(null);
                 }}
-                className="h-7 border-[#26262a] bg-[#0d0d0f] font-mono text-xs text-[#ececee] focus-visible:ring-[#fafafa]/50"
+                className="h-7 border-[var(--border)] bg-[var(--secondary)] font-mono text-xs text-[var(--foreground)] focus-visible:ring-[var(--brand)]/50"
                 aria-label="New path"
               />
               <Button
@@ -2075,19 +2075,19 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
           </div>
 
           {/* Editor (bottom 60%) */}
-          <div className="flex min-h-0 flex-[3] flex-col border-t border-[#26262a]">
-            <div className="flex items-center gap-2 bg-[#141416] px-2.5 py-1.5">
+          <div className="flex min-h-0 flex-[3] flex-col border-t border-[var(--border)]">
+            <div className="flex items-center gap-2 bg-[var(--muted)] px-2.5 py-1.5">
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-6 text-[#9d9da4] hover:text-[#ececee]"
+                className="size-6 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                 onClick={closeEditor}
                 aria-label="Close editor"
               >
                 <X className="size-3.5" aria-hidden />
               </Button>
-              <FileCode className="size-3.5 shrink-0 text-[#fafafa]" aria-hidden />
-              <span className="min-w-0 flex-1 truncate font-mono text-xs text-[#ececee]">
+              <FileCode className="size-3.5 shrink-0 text-[var(--brand)]" aria-hidden />
+              <span className="min-w-0 flex-1 truncate font-mono text-xs text-[var(--foreground)]">
                 {editorFile.path}
               </span>
               {editorDraft !== null && editorDraft !== editorFile.initial && (
@@ -2097,7 +2097,7 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
                   aria-label="Unsaved changes"
                 />
               )}
-              <span className="shrink-0 text-[10px] text-[#6b6b73]">Ctrl+S</span>
+              <span className="shrink-0 text-[10px] text-[var(--faint)]">Ctrl+S</span>
               <Button
                 size="sm"
                 className="h-7 shrink-0 gap-1.5"
@@ -2113,10 +2113,10 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
                 Save
               </Button>
             </div>
-            <div className="min-h-0 flex-1 bg-[#141416]">
+            <div className="min-h-0 flex-1 bg-[var(--muted)]">
               {editorLoading ? (
                 <div className="flex h-full items-center justify-center">
-                  <Loader2 className="size-5 animate-spin text-[#fafafa]" aria-hidden />
+                  <Loader2 className="size-5 animate-spin text-[var(--brand)]" aria-hidden />
                 </div>
               ) : (
                 <MonacoEditor
@@ -2132,13 +2132,13 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
                       inherit: true,
                       rules: [],
                       colors: {
-                        "editor.background": "#141416",
-                        "editor.foreground": "#d4d4d8",
+                        "editor.background": "var(--muted)",
+                        "editor.foreground": "var(--ring)",
                         "editorLineNumber.foreground": "#4a4a52",
-                        "editorLineNumber.activeForeground": "#9d9da4",
-                        "editorCursor.foreground": "#fafafa",
-                        "editor.selectionBackground": "#33333855",
-                        "editor.lineHighlightBackground": "#1a1a1e",
+                        "editorLineNumber.activeForeground": "var(--muted-foreground)",
+                        "editorCursor.foreground": "var(--brand)",
+                        "editor.selectionBackground": "var(--ring)55",
+                        "editor.lineHighlightBackground": "var(--accent)",
                       },
                     });
                   }}
@@ -2349,19 +2349,19 @@ let vmTerminalCwd = "~";
 const vmTerminalHistory: string[] = [];
 
 const TERM_XTERM = {
-  background: "#0d0d0f",
-  foreground: "#d4d4d8",
-  cursor: "#fafafa",
-  cursorAccent: "#0d0d0f",
-  selectionBackground: "#33333855",
-  black: "#26262a",
-  brightBlack: "#6b6b73",
+  background: "var(--secondary)",
+  foreground: "var(--ring)",
+  cursor: "var(--brand)",
+  cursorAccent: "var(--secondary)",
+  selectionBackground: "var(--ring)55",
+  black: "var(--border)",
+  brightBlack: "var(--faint)",
   red: "#e25c5c",
   green: "#7ec699",
   yellow: "#d9a441",
   magenta: "#c586c0",
   cyan: "#4ec9b0",
-  white: "#ececee",
+  white: "var(--foreground)",
 };
 
 function TerminalTab() {
@@ -2635,16 +2635,16 @@ function TerminalTab() {
   }, []);
 
   return (
-    <div className="flex h-full flex-col bg-[#0a0a0b]">
-      <div className="flex items-center gap-2 border-b border-[#26262a] px-3 py-2">
-        <SquareTerminal className="size-4 text-[#fafafa]" aria-hidden />
-        <span className="text-sm font-semibold text-[#ececee]">Terminal</span>
+    <div className="flex h-full flex-col bg-[var(--background)]">
+      <div className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2">
+        <SquareTerminal className="size-4 text-[var(--brand)]" aria-hidden />
+        <span className="text-sm font-semibold text-[var(--foreground)]">Terminal</span>
         {vmStatus && (
           <span
             className={cn(
               "rounded-full border px-2 py-0.5 text-[10px] font-medium tracking-wide",
               vmStatus.mode === "cloud"
-                ? "border-[#fafafa]/40 bg-[#fafafa]/10 text-[#fafafa]"
+                ? "border-[var(--brand)]/40 bg-[var(--brand)]/10 text-[var(--brand)]"
                 : "border-emerald-500/30 bg-emerald-500/10 text-emerald-500",
             )}
           >
@@ -2652,7 +2652,7 @@ function TerminalTab() {
           </span>
         )}
         {vmStatus?.profile && (
-          <span className="hidden rounded-full border border-[#26262a] bg-[#141416] px-2 py-0.5 text-[10px] font-medium text-[#9d9da4] md:inline">
+          <span className="hidden rounded-full border border-[var(--border)] bg-[var(--muted)] px-2 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)] md:inline">
             {vmStatus.profile.ramGb} GB RAM · {vmStatus.profile.diskGb} GB disk · {vmStatus.profile.cores} vCPU
           </span>
         )}
@@ -2662,13 +2662,13 @@ function TerminalTab() {
             BUSY
           </span>
         )}
-        <span className="ml-auto hidden text-[10px] text-[#6b6b73] sm:inline">
+        <span className="ml-auto hidden text-[10px] text-[var(--faint)] sm:inline">
           Ctrl+C cancel · Ctrl+L clear · Up/Down history
         </span>
         <Button
           size="sm"
           variant="ghost"
-          className="h-7 shrink-0 text-xs text-[#9d9da4] hover:text-[#ececee]"
+          className="h-7 shrink-0 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
           onClick={() => termRef.current?.clear()}
           aria-label="Clear terminal buffer"
         >
@@ -2677,7 +2677,7 @@ function TerminalTab() {
       </div>
       <div
         ref={containerRef}
-        className="min-h-0 flex-1 bg-[#0d0d0f]"
+        className="min-h-0 flex-1 bg-[var(--secondary)]"
         onClick={() => termRef.current?.focus()}
         role="textbox"
         aria-label="VM interactive terminal — commands run on your virtual machine"
@@ -2736,18 +2736,18 @@ function PreviewTab() {
 
   if (entries === null) {
     return (
-      <div className="flex h-full items-center justify-center bg-[#0a0a0b]">
-        <Loader2 className="size-5 animate-spin text-[#fafafa]" aria-hidden />
+      <div className="flex h-full items-center justify-center bg-[var(--background)]">
+        <Loader2 className="size-5 animate-spin text-[var(--brand)]" aria-hidden />
       </div>
     );
   }
 
   if (!hasIndex) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 bg-[#0a0a0b] p-6 text-center">
-        <Globe className="size-8 text-[#6b6b73]" aria-hidden />
-        <p className="text-sm font-medium text-[#ececee]">Nothing to preview yet</p>
-        <p className="max-w-80 text-xs text-[#9d9da4]">
+      <div className="flex h-full flex-col items-center justify-center gap-2 bg-[var(--background)] p-6 text-center">
+        <Globe className="size-8 text-[var(--faint)]" aria-hidden />
+        <p className="text-sm font-medium text-[var(--foreground)]">Nothing to preview yet</p>
+        <p className="max-w-80 text-xs text-[var(--muted-foreground)]">
           No index.html in your VM workspace yet — ask the agent to build a site, then preview
           it live here.
         </p>
@@ -2756,14 +2756,14 @@ function PreviewTab() {
   }
 
   return (
-    <div className="flex h-full flex-col bg-[#0a0a0b]">
-      <div className="flex items-center gap-1.5 border-b border-[#26262a] px-2 py-1.5">
-        <span className="flex h-7 min-w-0 items-center gap-1.5 rounded-md border border-[#26262a] bg-[#141416] px-2 font-mono text-xs text-[#ececee]">
-          <Globe className="size-3.5 shrink-0 text-[#fafafa]" aria-hidden />
+    <div className="flex h-full flex-col bg-[var(--background)]">
+      <div className="flex items-center gap-1.5 border-b border-[var(--border)] px-2 py-1.5">
+        <span className="flex h-7 min-w-0 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--muted)] px-2 font-mono text-xs text-[var(--foreground)]">
+          <Globe className="size-3.5 shrink-0 text-[var(--brand)]" aria-hidden />
           <span className="truncate">index.html</span>
         </span>
 
-        <div className="ml-auto flex items-center gap-1 rounded-lg bg-[#141416] p-0.5">
+        <div className="ml-auto flex items-center gap-1 rounded-lg bg-[var(--muted)] p-0.5">
           {PREVIEW_DEVICES.map((d) => {
             const Icon = d.icon;
             return (
@@ -2776,8 +2776,8 @@ function PreviewTab() {
                 className={cn(
                   "flex size-7 items-center justify-center rounded-md transition-colors",
                   device === d.id
-                    ? "bg-[#26262a] text-[#ececee]"
-                    : "text-[#9d9da4] hover:text-[#ececee]",
+                    ? "bg-[var(--border)] text-[var(--foreground)]"
+                    : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
                 )}
               >
                 <Icon className="size-3.5" aria-hidden />
@@ -2789,7 +2789,7 @@ function PreviewTab() {
         <Button
           size="icon"
           variant="ghost"
-          className="size-7 text-[#9d9da4] hover:text-[#ececee]"
+          className="size-7 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
           onClick={() => {
             setReloadKey((k) => k + 1);
             setFrameLoading(true);
@@ -2802,14 +2802,14 @@ function PreviewTab() {
           href={vmServeUrl("index.html")}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex size-7 items-center justify-center rounded-md text-[#9d9da4] transition-colors hover:text-[#ececee]"
+          className="flex size-7 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
           aria-label="Open preview in a new tab"
         >
           <ExternalLink className="size-3.5" aria-hidden />
         </a>
       </div>
 
-      <div className="relative min-h-0 flex-1 overflow-auto bg-[#0d0d0f] bg-[repeating-conic-gradient(#17171a_0%_25%,#0d0d0f_0%_50%)] bg-[length:16px_16px] p-2">
+      <div className="relative min-h-0 flex-1 overflow-auto bg-[var(--secondary)] bg-[repeating-conic-gradient(var(--card)_0%_25%,var(--secondary)_0%_50%)] bg-[length:16px_16px] p-2">
         <motion.div
           key={`${device}`}
           initial={{ opacity: 0, scale: 0.98 }}
@@ -2818,10 +2818,10 @@ function PreviewTab() {
           className="mx-auto h-full"
           style={{ width: deviceDef.width, maxWidth: "100%" }}
         >
-          <div className="relative h-full min-h-[320px] overflow-hidden rounded-lg border border-[#26262a] bg-white shadow-lg">
+          <div className="relative h-full min-h-[320px] overflow-hidden rounded-lg border border-[var(--border)] bg-white shadow-lg">
             {frameLoading && (
-              <div className="absolute inset-0 flex items-center justify-center bg-[#141416]">
-                <Loader2 className="size-5 animate-spin text-[#fafafa]" aria-hidden />
+              <div className="absolute inset-0 flex items-center justify-center bg-[var(--muted)]">
+                <Loader2 className="size-5 animate-spin text-[var(--brand)]" aria-hidden />
               </div>
             )}
             <iframe
@@ -3145,18 +3145,18 @@ function PortsTab() {
 
   if (!resolved) {
     return (
-      <div className="flex h-full items-center justify-center bg-[#0a0a0b]">
-        <Loader2 className="size-5 animate-spin text-[#fafafa]" aria-hidden />
+      <div className="flex h-full items-center justify-center bg-[var(--background)]">
+        <Loader2 className="size-5 animate-spin text-[var(--brand)]" aria-hidden />
       </div>
     );
   }
 
   if (status?.mode !== "native") {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 bg-[#0a0a0b] p-6 text-center">
-        <Cloud className="size-8 text-[#6b6b73]" aria-hidden />
-        <p className="text-sm font-medium text-[#ececee]">Ports are not available here</p>
-        <p className="max-w-80 text-xs text-[#9d9da4]">
+      <div className="flex h-full flex-col items-center justify-center gap-2 bg-[var(--background)] p-6 text-center">
+        <Cloud className="size-8 text-[var(--faint)]" aria-hidden />
+        <p className="text-sm font-medium text-[var(--foreground)]">Ports are not available here</p>
+        <p className="max-w-80 text-xs text-[var(--muted-foreground)]">
           Live ports run on the desktop engine — this deployment uses the cloud VM.
         </p>
       </div>
@@ -3171,20 +3171,20 @@ function PortsTab() {
 // ---------------------------------------------------------------------------
 
 const TAB_TRIGGER_CLASSES =
-  "h-10 min-w-0 flex-1 gap-1 rounded-none border-0 border-b-2 border-transparent bg-transparent px-2 text-[11px] font-medium text-[#9d9da4] shadow-none transition-colors hover:text-[#ececee] dark:text-[#9d9da4] dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-[#ececee] dark:data-[state=active]:border-[#fafafa] data-[state=active]:border-[#fafafa] data-[state=active]:bg-transparent data-[state=active]:text-[#ececee] data-[state=active]:shadow-none";
+  "h-10 min-w-0 flex-1 gap-1 rounded-none border-0 border-b-2 border-transparent bg-transparent px-2 text-[11px] font-medium text-[var(--muted-foreground)] shadow-none transition-colors hover:text-[var(--foreground)] dark:text-[var(--muted-foreground)] dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-[var(--foreground)] dark:data-[state=active]:border-[var(--brand)] data-[state=active]:border-[var(--brand)] data-[state=active]:bg-transparent data-[state=active]:text-[var(--foreground)] data-[state=active]:shadow-none";
 
 export function ArtifactPanel({ attachments }: { attachments: AttachmentRef[] }) {
   const activeTab = useUiStore((s) => s.activeArtifactTab);
   const setTab = useUiStore((s) => s.setArtifactTab);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[#0a0a0b] text-[#ececee]">
+    <div className="flex h-full min-h-0 flex-col bg-[var(--background)] text-[var(--foreground)]">
       <Tabs
         value={activeTab}
         onValueChange={(v) => setTab(v as ArtifactTab)}
         className="flex h-full min-h-0 flex-col gap-0"
       >
-        <div className="shrink-0 border-b border-[#26262a] px-1.5">
+        <div className="shrink-0 border-b border-[var(--border)] px-1.5">
           <TabsList className="h-10 w-full justify-start gap-0.5 rounded-none border-0 bg-transparent p-0">
             <TabsTrigger value="computer" className={TAB_TRIGGER_CLASSES} title="Android Agent Computer">
               <Monitor className="size-3.5 shrink-0" aria-hidden />

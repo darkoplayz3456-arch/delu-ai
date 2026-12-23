@@ -3,7 +3,7 @@
 import { useCallback, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
 import { EASE, scaleIn, springPop, springSnappy, staggerContainer, staggerItem } from "@/lib/motion";
-import { Check, Copy, Loader2, Lock, LogIn, UserPlus } from "lucide-react";
+import { Check, Copy, Loader2, LogIn, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,16 +18,6 @@ import {
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/lib/store";
 import { TermsDialog } from "@/components/agent/TermsDialog";
-
-const container = {
-  hidden: {},
-  show: { transition: { staggerChildren: 0.06, delayChildren: 0.1 } },
-};
-
-const item = {
-  hidden: { opacity: 0, y: 14 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.35, ease: [0.22, 1, 0.36, 1] as const } },
-};
 
 /** The PhysiX mark — a minimal robot glyph drawn in code (no image, no runtime cost). */
 export function AndroidAgentMark({ className }: { className?: string }) {
@@ -218,18 +208,6 @@ export function useGoogleSignIn() {
   return { busy, start, setup, setupOpen, setSetupOpen };
 }
 
-function BackgroundDots() {
-  return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
-      {/* near-black stage with the signature dot-grid field */}
-      <div className="dot-grid" />
-      <div className="oc-noise" />
-      {/* faint horizon line */}
-      <div className="absolute inset-x-0 top-1/3 h-px bg-gradient-to-r from-transparent via-brand/15 to-transparent" />
-    </div>
-  );
-}
-
 /**
  * Sign-in screen — Physix Cloud requires a real account (no anonymous access).
  * Two private channels: email + password, and Google. The optional
@@ -271,31 +249,7 @@ export function AuthScreen({ onBackToLanding }: { onBackToLanding?: () => void }
   };
 
   return (
-    <div className="relative flex min-h-dvh w-full items-center justify-center overflow-hidden bg-background px-4 py-10">
-      <BackgroundDots />
-
-      {/* top status strip — quiet, technical, no noise */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.4, duration: 0.6 }}
-        className="absolute left-4 top-4 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-faint sm:left-6 sm:top-6"
-      >
-        <span className="relative flex size-1.5">
-          <span className="absolute inline-flex size-full animate-ping rounded-full bg-foreground/40" />
-          <span className="relative inline-flex size-1.5 rounded-full bg-foreground/70" />
-        </span>
-        PhysiX Cloud · VM ready · live web
-      </motion.div>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.5, duration: 0.6 }}
-        className="absolute right-4 top-4 hidden font-mono text-[10px] uppercase tracking-[0.16em] text-faint sm:right-6 sm:top-6 sm:block"
-      >
-        free models · persistent workspace
-      </motion.div>
-
+    <div className="relative flex min-h-dvh w-full flex-col bg-background">
       {onBackToLanding && (
         <motion.button
           type="button"
@@ -304,49 +258,48 @@ export function AuthScreen({ onBackToLanding }: { onBackToLanding?: () => void }
           whileTap={{ scale: 0.97 }}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={{ delay: 0.55 }}
-          className="absolute left-4 top-12 font-mono text-[10px] uppercase tracking-[0.16em] text-faint transition-colors hover:text-foreground sm:left-6 sm:top-14"
+          transition={{ delay: 0.3, duration: 0.4 }}
+          aria-label="Back to landing"
+          className="absolute left-4 top-4 z-10 inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground sm:left-6 sm:top-6"
         >
-          ← back
+          <span aria-hidden>←</span> Back
         </motion.button>
       )}
 
-      <motion.div
-        variants={container}
+      <motion.main
+        variants={staggerContainer(0.07, 0.05)}
         initial="hidden"
         animate="show"
-        className="relative z-10 w-full max-w-sm"
+        className="flex flex-1 flex-col items-center justify-center px-4 py-12"
       >
-        {/* Brand — serif wordmark with the brand dot */}
-        <motion.div variants={scaleIn} className="mb-8 flex flex-col items-center gap-3 text-center">
-          <h1 className="font-serif-display text-[2.75rem] font-semibold leading-none tracking-[-0.02em] text-foreground">
-            PhysiX
-            <motion.span
-              className="text-brand"
-              animate={{ opacity: [1, 0.35, 1] }}
-              transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
-            >
-              .
-            </motion.span>
-          </h1>
-          <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted-foreground">
-            Android Agent
-          </p>
-          <p className="text-sm text-muted-foreground">Sign in to command your agent</p>
+        {/* Z-style logo tile — black rounded square with a serif P */}
+        <motion.div
+          variants={scaleIn}
+          className="flex size-16 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-sm"
+        >
+          <span aria-hidden className="font-serif-display text-[1.9rem] font-semibold leading-none">
+            P
+          </span>
         </motion.div>
 
-        {/* Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.15, ease: EASE }}
-          whileHover={{ y: -2 }}
-          className="relative rounded-2xl border border-border bg-card/90 p-6 shadow-xl shadow-black/40 backdrop-blur"
+        <motion.h1
+          variants={staggerItem}
+          className="mt-7 text-center font-serif-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl"
         >
+          Welcome to Physix Cloud
+        </motion.h1>
+        <motion.p
+          variants={staggerItem}
+          className="mt-2 text-center text-[15px] text-muted-foreground"
+        >
+          Unlock all toolchains by signing in
+        </motion.p>
+
+        <motion.div variants={staggerItem} className="mt-9 w-full max-w-sm">
           {pending ? (
-            <div className="flex flex-col items-center gap-3 py-6" aria-live="polite">
-              <Loader2 className="size-6 animate-spin text-foreground" aria-hidden />
-              <p className="text-sm font-medium">
+            <div className="flex flex-col items-center gap-2.5 py-10 text-center" aria-live="polite">
+              <Loader2 className="size-5 animate-spin text-muted-foreground" aria-hidden />
+              <p className="text-sm font-medium text-foreground">
                 {pending === "register" ? "Creating your private account…" : "Waking the agent…"}
               </p>
               <p className="text-xs text-muted-foreground">
@@ -354,159 +307,168 @@ export function AuthScreen({ onBackToLanding }: { onBackToLanding?: () => void }
               </p>
             </div>
           ) : (
-            <motion.form
-              onSubmit={submitEmail}
-              className="space-y-4"
-              variants={staggerContainer(0.07)}
-              initial="hidden"
-              animate="show"
-            >
-              {/* login / register segmented switch */}
-              <motion.div
-                variants={staggerItem}
-                className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/50 p-1"
-                role="tablist"
-                aria-label="Email sign-in mode"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={emailSubmode === "login"}
-                  onClick={() => setEmailSubmode("login")}
-                  className={cn(
-                    "flex h-8 items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium transition-colors",
-                    emailSubmode === "login"
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <LogIn className="size-3.5" aria-hidden />
-                  Sign in
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={emailSubmode === "register"}
-                  onClick={() => setEmailSubmode("register")}
-                  className={cn(
-                    "flex h-8 items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium transition-colors",
-                    emailSubmode === "register"
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <UserPlus className="size-3.5" aria-hidden />
-                  Create account
-                </button>
-              </motion.div>
+            <div className="flex flex-col gap-4">
+              <GoogleSignInButton busy={google.busy} onStart={() => void google.start()} />
 
-              {emailSubmode === "register" && (
-                <motion.div variants={staggerItem} className="space-y-2">
-                  <label htmlFor="auth-name" className="text-sm font-medium">
-                    Name <span className="text-muted-foreground">(optional)</span>
+              <div className="flex items-center gap-3" aria-hidden>
+                <span className="h-px flex-1 bg-border" />
+                <span className="text-xs text-faint">or</span>
+                <span className="h-px flex-1 bg-border" />
+              </div>
+
+              <motion.form
+                onSubmit={submitEmail}
+                className="flex flex-col gap-4 text-left"
+                variants={staggerContainer(0.05)}
+                initial="hidden"
+                animate="show"
+              >
+                {/* login / register segmented switch */}
+                <motion.div
+                  variants={staggerItem}
+                  className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-secondary p-1"
+                  role="tablist"
+                  aria-label="Email sign-in mode"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={emailSubmode === "login"}
+                    onClick={() => setEmailSubmode("login")}
+                    className={cn(
+                      "flex h-8 items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium transition-colors",
+                      emailSubmode === "login"
+                        ? "bg-card text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <LogIn className="size-3.5" aria-hidden />
+                    Sign in
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={emailSubmode === "register"}
+                    onClick={() => setEmailSubmode("register")}
+                    className={cn(
+                      "flex h-8 items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium transition-colors",
+                      emailSubmode === "register"
+                        ? "bg-card text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <UserPlus className="size-3.5" aria-hidden />
+                    Create account
+                  </button>
+                </motion.div>
+
+                {emailSubmode === "register" && (
+                  <motion.div variants={staggerItem} className="space-y-1.5">
+                    <label htmlFor="auth-name" className="text-[13px] font-medium text-muted-foreground">
+                      Name <span className="text-faint">(optional)</span>
+                    </label>
+                    <Input
+                      id="auth-name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Your name"
+                      autoComplete="name"
+                      maxLength={80}
+                      className="h-10 rounded-lg border-border bg-card"
+                    />
+                  </motion.div>
+                )}
+
+                <motion.div variants={staggerItem} className="space-y-1.5">
+                  <label htmlFor="auth-email" className="text-[13px] font-medium text-muted-foreground">
+                    Email
                   </label>
                   <Input
-                    id="auth-name"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Your name"
-                    autoComplete="name"
-                    maxLength={80}
+                    id="auth-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    autoComplete="email"
+                    required
+                    className="h-10 rounded-lg border-border bg-card"
                   />
                 </motion.div>
-              )}
 
-              <motion.div variants={staggerItem} className="space-y-2">
-                <label htmlFor="auth-email" className="text-sm font-medium">
-                  Email
-                </label>
-                <Input
-                  id="auth-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  autoComplete="email"
-                  required
-                />
-              </motion.div>
+                <motion.div variants={staggerItem} className="space-y-1.5">
+                  <label htmlFor="auth-password" className="text-[13px] font-medium text-muted-foreground">
+                    Password
+                  </label>
+                  <Input
+                    id="auth-password"
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    autoComplete={emailSubmode === "login" ? "current-password" : "new-password"}
+                    // NOTE: no minLength on sign-in — the operator's password is
+                    // whatever it is (e.g. the 5-char owner password). Registration
+                    // enforces its own 6+ check in the submit handler below.
+                    required
+                    className="h-10 rounded-lg border-border bg-card"
+                  />
+                  {emailSubmode === "register" && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Private by design — your account and its history are tied to this email.
+                    </p>
+                  )}
+                </motion.div>
 
-              <motion.div variants={staggerItem} className="space-y-2">
-                <label htmlFor="auth-password" className="text-sm font-medium">
-                  Password
-                </label>
-                <Input
-                  id="auth-password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  autoComplete={emailSubmode === "login" ? "current-password" : "new-password"}
-                  // NOTE: no minLength on sign-in — the operator's password is
-                  // whatever it is (e.g. the 5-char owner password). Registration
-                  // enforces its own 6+ check in the submit handler below.
-                  required
-                />
-                {emailSubmode === "register" && (
-                  <p className="text-[11px] text-muted-foreground">
-                    Private by design — your account and its history are tied to this email.
-                  </p>
+                {error && (
+                  <motion.p
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    role="alert"
+                    aria-live="polite"
+                    className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                  >
+                    {error}
+                  </motion.p>
                 )}
-              </motion.div>
 
-              {error && (
-                <motion.p
-                  initial={{ opacity: 0, y: -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  role="alert"
-                  aria-live="polite"
-                  className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                <motion.div
+                  variants={staggerItem}
+                  className="w-full"
+                  whileHover={{ scale: 1.01 }}
+                  whileTap={{ scale: 0.98 }}
+                  transition={springPop}
                 >
-                  {error}
-                </motion.p>
-              )}
-
-              <motion.div
-                variants={staggerItem}
-                className="w-full"
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.97 }}
-                transition={springPop}
-              >
-                <Button type="submit" className="w-full" disabled={pending !== null}>
-                  <Lock className="size-4" aria-hidden />
-                  {emailSubmode === "login" ? "Sign in privately" : "Create private account"}
-                </Button>
-              </motion.div>
-
-              <motion.div variants={staggerItem} className="w-full">
-                <GoogleSignInButton busy={google.busy} onStart={() => void google.start()} />
-              </motion.div>
-
-              <motion.p
-                variants={staggerItem}
-                className="text-center text-[11px] text-muted-foreground"
-              >
-                A free account unlocks your VM workspace, the whole free model fleet and usage tracking.
-              </motion.p>
-            </motion.form>
+                  <Button
+                    type="submit"
+                    className="h-11 w-full rounded-full text-[15px] font-medium"
+                    disabled={pending !== null}
+                  >
+                    {emailSubmode === "login" ? "Sign in" : "Create account"}
+                  </Button>
+                </motion.div>
+              </motion.form>
+            </div>
           )}
         </motion.div>
+      </motion.main>
 
-        {/* Footer */}
-        <motion.p variants={item} className="mt-6 text-center font-mono text-[11px] text-muted-foreground">
-          free cloud models · persistent VM workspace · live web access
-        </motion.p>
-        <motion.div variants={item} className="mt-2 flex flex-col items-center gap-1">
+      <motion.footer
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.45, duration: 0.5 }}
+        className="mt-auto flex justify-center px-4 pb-8"
+      >
+        <p className="text-xs text-faint">
+          By signing in you agree to our{" "}
           <button
             type="button"
             onClick={() => setTermsOpen(true)}
-            className="text-[11px] text-muted-foreground/70 underline underline-offset-2 transition-colors hover:text-foreground"
+            className="underline underline-offset-2 transition-colors hover:text-foreground"
           >
-            Terms &amp; Conditions
+            Terms of Service
           </button>
-        </motion.div>
-      </motion.div>
+        </p>
+      </motion.footer>
 
       <TermsDialog open={termsOpen} onOpenChange={setTermsOpen} />
       <GoogleSetupDialog
@@ -523,11 +485,16 @@ function GoogleSignInButton({ busy, onStart }: { busy: boolean; onStart: () => v
   return (
     <motion.div
       className="w-full"
-      whileHover={{ scale: 1.015, y: -1 }}
-      whileTap={{ scale: 0.97 }}
+      whileHover={{ scale: 1.01, y: -1 }}
+      whileTap={{ scale: 0.98 }}
       transition={springSnappy}
     >
-      <Button type="button" variant="outline" className="w-full gap-2.5" onClick={onStart} disabled={busy}>
+      <Button
+        type="button"
+        className="h-12 w-full rounded-full text-[15px] font-medium"
+        onClick={onStart}
+        disabled={busy}
+      >
         {busy ? (
           <Loader2 className="size-4 animate-spin" aria-hidden />
         ) : (

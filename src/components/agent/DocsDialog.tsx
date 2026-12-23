@@ -27,10 +27,10 @@ import { useUiStore } from "@/lib/store";
 import { BUILTIN_MODELS } from "@/lib/models";
 
 // Shared palette (matches the Settings design language)
-const TEXT = "text-[#ececee]";
-const TEXT_SECONDARY = "text-[#9d9da4]";
-const TEXT_MUTED = "text-[#6e6e76]";
-const CARD = "border border-[#26262a] bg-[#1a1a1d]";
+const TEXT = "text-[var(--foreground)]";
+const TEXT_SECONDARY = "text-[var(--muted-foreground)]";
+const TEXT_MUTED = "text-[var(--faint)]";
+const CARD = "border border-[var(--border)] bg-[var(--accent)]";
 
 interface DocSection {
   id: string;
@@ -91,7 +91,7 @@ function Bullets({ items }: { items: string[] }) {
           transition={{ duration: 0.3, delay: 0.1 + Math.min(i * 0.03, 0.3), ease: EASE }}
           className={cn("flex items-start gap-2 text-[13px] leading-relaxed", TEXT_SECONDARY)}
         >
-          <span className="mt-2 size-1 shrink-0 rounded-full bg-[#6e6e76]" aria-hidden />
+          <span className="mt-2 size-1 shrink-0 rounded-full bg-[var(--faint)]" aria-hidden />
           <span>{it}</span>
         </motion.li>
       ))}
@@ -130,7 +130,7 @@ function ModelRows() {
             {m.badges.map((b) => (
               <span
                 key={b}
-                className="rounded-full bg-[#26262a] px-1.5 py-px text-[10px] font-medium leading-4 text-[#9d9da4]"
+                className="rounded-full bg-[var(--border)] px-1.5 py-px text-[10px] font-medium leading-4 text-[var(--muted-foreground)]"
               >
                 {b}
               </span>
@@ -152,13 +152,13 @@ const SECTIONS: DocSection[] = [
       <div className="space-y-3">
         <H>What is Android Agent?</H>
         <P>
-          Android Agent is a personal autonomous agent on <span className="font-semibold text-[#ececee]">PhysiX Cloud</span> —
+          Android Agent is a personal autonomous agent on <span className="font-semibold text-[var(--foreground)]">PhysiX Cloud</span> —
           a JARVIS-class AI that does not just talk: it runs a real Linux VM, executes real code, browses the
           live internet, writes real files, builds real projects (websites, APKs, EXEs, JARs), publishes live
           sites and commands a fleet of sub-agents.
         </P>
         <P>
-          PhysiX Cloud is owned by <span className="font-semibold text-[#ececee]">Chauhan Muzammil</span>, a high
+          PhysiX Cloud is owned by <span className="font-semibold text-[var(--foreground)]">Chauhan Muzammil</span>, a high
           school student who built the platform end to end — the agent, the cloud gateway and the models.
         </P>
         <div className="grid grid-cols-2 gap-2 pt-1">
@@ -178,7 +178,7 @@ const SECTIONS: DocSection[] = [
               whileHover={{ y: -2 }}
               className={cn("flex items-center gap-2 rounded-lg px-3 py-2", CARD)}
             >
-              <Icon className="size-3.5 shrink-0 text-[#9d9da4]" aria-hidden />
+              <Icon className="size-3.5 shrink-0 text-[var(--muted-foreground)]" aria-hidden />
               <span className={cn("text-xs font-medium", TEXT)}>{t}</span>
             </motion.div>
           ))}
@@ -391,7 +391,7 @@ verified at save time, stored for this deployment only.`}</Code>
       <div className="space-y-3">
         <H>The super admin panel</H>
         <P>
-          The account holding the ADMIN role gets a <span className="font-semibold text-[#ececee]">Super Admin</span>{" "}
+          The account holding the ADMIN role gets a <span className="font-semibold text-[var(--foreground)]">Super Admin</span>{" "}
           item in the user menu — a command center for the whole deployment:
         </P>
         <Bullets
@@ -455,7 +455,7 @@ export function DocsDialog() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-h-[85dvh] gap-0 overflow-hidden rounded-2xl border border-[#26262a] bg-[#141416] p-0 text-[#ececee] sm:max-w-3xl">
+      <DialogContent className="max-h-[85dvh] gap-0 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--muted)] p-0 text-[var(--foreground)] sm:max-w-3xl">
         {open && (
           <div className="flex h-[min(78dvh,640px)] min-h-0 flex-col">
             {/* Header */}
@@ -463,10 +463,10 @@ export function DocsDialog() {
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.4, ease: EASE }}
-              className="shrink-0 border-b border-[#26262a] px-5 py-4"
+              className="shrink-0 border-b border-[var(--border)] px-5 py-4"
             >
               <div className="flex items-center gap-2.5">
-                <span className="flex size-8 items-center justify-center rounded-lg border border-[#26262a] bg-[#1a1a1d] text-[#9d9da4]">
+                <span className="flex size-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--accent)] text-[var(--muted-foreground)]">
                   <BookOpen className="size-4" aria-hidden />
                 </span>
                 <div className="min-w-0 flex-1">
@@ -475,14 +475,14 @@ export function DocsDialog() {
                     Everything the agent can do — and how to drive it.
                   </p>
                 </div>
-                <Megaphone className="hidden size-4 text-[#6e6e76] sm:block" aria-hidden />
+                <Megaphone className="hidden size-4 text-[var(--faint)] sm:block" aria-hidden />
               </div>
             </motion.div>
 
             {/* Body: nav + content — nav becomes a horizontal scroller on mobile */}
             <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
               <nav
-                className="flex shrink-0 gap-1 overflow-x-auto border-b border-[#26262a] p-2 oc-scroll sm:w-44 sm:flex-col sm:overflow-y-auto sm:border-b-0 sm:border-r sm:p-3"
+                className="flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--border)] p-2 oc-scroll sm:w-44 sm:flex-col sm:overflow-y-auto sm:border-b-0 sm:border-r sm:p-3"
                 aria-label="Documentation sections"
               >
                 {SECTIONS.map((s, i) => {
@@ -501,8 +501,8 @@ export function DocsDialog() {
                       className={cn(
                         "flex w-auto shrink-0 items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-full",
                         isActive
-                          ? "bg-[#26262a] font-medium text-[#ececee]"
-                          : "text-[#9d9da4] hover:bg-[#1a1a1d] hover:text-[#ececee]",
+                          ? "bg-[var(--border)] font-medium text-[var(--foreground)]"
+                          : "text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]",
                       )}
                       aria-current={isActive ? "page" : undefined}
                     >
@@ -516,7 +516,7 @@ export function DocsDialog() {
                   animate={{ opacity: 1 }}
                   transition={{ duration: 0.5, delay: 0.45 }}
                   className={cn(
-                    "hidden shrink-0 items-center border-t border-[#26262a] px-2.5 pt-3 text-[10px] leading-relaxed sm:flex sm:flex-col",
+                    "hidden shrink-0 items-center border-t border-[var(--border)] px-2.5 pt-3 text-[10px] leading-relaxed sm:flex sm:flex-col",
                     TEXT_MUTED,
                   )}
                 >

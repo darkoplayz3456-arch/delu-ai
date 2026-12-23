@@ -11,8 +11,8 @@ type Status = 'checking' | 'online' | 'offline';
  * Live reachability pill for the built-in engine ("PhysiX Cloud").
  *
  * Pings /api/engine/status → { online, label } and renders a subtle
- * dot + label pill per the app design language (surface #141416,
- * border #26262a, secondary text #9d9da4).
+ * dot + label pill per the app design language (surface var(--muted),
+ * border var(--border), secondary text var(--muted-foreground)).
  *
  * Self-driven animation (initial/animate on the element itself, no parent
  * variants) — safe to render inside Radix dropdown/dialog portals where
@@ -55,7 +55,7 @@ export function EngineStatus({ className }: { className?: string }) {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, ease: 'easeOut' }}
       className={cn(
-        'inline-flex max-w-full items-center gap-2 rounded-full border border-[#26262a] bg-[#141416] px-2.5 py-1 text-[11px] font-medium text-[#9d9da4]',
+        'inline-flex max-w-full items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--muted)] px-2.5 py-1 text-[11px] font-medium text-[var(--muted-foreground)]',
         className,
       )}
       role="status"

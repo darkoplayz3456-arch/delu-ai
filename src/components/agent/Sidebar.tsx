@@ -5,21 +5,22 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Activity,
+  Blocks,
   BookOpen,
-  Bot,
   ChevronDown,
   Clock,
   Cloud,
   Crown,
+  Globe,
   Loader2,
   LogOut,
   Pencil,
   Plug,
-  Plus,
   Search,
   Settings,
   ShieldCheck,
   Smartphone,
+  SquarePen,
   Trash2,
   Wand2,
   X,
@@ -62,6 +63,7 @@ import type { ConversationSummary } from "@/lib/types";
 import { useAuthStore, useUsageStore, useUiStore } from "@/lib/store";
 import { ScheduledView } from "@/components/agent/ScheduledView";
 import { CloudView } from "@/components/agent/CloudView";
+import { HostingDialog } from "@/components/agent/HostingDialog";
 import { Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 
@@ -140,6 +142,23 @@ function SectionHeader({ label }: { label: string }) {
   );
 }
 
+/**
+ * Account switch: sign out, then land DIRECTLY on the sign-in screen so a
+ * different account can be used immediately (session flag drives the
+ * ChatApp stage initializer on the fresh page). A full reload also wipes
+ * every in-memory store — conversations, drafts, queries — cleanly.
+ */
+function signOutAndSwitch(signOut: () => Promise<void>) {
+  try {
+    window.sessionStorage.setItem("physix-stage", "auth");
+  } catch {
+    /* storage unavailable — plain sign out still works */
+  }
+  void signOut().finally(() => {
+    window.location.assign("/");
+  });
+}
+
 export function Sidebar({
   activeId,
   onSelect,
@@ -164,6 +183,7 @@ export function Sidebar({
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [scheduledOpen, setScheduledOpen] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
+  const [sitesOpen, setSitesOpen] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const [deleting, setDeleting] = useState<ConversationSummary | null>(null);
   const [installEvt, setInstallEvt] = useState<Event | null>(null);
@@ -266,7 +286,7 @@ export function Sidebar({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground">
-      {/* Brand */}
+      {/* Brand — Z.ai-style black tile wordmark */}
       <motion.div
         className="flex items-center gap-2.5 px-4 pb-2 pt-4"
         variants={fadeUp}
@@ -274,18 +294,18 @@ export function Sidebar({
         animate="show"
       >
         <motion.span
-          className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#fafafa] to-[#a1a1aa] shadow-sm"
+          className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary font-serif-display text-[17px] font-semibold text-primary-foreground shadow-sm"
           initial={{ scale: 0.6, opacity: 0, rotate: -8 }}
           animate={{ scale: 1, opacity: 1, rotate: 0 }}
           transition={springPop}
           whileHover={{ scale: 1.1, rotate: -5 }}
           aria-hidden
         >
-          <Bot className="size-[18px] text-black" />
+          P
         </motion.span>
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-semibold leading-tight tracking-tight">
-            PhysiX
+            Physix
           </span>
           <span className="block text-[11px] leading-tight text-muted-foreground">
             <LiveDot tone="green" className="mr-1.5" />
@@ -294,33 +314,32 @@ export function Sidebar({
         </span>
       </motion.div>
 
-      {/* New chat — the primary action, a white pill */}
-      <div className="px-3 pt-2">
-        <motion.button
-          type="button"
+      {/* New chat — Z.ai-style quiet nav item (house-icon row) */}
+      <div className="px-2 pt-2">
+        <NavItem
+          icon={SquarePen}
+          label="New chat"
+          active={false}
           onClick={onNewChat}
-          className="flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-primary text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, ease: EASE, delay: 0.08 }}
-          whileHover={{ scale: 1.015 }}
-          whileTap={{ scale: 0.97 }}
-        >
-          <Plus className="size-4" aria-hidden />
-          New chat
-        </motion.button>
+        />
       </div>
 
-      {/* Primary nav */}
+      {/* Primary nav — Sites / Toolchains / Scheduled / Cloud / Docs / Plugins */}
       <motion.nav
-        className="mt-3 px-2"
+        className="mt-1 px-2"
         aria-label="Main navigation"
         variants={staggerContainer(0.05)}
         initial="hidden"
         animate="show"
       >
+        <NavItem icon={Globe} label="Sites" onClick={() => setSitesOpen(true)} />
+        <NavItem
+          icon={Blocks}
+          label="Toolchains"
+          onClick={() => useUiStore.getState().setToolchainsOpen(true)}
+        />
         <NavItem icon={Clock} label="Scheduled" onClick={() => setScheduledOpen(true)} />
-        <NavItem icon={Cloud} label="Cloud" onClick={() => setCloudOpen(true)} />
+        <NavItem icon={Cloud} label="Cloud VM" onClick={() => setCloudOpen(true)} />
         <NavItem
           icon={BookOpen}
           label="Documentation"
@@ -544,12 +563,30 @@ export function Sidebar({
                 </DropdownMenuItem>
               )}
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => void signOut()}>
+              <DropdownMenuItem onClick={() => void signOutAndSwitch(signOut)}>
                 <LogOut className="size-4" aria-hidden />
-                Sign out
+                Sign out — switch account
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+
+          <motion.div
+            className="inline-flex"
+            whileHover={{ scale: 1.06 }}
+            whileTap={{ scale: 0.94 }}
+            transition={springSnappy}
+          >
+            {/* Dedicated sign-out control — visible without opening any menu. */}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-9 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => void signOutAndSwitch(signOut)}
+              aria-label="Sign out and switch account"
+            >
+              <LogOut className="size-4.5" aria-hidden />
+            </Button>
+          </motion.div>
 
           <motion.div
             className="inline-flex"
@@ -616,9 +653,10 @@ export function Sidebar({
       {/* Skill library browser */}
       <SkillsDialog open={skillsOpen} onOpenChange={setSkillsOpen} />
 
-      {/* Scheduled runs + Cloud sites */}
+      {/* Scheduled runs + Cloud sites + In-built hosting (Sites) */}
       <ScheduledView open={scheduledOpen} onOpenChange={setScheduledOpen} />
       <CloudView open={cloudOpen} onOpenChange={setCloudOpen} />
+      <HostingDialog open={sitesOpen} onOpenChange={setSitesOpen} />
 
       {/* Delete confirm */}
       <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>

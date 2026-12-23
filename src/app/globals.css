@@ -49,59 +49,57 @@
 }
 
 /* ---------------------------------------------------------------------------
-   PhysiX — near-black premium theme.
-   Dark IS the theme; :root and .dark carry identical values so next-themes
-   can toggle harmlessly without ever producing a light surface.
+   PhysiX — Z.ai-grade light-first theme.
+   :root is the light surface (the default experience); .dark carries a
+   refined near-black counterpart. Both share the same semantic vars so the
+   whole component tree adapts with zero per-component conditionals.
    --------------------------------------------------------------------------- */
 
-:root,
-.dark {
+:root {
   --radius: 0.625rem;
   /* surfaces */
-  --background: #0a0a0b;
-  --card: #141416;
-  --popover: #1a1a1d;
-  --secondary: #1a1a1d;
-  --muted: #141416;
-  --accent: #1a1a1d;
+  --background: #fafafa;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --secondary: #f4f4f5;
+  --muted: #f4f4f5;
+  --accent: #f4f4f5;
   /* text */
-  --foreground: #ececee;
-  --card-foreground: #ececee;
-  --popover-foreground: #ececee;
-  --secondary-foreground: #ececee;
-  --muted-foreground: #9d9da4;
-  --accent-foreground: #ececee;
-  --faint: #6e6e76;
-  /* actions: white primary, black text on it */
-  --primary: #ececee;
-  --primary-foreground: #0a0a0b;
+  --foreground: #18181b;
+  --card-foreground: #18181b;
+  --popover-foreground: #18181b;
+  --secondary-foreground: #18181b;
+  --muted-foreground: #71717a;
+  --accent-foreground: #18181b;
+  --faint: #a1a1aa;
+  /* actions: black pill, white text — the Z.ai primary */
+  --primary: #18181b;
+  --primary-foreground: #ffffff;
   /* lines */
-  --border: #26262a;
-  --input: #26262a;
-  --ring: #333338;
-  /* brand accent — white/silver (neutral, bolt.new-style). Dark is the only
-     surface in this app (:root and .dark share identical dark values), so the
-     accent stays white in both scopes to keep contrast correct. */
-  --brand: #fafafa;
-  --brand-deep: #a1a1aa;
-  --destructive: #e5484d;
-  --chart-1: #fafafa;
-  --chart-2: #9d9da4;
-  --chart-3: #6e6e76;
-  --chart-4: #a1a1aa;
-  --chart-5: #333338;
-  /* sidebar */
-  --sidebar: #101012;
-  --sidebar-foreground: #ececee;
-  --sidebar-primary: #ececee;
-  --sidebar-primary-foreground: #0a0a0b;
-  --sidebar-accent: #1a1a1d;
-  --sidebar-accent-foreground: #ececee;
-  --sidebar-border: #26262a;
-  --sidebar-ring: #333338;
+  --border: #e8e8e6;
+  --input: #e4e4e7;
+  --ring: #b3b3b8;
+  /* brand accent — near-black in light, white in dark (monochrome) */
+  --brand: #18181b;
+  --brand-deep: #71717a;
+  --destructive: #dc2626;
+  --chart-1: #18181b;
+  --chart-2: #71717a;
+  --chart-3: #a1a1aa;
+  --chart-4: #d4d4d8;
+  --chart-5: #e4e4e7;
+  /* sidebar — quiet gray rail like chat.z.ai */
+  --sidebar: #f5f5f4;
+  --sidebar-foreground: #18181b;
+  --sidebar-primary: #18181b;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ebebe9;
+  --sidebar-accent-foreground: #18181b;
+  --sidebar-border: #e8e8e6;
+  --sidebar-ring: #b3b3b8;
 }
 
-/* Explicit .dark block — identical values, kept for tooling clarity. */
+/* Explicit .dark block — refined near-black counterpart. */
 .dark {
   --radius: 0.625rem;
   --background: #0a0a0b;
@@ -145,14 +143,16 @@
     @apply border-border outline-ring/50;
   }
   html {
+    color-scheme: light;
+  }
+  html.dark {
     color-scheme: dark;
   }
   body {
     @apply bg-background text-foreground;
   }
   ::selection {
-    background: color-mix(in srgb, var(--brand) 30%, transparent);
-    color: #ececee;
+    background: color-mix(in srgb, var(--foreground) 18%, transparent);
   }
 }
 
@@ -166,44 +166,103 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #26262a;
+  background: var(--border);
   border-radius: 8px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #333338;
+  background: var(--ring);
 }
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
 * {
   scrollbar-width: thin;
-  scrollbar-color: #26262a transparent;
+  scrollbar-color: var(--border) transparent;
 }
 
 /* ---- Dot-grid hero backdrop (the signature hero field) ----
-   1px dots of #1f1f22 on a 22px grid, masked so the field fades out
+   1px foreground-tinted dots on a 22px grid, masked so the field fades out
    toward every edge and the center stage stays clean. */
 
 .dot-grid {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-image: radial-gradient(circle, #1f1f22 1px, transparent 1px);
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--foreground) 16%, transparent) 1px,
+    transparent 1px
+  );
   background-size: 22px 22px;
   -webkit-mask-image: radial-gradient(ellipse 68% 58% at 50% 38%, black 25%, transparent 78%);
   mask-image: radial-gradient(ellipse 68% 58% at 50% 38%, black 25%, transparent 78%);
 }
 
-/* Legacy hero dot field — kept for compatibility, re-themed to #1f1f22. */
+/* Legacy hero dot field — kept for compatibility. */
 .hero-dots {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-image: radial-gradient(circle, #1f1f22 1.1px, transparent 1.1px);
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--foreground) 18%, transparent) 1.1px,
+    transparent 1.1px
+  );
   background-size: 20px 20px;
   -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 32%, black 30%, transparent 78%);
   mask-image: radial-gradient(ellipse 70% 60% at 50% 32%, black 30%, transparent 78%);
   opacity: 0.8;
+}
+
+/* ---- Dithered cloud art (Z.ai-style landing ornament) ----
+   A soft radial glow sliced into a halftone dot matrix — the quiet gray
+   cloud that sits behind the serif hero. */
+
+.dither-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(ellipse 42% 60% at 38% 52%, color-mix(in srgb, var(--foreground) 13%, transparent), transparent 70%),
+    radial-gradient(ellipse 38% 55% at 62% 44%, color-mix(in srgb, var(--foreground) 9%, transparent), transparent 72%),
+    radial-gradient(ellipse 30% 48% at 78% 58%, color-mix(in srgb, var(--foreground) 6%, transparent), transparent 75%);
+  -webkit-mask-image: radial-gradient(circle, black 38%, transparent 62%);
+  mask-image: radial-gradient(circle, black 38%, transparent 62%);
+  mask-size: 7px 7px;
+  -webkit-mask-size: 7px 7px;
+}
+
+/* ---- Dot-matrix thinking indicator (the Z.ai reasoning signal) ----
+   A 3x3 grid of dots that ripple diagonally while the model reasons. */
+
+.dot-matrix {
+  display: inline-grid;
+  grid-template-columns: repeat(3, 4px);
+  gap: 3px;
+}
+.dot-matrix > i {
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: var(--muted-foreground);
+  opacity: 0.35;
+  animation: dot-matrix-ripple 1.35s ease-in-out infinite;
+}
+.dot-matrix > i:nth-child(1) { animation-delay: 0s; }
+.dot-matrix > i:nth-child(2),
+.dot-matrix > i:nth-child(4) { animation-delay: 0.15s; }
+.dot-matrix > i:nth-child(3),
+.dot-matrix > i:nth-child(7) { animation-delay: 0.3s; }
+.dot-matrix > i:nth-child(5) { animation-delay: 0.22s; }
+.dot-matrix > i:nth-child(6),
+.dot-matrix > i:nth-child(8) { animation-delay: 0.45s; }
+.dot-matrix > i:nth-child(9) { animation-delay: 0.6s; }
+@keyframes dot-matrix-ripple {
+  0%, 100% { opacity: 0.3; transform: scale(0.85); }
+  45% { opacity: 1; transform: scale(1.1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dot-matrix > i { animation: none; opacity: 0.5; }
 }
 
 /* Legacy serif helper (components should prefer .font-serif-display). */
@@ -227,21 +286,21 @@ body::after {
   background-size: 160px 160px;
 }
 
-/* ---- Ambient glow utilities (neutral) ---- */
+/* ---- Ambient glow utilities (neutral, theme-adaptive) ---- */
 
 .glow-composer {
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--foreground) 5%, transparent),
-    0 8px 40px rgba(0, 0, 0, 0.45),
-    0 2px 8px rgba(0, 0, 0, 0.35);
+    0 8px 40px color-mix(in srgb, var(--foreground) 10%, transparent),
+    0 2px 8px color-mix(in srgb, var(--foreground) 6%, transparent);
 }
 
 .glow-card-hover {
   transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
 }
 .glow-card-hover:hover {
-  border-color: #333338;
-  box-shadow: 0 12px 44px rgba(0, 0, 0, 0.5);
+  border-color: var(--ring);
+  box-shadow: 0 12px 44px color-mix(in srgb, var(--foreground) 10%, transparent);
 }
 
 /* ---- Streaming cursor (white accent — a small highlight) ---- */
@@ -433,7 +492,7 @@ body::after {
   font-weight: 600;
 }
 .md-body blockquote {
-  border-left: 3px solid #333338;
+  border-left: 3px solid var(--ring);
   padding: 0.1rem 0 0.1rem 0.85rem;
   margin: 0.65rem 0;
   color: var(--muted-foreground);
@@ -529,14 +588,14 @@ body::after {
   mix-blend-mode: overlay;
 }
 
-/* CRT-style scanlines (decorative overlay). */
+/* CRT-style scanlines (decorative overlay, theme-adaptive). */
 .oc-scanlines {
   position: absolute;
   inset: 0;
   pointer-events: none;
   background-image:
-    linear-gradient(rgba(236, 236, 238, 0.02), rgba(236, 236, 238, 0.02)),
-    repeating-linear-gradient(transparent 0 2px, rgba(0, 0, 0, 0.22) 2px 4px);
+    linear-gradient(color-mix(in srgb, var(--foreground) 2%, transparent), color-mix(in srgb, var(--foreground) 2%, transparent)),
+    repeating-linear-gradient(transparent 0 2px, color-mix(in srgb, var(--foreground) 6%, transparent) 2px 4px);
 }
 
 /* Ambient blurred color orbs. */
@@ -560,9 +619,9 @@ body::after {
   background: radial-gradient(closest-side, rgba(161, 161, 170, 0.25), transparent 70%);
 }
 
-/* Gradient headline text (restrained: white → silver → white). */
+/* Gradient headline text (restrained: foreground → deep → foreground). */
 .oc-gradient-text {
-  background: linear-gradient(90deg, #ececee, #a1a1aa, #ececee);
+  background: linear-gradient(90deg, var(--foreground), var(--brand-deep), var(--foreground));
   background-size: 300% 100%;
   -webkit-background-clip: text;
   background-clip: text;
@@ -588,9 +647,9 @@ body::after {
 .oc-shimmer-text {
   background: linear-gradient(
     90deg,
-    rgba(157, 157, 164, 0.45) 25%,
-    #ececee 50%,
-    rgba(157, 157, 164, 0.45) 75%
+    color-mix(in srgb, var(--muted-foreground) 45%, transparent) 25%,
+    var(--foreground) 50%,
+    color-mix(in srgb, var(--muted-foreground) 45%, transparent) 75%
   );
   background-size: 200% 100%;
   -webkit-background-clip: text;
@@ -738,8 +797,9 @@ body::after {
 }
 .hover-glow:hover {
   transform: translateY(-2px);
-  border-color: #333338;
-  box-shadow: 0 10px 32px -12px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.35);
+  border-color: var(--ring);
+  box-shadow: 0 10px 32px -12px color-mix(in srgb, var(--foreground) 22%, transparent),
+    0 2px 8px color-mix(in srgb, var(--foreground) 8%, transparent);
 }
 .hover-glow:active { transform: translateY(0) scale(0.99); }
 
@@ -790,7 +850,7 @@ body::after {
   animation: aurora-a 22s ease-in-out infinite;
 }
 .bg-aurora::after {
-  background: #26262a;
+  background: var(--ring);
   bottom: -22%;
   right: -14%;
   animation: aurora-b 26s ease-in-out infinite reverse;
@@ -810,7 +870,7 @@ body::after {
 }
 @keyframes stream-glow {
   0%, 100% { box-shadow: 0 0 0 0 transparent; }
-  50% { box-shadow: 0 0 22px -6px rgba(236, 236, 238, 0.14); }
+  50% { box-shadow: 0 0 22px -6px color-mix(in srgb, var(--foreground) 14%, transparent); }
 }
 
 /* Pop-in for new chat messages. */
@@ -848,17 +908,17 @@ body::after {
   animation: oc-gradient-shift 6s ease infinite;
 }
 
-/* Custom slim scrollbar for dark surfaces. */
+/* Custom slim scrollbar (theme-adaptive). */
 .oc-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
 .oc-scroll::-webkit-scrollbar-track { background: transparent; }
 .oc-scroll::-webkit-scrollbar-thumb {
-  background: #26262a;
+  background: var(--border);
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: padding-box;
 }
 .oc-scroll::-webkit-scrollbar-thumb:hover {
-  background: #333338;
+  background: var(--ring);
   background-clip: padding-box;
 }
 

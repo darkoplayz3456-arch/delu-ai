@@ -79,12 +79,12 @@ import { EngineStatus } from "@/components/agent/EngineStatus";
 // and row stays consistent without sprinkling raw hex strings everywhere.
 // ---------------------------------------------------------------------------
 
-const TEXT = "text-[#ececee]";
-const TEXT_SECONDARY = "text-[#9d9da4]";
-const TEXT_MUTED = "text-[#6e6e76]";
-const SURFACE_ELEVATED = "bg-[#1a1a1d]";
-const BORDER_SUBTLE = "border-[#26262a]";
-const HOVER_SURFACE = "hover:bg-[#1a1a1d]";
+const TEXT = "text-[var(--foreground)]";
+const TEXT_SECONDARY = "text-[var(--muted-foreground)]";
+const TEXT_MUTED = "text-[var(--faint)]";
+const SURFACE_ELEVATED = "bg-[var(--accent)]";
+const BORDER_SUBTLE = "border-[var(--border)]";
+const HOVER_SURFACE = "hover:bg-[var(--accent)]";
 
 /** Motion-enhanced native button with framer-motion gesture props. */
 const MotionButton = motion.create("button");
@@ -108,7 +108,7 @@ function Badge({ children }: { children: string }) {
   return (
     <span
       className={cn(
-        "shrink-0 rounded-full bg-[#26262a] px-1.5 py-px text-[10px] font-medium leading-4",
+        "shrink-0 rounded-full bg-[var(--border)] px-1.5 py-px text-[10px] font-medium leading-4",
         TEXT_SECONDARY,
       )}
     >
@@ -140,7 +140,7 @@ function ModelRow({
     <DropdownMenuItem
       onClick={onSelect}
       className={cn(
-        "gap-2.5 rounded-xl px-2 py-2 outline-none transition-colors focus:bg-[#232327] focus:text-[#ececee]",
+        "gap-2.5 rounded-xl px-2 py-2 outline-none transition-colors focus:bg-[var(--accent)] focus:text-[var(--foreground)]",
         (dimmed || locked) && "opacity-60",
       )}
     >
@@ -148,7 +148,7 @@ function ModelRow({
         aria-hidden
         className={cn(
           "mt-1.5 size-2 shrink-0 rounded-full",
-          active ? "bg-[#fafafa]" : "bg-[#333338]",
+          active ? "bg-[var(--brand)]" : "bg-[var(--ring)]",
         )}
       />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -173,7 +173,7 @@ function ModelRow({
           {lockHint ?? "Pro"}
         </span>
       ) : (
-        active && <Check className="size-4 shrink-0 text-[#ececee]" aria-hidden />
+        active && <Check className="size-4 shrink-0 text-[var(--foreground)]" aria-hidden />
       )}
     </DropdownMenuItem>
   );
@@ -234,7 +234,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
           className={cn(
             "flex h-8 max-w-[240px] items-center gap-2 rounded-full px-2.5 outline-none transition-colors",
             HOVER_SURFACE,
-            "focus-visible:bg-[#1a1a1d]",
+            "focus-visible:bg-[var(--accent)]",
           )}
           aria-label="Switch model"
         >
@@ -242,14 +242,14 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
             aria-hidden
             className={cn(
               "size-2 shrink-0 rounded-full",
-              isBuiltIn ? "bg-[#fafafa]" : isBeast ? "bg-amber-400" : "bg-[#9d9da4]",
+              isBuiltIn ? "bg-[var(--brand)]" : isBeast ? "bg-amber-400" : "bg-[var(--muted-foreground)]",
             )}
           />
           <span className={cn("truncate text-[13px] font-medium", TEXT)}>{activeLabel}</span>
           {(isBuiltIn || isBeast) && (
             <span
               className={cn(
-                "shrink-0 rounded-full bg-[#26262a] px-2 text-[11px] font-medium leading-5",
+                "shrink-0 rounded-full bg-[var(--border)] px-2 text-[11px] font-medium leading-5",
                 activeInfo?.tier === "pro" || activeInfo?.tier === "max" ? "text-amber-300" : TEXT_SECONDARY,
               )}
             >
@@ -298,7 +298,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
 
           {/* Beast Network — the plan-gated heavyweights (deployment key
               powers them; locked rows open the Plans dialog on click). */}
-          <DropdownMenuSeparator className="bg-[#26262a]" />
+          <DropdownMenuSeparator className="bg-[var(--border)]" />
           <SectionHeader
             title={PROVIDER_LABELS.openrouter}
             hint="Powerful cheap beasts · no key needed"
@@ -333,7 +333,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
               no picker section for adding new ones here) */}
           {customProviders.length > 0 && (
             <div>
-              <DropdownMenuSeparator className="bg-[#26262a]" />
+              <DropdownMenuSeparator className="bg-[var(--border)]" />
               <SectionHeader title="Your providers" />
               {customProviders.map((p) => (
                 <div key={p.id}>
@@ -355,10 +355,10 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
         </div>
 
         {/* Deep Think quick toggle — always visible under the list */}
-        <DropdownMenuSeparator className="bg-[#26262a]" />
+        <DropdownMenuSeparator className="bg-[var(--border)]" />
         <DropdownMenuItem
           onClick={() => setSettings({ deepThink: !deepThink })}
-          className="gap-2.5 rounded-xl px-2 py-2 focus:bg-[#232327] focus:text-[#ececee]"
+          className="gap-2.5 rounded-xl px-2 py-2 focus:bg-[var(--accent)] focus:text-[var(--foreground)]"
         >
           <BrainCircuit className={cn("size-4 shrink-0", TEXT_SECONDARY)} aria-hidden />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -370,7 +370,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
           <span
             className={cn(
               "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold",
-              deepThink ? "bg-[#ececee] text-black" : cn("bg-[#26262a]", TEXT_SECONDARY),
+              deepThink ? "bg-[var(--foreground)] text-black" : cn("bg-[var(--border)]", TEXT_SECONDARY),
             )}
           >
             {deepThink ? "On" : "Off"}
@@ -422,7 +422,7 @@ function ComposerPill({
         "flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[13px] transition-colors outline-none",
         TEXT_SECONDARY,
         HOVER_SURFACE,
-        "hover:text-[#ececee] focus-visible:bg-[#1a1a1d]",
+        "hover:text-[var(--foreground)] focus-visible:bg-[var(--accent)]",
       )}
       aria-label={ariaLabel}
       {...props}
@@ -463,11 +463,11 @@ function PluginsButton() {
               <motion.div
                 key={p.name}
                 variants={fadeIn}
-                className="flex items-start gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-[#232327]"
+                className="flex items-start gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-[var(--accent)]"
               >
                 <span
                   className={cn(
-                    "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-[#26262a]",
+                    "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-[var(--border)]",
                     TEXT_SECONDARY,
                   )}
                 >
@@ -639,15 +639,15 @@ function ProjectPickerButton() {
                 type="button"
                 onClick={() => choose(null)}
                 className={cn(
-                  "flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left transition-colors hover:bg-[#232327]",
-                  !selected ? "bg-[#232327]" : "",
+                  "flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left transition-colors hover:bg-[var(--accent)]",
+                  !selected ? "bg-[var(--accent)]" : "",
                 )}
               >
-                <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-md bg-[#26262a]", TEXT_MUTED)}>
+                <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-md bg-[var(--border)]", TEXT_MUTED)}>
                   <X className="size-3.5" aria-hidden />
                 </span>
                 <span className={cn("min-w-0 flex-1 truncate text-[13px]", TEXT)}>No project</span>
-                {!selected && <Check className="size-4 shrink-0 text-[#ececee]" aria-hidden />}
+                {!selected && <Check className="size-4 shrink-0 text-[var(--foreground)]" aria-hidden />}
               </button>
               {(projects ?? []).map((p) => (
                 <button
@@ -655,21 +655,21 @@ function ProjectPickerButton() {
                   type="button"
                   onClick={() => choose(p)}
                   className={cn(
-                    "flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left transition-colors hover:bg-[#232327]",
-                    selected?.id === p.id ? "bg-[#232327]" : "",
+                    "flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left transition-colors hover:bg-[var(--accent)]",
+                    selected?.id === p.id ? "bg-[var(--accent)]" : "",
                   )}
                 >
                   <span
                     aria-hidden
                     className="size-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: p.color ?? "#333338" }}
+                    style={{ backgroundColor: p.color ?? "var(--ring)" }}
                   />
                   <span className={cn("min-w-0 flex-1 truncate text-[13px]", TEXT)}>{p.name}</span>
                   <span className={cn("shrink-0 text-[11px]", TEXT_MUTED)}>
                     {p.conversations} {p.conversations === 1 ? "chat" : "chats"}
                   </span>
                   {selected?.id === p.id && (
-                    <Check className="size-4 shrink-0 text-[#ececee]" aria-hidden />
+                    <Check className="size-4 shrink-0 text-[var(--foreground)]" aria-hidden />
                   )}
                 </button>
               ))}
@@ -683,7 +683,7 @@ function ProjectPickerButton() {
         </div>
 
         {/* Inline create — name only */}
-        <div className="mt-1.5 border-t border-[#26262a] pt-2" onKeyDown={(e) => e.stopPropagation()}>
+        <div className="mt-1.5 border-t border-[var(--border)] pt-2" onKeyDown={(e) => e.stopPropagation()}>
           <div className="flex items-center gap-1.5">
             <input
               value={newName}
@@ -697,7 +697,7 @@ function ProjectPickerButton() {
               placeholder="New project name"
               aria-label="New project name"
               className={cn(
-                "h-8 min-w-0 flex-1 rounded-full border bg-[#141416] px-3 text-[13px] outline-none transition-colors placeholder:text-[#6e6e76] focus:border-[#333338]",
+                "h-8 min-w-0 flex-1 rounded-full border bg-[var(--muted)] px-3 text-[13px] outline-none transition-colors placeholder:text-[var(--faint)] focus:border-[var(--ring)]",
                 BORDER_SUBTLE,
                 TEXT,
               )}
@@ -707,7 +707,7 @@ function ProjectPickerButton() {
               onClick={() => void createProject()}
               disabled={creating || !newName.trim()}
               className={cn(
-                "flex h-8 shrink-0 items-center gap-1 rounded-full bg-[#ececee] px-3 text-[13px] font-medium text-black transition-colors hover:bg-white disabled:bg-[#26262a] disabled:text-[#6e6e76]",
+                "flex h-8 shrink-0 items-center gap-1 rounded-full bg-[var(--foreground)] px-3 text-[13px] font-medium text-black transition-colors hover:bg-white disabled:bg-[var(--border)] disabled:text-[var(--faint)]",
               )}
               aria-label="Create project"
             >
@@ -1002,6 +1002,24 @@ export function ChatInput({
     el.style.height = `${Math.min(el.scrollHeight, 192)}px`;
   }, []);
 
+  // Toolchains / starter-prompt bridge: other surfaces (ToolchainsView,
+  // suggestion cards) dispatch `physix-composer-fill` and this composer
+  // absorbs the text — one-way, no prop drilling.
+  useEffect(() => {
+    const fill = (e: Event) => {
+      const detail = (e as CustomEvent<{ text?: string }>).detail;
+      const text = (detail?.text ?? "").trim();
+      if (!text) return;
+      onDraftChange(text);
+      requestAnimationFrame(() => {
+        adjustHeight();
+        textareaRef.current?.focus();
+      });
+    };
+    window.addEventListener("physix-composer-fill", fill);
+    return () => window.removeEventListener("physix-composer-fill", fill);
+  }, [onDraftChange, adjustHeight]);
+
   const uploadFiles = useCallback(async (files: FileList | File[]) => {
     const list = Array.from(files);
     if (!list.length) return;
@@ -1092,11 +1110,10 @@ export function ChatInput({
         <GlowRing active={isStreaming} className="rounded-[24px]">
         <div
           className={cn(
-            "group relative rounded-[24px] border bg-[#17171a] shadow-[0_8px_32px_-12px_rgba(0,0,0,0.6)] transition-all duration-200",
+            "group relative rounded-[24px] border bg-card shadow-[0_8px_32px_-12px_rgba(0,0,0,0.1)] transition-all duration-200 dark:shadow-[0_8px_32px_-12px_rgba(0,0,0,0.6)]",
             BORDER_SUBTLE,
-            "hover:border-[#333338] focus-within:border-[#333338]",
-            "focus-within:shadow-[0_0_0_1px_rgba(236,236,238,0.18),0_8px_32px_-12px_rgba(0,0,0,0.6)]",
-            dragging && "border-[#333338] bg-[#1a1a1d]",
+            "hover:border-ring focus-within:border-ring",
+            dragging && "border-ring bg-accent",
           )}
           onDragOver={(e) => {
             e.preventDefault();
@@ -1118,7 +1135,7 @@ export function ChatInput({
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.98 }}
                 transition={{ duration: 0.18, ease: "easeOut" }}
-                className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[24px] border-2 border-dashed border-[#333338] bg-[#17171a]/90 text-sm font-medium text-[#ececee]"
+                className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[24px] border-2 border-dashed border-ring bg-card/90 text-sm font-medium text-foreground"
               >
                 Drop files to attach
               </motion.div>
@@ -1150,7 +1167,7 @@ export function ChatInput({
                   "flex size-8 shrink-0 items-center justify-center rounded-full transition-colors outline-none",
                   TEXT_SECONDARY,
                   HOVER_SURFACE,
-                  "hover:text-[#ececee]",
+                  "hover:text-[var(--foreground)]",
                 )}
                 aria-label={
                   autoSpeak
@@ -1189,7 +1206,7 @@ export function ChatInput({
                   "flex size-8 shrink-0 items-center justify-center rounded-full transition-colors outline-none disabled:opacity-50",
                   TEXT_SECONDARY,
                   HOVER_SURFACE,
-                  "hover:text-[#ececee]",
+                  "hover:text-[var(--foreground)]",
                 )}
                 aria-label="Attach files"
               >
@@ -1227,7 +1244,7 @@ export function ChatInput({
                         transition: { duration: 0.16, ease: "easeOut" },
                       }}
                       whileHover={{ y: -2 }}
-                      className="group relative flex h-14 items-center gap-2 rounded-xl border border-[#26262a] bg-[#1a1a1d] pl-2 pr-7"
+                      className="group relative flex h-14 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--accent)] pl-2 pr-7"
                     >
                       {att?.kind === "image" ? (
                         <img
@@ -1236,33 +1253,33 @@ export function ChatInput({
                           className="size-11 rounded-lg object-cover"
                         />
                       ) : att?.kind === "video" ? (
-                        <span className="flex size-11 items-center justify-center rounded-lg bg-[#0d0d0f]">
-                          <Film className="size-5 text-[#9d9da4]" aria-hidden />
+                        <span className="flex size-11 items-center justify-center rounded-lg bg-[var(--secondary)]">
+                          <Film className="size-5 text-[var(--muted-foreground)]" aria-hidden />
                         </span>
                       ) : att?.kind === "zip" ? (
-                        <span className="flex size-11 items-center justify-center rounded-lg bg-[#0d0d0f]">
-                          <Archive className="size-5 text-[#9d9da4]" aria-hidden />
+                        <span className="flex size-11 items-center justify-center rounded-lg bg-[var(--secondary)]">
+                          <Archive className="size-5 text-[var(--muted-foreground)]" aria-hidden />
                         </span>
                       ) : (
-                        <span className="flex size-11 items-center justify-center rounded-lg bg-[#0d0d0f]">
-                          <FileText className="size-5 text-[#9d9da4]" aria-hidden />
+                        <span className="flex size-11 items-center justify-center rounded-lg bg-[var(--secondary)]">
+                          <FileText className="size-5 text-[var(--muted-foreground)]" aria-hidden />
                         </span>
                       )}
                       <span className="flex min-w-0 flex-col">
-                        <span className="max-w-32 truncate text-xs font-medium text-[#ececee]">
+                        <span className="max-w-32 truncate text-xs font-medium text-[var(--foreground)]">
                           {att?.name ?? "Uploading…"}
                         </span>
                         {a.uploading ? (
-                          <span className="flex items-center gap-1 text-[11px] text-[#9d9da4]">
+                          <span className="flex items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
                             <Loader2 className="size-3 animate-spin" aria-hidden />
                             uploading
                           </span>
                         ) : att?.kind === "zip" && att.entries ? (
-                          <span className="text-[11px] text-[#9d9da4]">
+                          <span className="text-[11px] text-[var(--muted-foreground)]">
                             {att.entries.length} entries
                           </span>
                         ) : (
-                          <span className="text-[11px] text-[#9d9da4]">attached</span>
+                          <span className="text-[11px] text-[var(--muted-foreground)]">attached</span>
                         )}
                       </span>
                       <MotionButton
@@ -1271,7 +1288,7 @@ export function ChatInput({
                         whileHover={{ scale: 1.15 }}
                         whileTap={{ scale: 0.85 }}
                         transition={springSnappy}
-                        className="absolute right-1 top-1 flex size-5 items-center justify-center rounded-full bg-[#26262a] text-[#9d9da4] transition-colors hover:text-[#ececee]"
+                        className="absolute right-1 top-1 flex size-5 items-center justify-center rounded-full bg-[var(--border)] text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
                         aria-label={`Remove ${att?.name ?? "attachment"}`}
                       >
                         <X className="size-3" aria-hidden />
@@ -1297,7 +1314,7 @@ export function ChatInput({
             rows={1}
             placeholder="Send a Message"
             aria-label="Send a message"
-            className="max-h-48 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] leading-relaxed text-[#ececee] placeholder:text-[#6e6e76] focus-visible:outline-none"
+            className="max-h-48 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] leading-relaxed text-[var(--foreground)] placeholder:text-[var(--faint)] focus-visible:outline-none"
             onClick={adjustHeight}
           />
 
@@ -1348,7 +1365,7 @@ export function ChatInput({
                 "flex size-9 shrink-0 items-center justify-center rounded-full transition-colors outline-none",
                 TEXT_SECONDARY,
                 HOVER_SURFACE,
-                "hover:text-[#ececee]",
+                "hover:text-[var(--foreground)]",
               )}
               aria-label="Open live console"
             >
@@ -1384,7 +1401,7 @@ export function ChatInput({
                   "flex size-9 shrink-0 items-center justify-center rounded-full transition-colors outline-none",
                   TEXT_SECONDARY,
                   HOVER_SURFACE,
-                  "hover:text-[#ececee] disabled:opacity-50",
+                  "hover:text-[var(--foreground)] disabled:opacity-50",
                 )}
                 aria-label={transcribing ? "Transcribing voice" : "Speak to Android Agent"}
               >
@@ -1401,7 +1418,7 @@ export function ChatInput({
                 type="button"
                 onClick={onStop}
                 aria-label="Stop generating"
-                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#ececee] text-black shadow-md transition-colors hover:bg-white"
+                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-colors hover:bg-primary/90"
                 animate={{ scale: [1, 1.05, 1] }}
                 transition={{ duration: 1.4, repeat: Infinity }}
               >
@@ -1413,7 +1430,7 @@ export function ChatInput({
                 onClick={doSend}
                 disabled={!canSend}
                 aria-label="Send message"
-                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#ececee] text-black shadow-md transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-[#fafafa]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#17171a] disabled:bg-[#26262a] disabled:text-[#6e6e76] disabled:shadow-none"
+                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:bg-muted disabled:text-faint disabled:shadow-none"
                 initial={{ rotate: canSend ? -12 : 0 }}
                 animate={{ rotate: 0, transition: springPop }}
                 whileHover={{ scale: 1.06 }}

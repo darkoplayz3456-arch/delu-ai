@@ -27,7 +27,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import {
   ShimmerText,
-  TypingDots,
   EASE,
   springPop,
 } from "@/lib/motion";
@@ -536,12 +535,16 @@ function ThinkingIndicator() {
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={springPop}
-      className="flex items-center gap-2 py-1"
+      className="flex items-center gap-2.5 py-1"
       aria-label="Android Agent is thinking"
     >
-      <Sparkles className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      {/* Dot-matrix reasoning signal — the 3x3 ripple grid. */}
+      <span className="dot-matrix" aria-hidden>
+        {Array.from({ length: 9 }).map((_, i) => (
+          <i key={i} />
+        ))}
+      </span>
       <ShimmerText className="text-[13.5px] font-medium">Thinking&hellip;</ShimmerText>
-      <TypingDots className="text-muted-foreground" />
     </motion.div>
   );
 }
@@ -615,7 +618,7 @@ function UserMessage({ message }: { message: StoredMessage }) {
       initial={{ opacity: 0, y: 16, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={springPop}
-      className="group flex flex-col"
+      className="group flex flex-col items-end"
     >
       {hasAttachments && (
         <div className="mb-2 flex flex-wrap gap-2">
@@ -625,7 +628,7 @@ function UserMessage({ message }: { message: StoredMessage }) {
         </div>
       )}
       {message.content && (
-        <div className="max-w-[85%] rounded-2xl border border-border bg-card px-4 py-3 text-[15px] leading-relaxed text-card-foreground whitespace-pre-wrap break-words sm:max-w-[75%]">
+        <div className="max-w-[85%] rounded-3xl rounded-br-lg bg-secondary px-4 py-3 text-[15px] leading-relaxed text-secondary-foreground whitespace-pre-wrap break-words sm:max-w-[75%]">
           {message.content}
         </div>
       )}

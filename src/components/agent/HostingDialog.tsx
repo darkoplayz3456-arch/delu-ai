@@ -120,11 +120,11 @@ export function HostingDialog({ open, onOpenChange }: { open: boolean; onOpenCha
         >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Globe className="size-5 text-primary" aria-hidden />
-              Website hosting
+              <Globe className="size-5" aria-hidden />
+              Sites — in-built hosting
             </DialogTitle>
             <DialogDescription>
-              Publish your workspace as a live site anyone can open. Free: 1 site · Pro: 5 · Max: 20.
+              Publish your workspace as a live site on an instant public /s/ link — no external host. Free: 1 site · Pro: 5 · Max: 20.
             </DialogDescription>
           </DialogHeader>
         </motion.div>

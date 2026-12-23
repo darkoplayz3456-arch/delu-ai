@@ -72,15 +72,15 @@ import { GoogleG, GoogleSetupDialog, useGoogleSignIn } from "@/components/agent/
 // Shared palette (app design language)
 // ---------------------------------------------------------------------------
 
-const TEXT = "text-[#ececee]";
-const TEXT_SECONDARY = "text-[#9d9da4]";
-const TEXT_MUTED = "text-[#6e6e76]";
-const CARD = "border border-[#26262a] bg-[#1a1a1d]";
+const TEXT = "text-[var(--foreground)]";
+const TEXT_SECONDARY = "text-[var(--muted-foreground)]";
+const TEXT_MUTED = "text-[var(--faint)]";
+const CARD = "border border-[var(--border)] bg-[var(--accent)]";
 const FIELD =
-  "rounded-xl border border-[#26262a] bg-[#1a1a1d] text-[#ececee] placeholder:text-[#6e6e76] focus-visible:border-[#333338] focus-visible:ring-[#333338]/40";
-const BTN_PRIMARY = "rounded-full bg-[#ececee] text-black shadow-none hover:bg-white";
+  "rounded-xl border border-[var(--border)] bg-[var(--accent)] text-[var(--foreground)] placeholder:text-[var(--faint)] focus-visible:border-[var(--ring)] focus-visible:ring-[var(--ring)]/40";
+const BTN_PRIMARY = "rounded-full bg-[var(--foreground)] text-black shadow-none hover:bg-white";
 const BTN_OUTLINE =
-  "rounded-full border border-[#26262a] bg-transparent text-[#ececee] shadow-none hover:bg-[#1a1a1d] hover:text-[#ececee]";
+  "rounded-full border border-[var(--border)] bg-transparent text-[var(--foreground)] shadow-none hover:bg-[var(--accent)] hover:text-[var(--foreground)]";
 
 const PROVIDER_ORDER: ProviderId[] = ["nvidia", "custom"];
 
@@ -108,7 +108,7 @@ function Section({
       <div className="flex items-start gap-2.5">
         <span
           className={cn(
-            "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg border border-[#26262a] bg-[#1a1a1d]",
+            "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--accent)]",
             TEXT_SECONDARY,
           )}
         >
@@ -128,7 +128,7 @@ function ChipBadge({ children }: { children: string }) {
   return (
     <span
       className={cn(
-        "shrink-0 rounded-full bg-[#26262a] px-1.5 py-px text-[10px] font-medium leading-4",
+        "shrink-0 rounded-full bg-[var(--border)] px-1.5 py-px text-[10px] font-medium leading-4",
         TEXT_SECONDARY,
       )}
     >
@@ -202,14 +202,14 @@ function ModelSection({
               className={cn(
                 "flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors outline-none",
                 active
-                  ? "border-[#333338] bg-[#26262a] text-[#ececee]"
-                  : "border-[#26262a] bg-transparent text-[#9d9da4] hover:bg-[#1a1a1d] hover:text-[#ececee]",
+                  ? "border-[var(--ring)] bg-[var(--border)] text-[var(--foreground)]"
+                  : "border-[var(--border)] bg-transparent text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]",
               )}
             >
               {p === "nvidia" && (
                 <span
                   aria-hidden
-                  className={cn("size-2 rounded-full", active ? "bg-[#fafafa]" : "bg-[#333338]")}
+                  className={cn("size-2 rounded-full", active ? "bg-[var(--brand)]" : "bg-[var(--ring)]")}
                 />
               )}
               {PROVIDER_LABELS[p]}
@@ -241,12 +241,12 @@ function ModelSection({
               >
                 <SelectValue placeholder="Select a model" />
               </SelectTrigger>
-              <SelectContent className="rounded-xl border border-[#26262a] bg-[#1a1a1d] shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)]">
+              <SelectContent className="rounded-xl border border-[var(--border)] bg-[var(--accent)] shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)]">
                 {BUILTIN_MODELS.map((m) => (
                   <SelectItem
                     key={m.id}
                     value={m.id}
-                    className="rounded-lg py-2 focus:bg-[#232327] focus:text-[#ececee]"
+                    className="rounded-lg py-2 focus:bg-[var(--accent)] focus:text-[var(--foreground)]"
                   >
                     <span className="flex min-w-0 flex-col gap-0.5 py-0.5">
                       <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -313,7 +313,7 @@ function ModelSection({
                   className={cn(
                     "absolute right-1 top-1/2 size-7 -translate-y-1/2 rounded-full",
                     TEXT_SECONDARY,
-                    "hover:bg-[#26262a] hover:text-[#ececee]",
+                    "hover:bg-[var(--border)] hover:text-[var(--foreground)]",
                   )}
                   onClick={() => setShowKey((v) => !v)}
                   aria-label={showKey ? "Hide API key" : "Show API key"}
@@ -368,19 +368,19 @@ function ModelSection({
                 >
                   <SelectValue placeholder="Select a model" />
                 </SelectTrigger>
-                <SelectContent className="rounded-xl border border-[#26262a] bg-[#1a1a1d] shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)]">
+                <SelectContent className="rounded-xl border border-[var(--border)] bg-[var(--accent)] shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)]">
                   {presetModels.map((m) => (
                     <SelectItem
                       key={m}
                       value={m}
-                      className="rounded-lg focus:bg-[#232327] focus:text-[#ececee]"
+                      className="rounded-lg focus:bg-[var(--accent)] focus:text-[var(--foreground)]"
                     >
                       {MODEL_LABELS[m] ?? m}
                     </SelectItem>
                   ))}
                   <SelectItem
                     value="__custom__"
-                    className="rounded-lg focus:bg-[#232327] focus:text-[#ececee]"
+                    className="rounded-lg focus:bg-[var(--accent)] focus:text-[var(--foreground)]"
                   >
                     Custom model id…
                   </SelectItem>
@@ -522,7 +522,7 @@ function CustomProvidersCard() {
             transition={{ duration: 0.28, ease: EASE }}
             className="overflow-hidden"
           >
-          <div className={cn("mt-3 space-y-2 rounded-xl border border-[#26262a] bg-[#141416] p-2.5")}>
+          <div className={cn("mt-3 space-y-2 rounded-xl border border-[var(--border)] bg-[var(--muted)] p-2.5")}>
             <Input
               value={label}
               onChange={(e) => setLabel(e.target.value)}
@@ -632,7 +632,7 @@ function CustomProvidersCard() {
                 className={cn(
                   "size-7 shrink-0 rounded-full",
                   TEXT_SECONDARY,
-                  "hover:bg-[#26262a] hover:text-red-400",
+                  "hover:bg-[var(--border)] hover:text-red-400",
                 )}
                 onClick={() => {
                   removeCustomProvider(p.id);
@@ -960,7 +960,7 @@ interface ProjectItem {
   updatedAt: string;
 }
 
-const PROJECT_COLORS = ["#fafafa", "#3b82f6", "#22c55e", "#a855f7", "#eab308", "#6e6e76"];
+const PROJECT_COLORS = ["var(--brand)", "#3b82f6", "#22c55e", "#a855f7", "#eab308", "var(--faint)"];
 
 function ProjectsSection() {
   const [projects, setProjects] = useState<ProjectItem[] | null>(null);
@@ -1148,7 +1148,7 @@ function ProjectsSection() {
                   <span
                     aria-hidden
                     className="size-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: p.color ?? "#333338" }}
+                    style={{ backgroundColor: p.color ?? "var(--ring)" }}
                   />
                   <span className="min-w-0 flex-1">
                     <span className={cn("block truncate text-[13px] font-medium", TEXT)}>
@@ -1161,7 +1161,7 @@ function ProjectsSection() {
                   <Button
                     size="icon"
                     variant="ghost"
-                    className={cn("size-7 shrink-0 rounded-full", TEXT_SECONDARY, "hover:bg-[#26262a] hover:text-[#ececee]")}
+                    className={cn("size-7 shrink-0 rounded-full", TEXT_SECONDARY, "hover:bg-[var(--border)] hover:text-[var(--foreground)]")}
                     onClick={() => startEdit(p)}
                     aria-label={`Edit project ${p.name}`}
                   >
@@ -1170,7 +1170,7 @@ function ProjectsSection() {
                   <Button
                     size="icon"
                     variant="ghost"
-                    className={cn("size-7 shrink-0 rounded-full", TEXT_SECONDARY, "hover:bg-[#26262a] hover:text-red-400")}
+                    className={cn("size-7 shrink-0 rounded-full", TEXT_SECONDARY, "hover:bg-[var(--border)] hover:text-red-400")}
                     onClick={() => void remove(p)}
                     disabled={busyId === p.id}
                     aria-label={`Delete project ${p.name}`}
@@ -1223,7 +1223,7 @@ function ProjectsSection() {
                 transition={springPop}
                 className={cn(
                   "size-4 rounded-full transition-transform outline-none",
-                  newColor === c ? "scale-110 ring-2 ring-[#ececee]/70" : "hover:scale-110",
+                  newColor === c ? "scale-110 ring-2 ring-[var(--foreground)]/70" : "hover:scale-110",
                 )}
                 style={{ backgroundColor: c }}
               />
@@ -1367,10 +1367,10 @@ function CloudSandboxCard() {
               className={cn(
                 "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium",
                 enabled === null
-                  ? "bg-[#26262a] text-[#9d9da4]"
+                  ? "bg-[var(--border)] text-[var(--muted-foreground)]"
                   : enabled
                     ? "bg-emerald-500/15 text-emerald-400"
-                    : "bg-[#26262a] text-[#9d9da4]",
+                    : "bg-[var(--border)] text-[var(--muted-foreground)]",
               )}
             >
               {enabled === null ? "checking…" : enabled ? `active (${source})` : "not configured"}
@@ -1392,7 +1392,7 @@ function CloudSandboxCard() {
             <button
               type="button"
               onClick={() => setShowKey((v) => !v)}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#6e6e76] hover:text-[#ececee]"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--faint)] hover:text-[var(--foreground)]"
               aria-label={showKey ? "Hide key" : "Show key"}
               tabIndex={-1}
             >
@@ -1516,7 +1516,7 @@ function LocalComputerCard() {
         <Button
           size="icon"
           variant="ghost"
-          className={cn("size-7 shrink-0 rounded-full", TEXT_SECONDARY, "hover:bg-[#26262a] hover:text-[#ececee]")}
+          className={cn("size-7 shrink-0 rounded-full", TEXT_SECONDARY, "hover:bg-[var(--border)] hover:text-[var(--foreground)]")}
           onClick={() => void load()}
           disabled={loading}
           aria-label="Refresh computers"
@@ -1541,12 +1541,12 @@ function LocalComputerCard() {
               initial={{ opacity: 0, x: -8 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.3, delay: Math.min(i * 0.05, 0.35), ease: EASE }}
-              className="flex items-center gap-2 rounded-xl border border-[#26262a] bg-[#141416] px-2.5 py-1.5"
+              className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--muted)] px-2.5 py-1.5"
             >
               <span
                 className={cn(
                   "size-2 shrink-0 rounded-full",
-                  p.connected ? "bg-emerald-400" : "bg-[#333338]",
+                  p.connected ? "bg-emerald-400" : "bg-[var(--ring)]",
                 )}
                 aria-hidden
               />
@@ -1601,7 +1601,7 @@ function LocalComputerCard() {
             >
             <HoverLift
               lift={1.5}
-              className="space-y-1.5 rounded-xl border border-[#26262a] bg-[#141416] px-2.5 py-2"
+              className="space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--muted)] px-2.5 py-2"
             >
               <div className="flex items-center gap-2">
                 <span className={cn("min-w-0 flex-1 truncate text-[13px] font-medium", TEXT)}>
@@ -1615,7 +1615,7 @@ function LocalComputerCard() {
                 <Button
                   size="icon"
                   variant="ghost"
-                  className={cn("size-7 rounded-full", TEXT_SECONDARY, "hover:bg-[#26262a] hover:text-[#ececee]")}
+                  className={cn("size-7 rounded-full", TEXT_SECONDARY, "hover:bg-[var(--border)] hover:text-[var(--foreground)]")}
                   onClick={() => void copyToken(t)}
                   aria-label={`Copy token for ${t.name}`}
                 >
@@ -1628,7 +1628,7 @@ function LocalComputerCard() {
                 <Button
                   size="icon"
                   variant="ghost"
-                  className={cn("size-7 rounded-full", TEXT_SECONDARY, "hover:bg-[#26262a] hover:text-red-400")}
+                  className={cn("size-7 rounded-full", TEXT_SECONDARY, "hover:bg-[var(--border)] hover:text-red-400")}
                   onClick={() => void revokeToken(t.id)}
                   aria-label={`Revoke token for ${t.name}`}
                 >
@@ -1638,7 +1638,7 @@ function LocalComputerCard() {
               <div className="flex items-center gap-1.5">
                 <code
                   className={cn(
-                    "min-w-0 flex-1 truncate rounded-lg bg-[#26262a] px-2 py-1 font-mono text-[11px]",
+                    "min-w-0 flex-1 truncate rounded-lg bg-[var(--border)] px-2 py-1 font-mono text-[11px]",
                     TEXT_SECONDARY,
                   )}
                 >
@@ -1649,7 +1649,7 @@ function LocalComputerCard() {
                 <Button
                   size="icon"
                   variant="ghost"
-                  className={cn("size-7 rounded-full", TEXT_SECONDARY, "hover:bg-[#26262a] hover:text-[#ececee]")}
+                  className={cn("size-7 rounded-full", TEXT_SECONDARY, "hover:bg-[var(--border)] hover:text-[var(--foreground)]")}
                   onClick={() => setRevealed(revealed === t.token ? null : t.token)}
                   aria-label={revealed === t.token ? "Hide token" : "Reveal token"}
                 >
@@ -1663,7 +1663,7 @@ function LocalComputerCard() {
                   href={`/api/pc/connector?token=${encodeURIComponent(t.token)}&name=${encodeURIComponent(t.name)}`}
                   download
                   className={cn(
-                    "inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-[#ececee] px-2 text-[11px] font-medium text-black transition-colors hover:bg-white",
+                    "inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-[var(--foreground)] px-2 text-[11px] font-medium text-black transition-colors hover:bg-white",
                   )}
                   aria-label={`Download configured connector script for ${t.name}`}
                 >
@@ -1678,7 +1678,7 @@ function LocalComputerCard() {
       )}
 
       {/* Downloads + instructions */}
-      <div className="space-y-2 rounded-xl border border-[#26262a] bg-[#141416] p-2.5">
+      <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--muted)] p-2.5">
         <p className={cn("text-xs font-medium", TEXT)}>
           1. Download the Android Agent Connector script (universal — Windows / macOS / Linux)
         </p>
@@ -1687,7 +1687,7 @@ function LocalComputerCard() {
             href="/downloads/android-agent-connector.mjs"
             download
             className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded-full border border-[#26262a] bg-transparent px-2.5 text-xs font-medium transition-colors hover:border-[#333338] hover:text-[#ececee]",
+              "inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--border)] bg-transparent px-2.5 text-xs font-medium transition-colors hover:border-[var(--ring)] hover:text-[var(--foreground)]",
               TEXT_SECONDARY,
             )}
           >
@@ -1730,7 +1730,7 @@ function AccountSection() {
         <div className="flex items-center gap-2.5">
           <span
             aria-hidden
-            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#fafafa] to-[#a1a1aa] text-sm font-semibold text-black"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--brand)] to-[var(--brand-deep)] text-sm font-semibold text-black"
           >
             {displayName.charAt(0).toUpperCase()}
           </span>
@@ -1743,9 +1743,9 @@ function AccountSection() {
         </div>
 
         {/* Google Sign-In card */}
-        <div className="rounded-xl border border-[#26262a] bg-[#141416] p-2.5">
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--muted)] p-2.5">
           <div className="flex items-start gap-2">
-            <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg border border-[#26262a] bg-[#1a1a1d]")}>
+            <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--accent)]")}>
               <GoogleG className="size-3.5" />
             </span>
             <div className="min-w-0 flex-1">
@@ -1866,7 +1866,7 @@ function SettingsForm() {
         initial={{ opacity: 0, y: -10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, ease: EASE }}
-        className="sticky top-0 z-10 shrink-0 border-b border-[#26262a] bg-[#141416]/95 px-5 pb-3 pt-5 backdrop-blur"
+        className="sticky top-0 z-10 shrink-0 border-b border-[var(--border)] bg-[var(--muted)]/95 px-5 pb-3 pt-5 backdrop-blur"
       >
         <DialogHeader>
           <DialogTitle className={cn("text-lg", TEXT)}>Settings</DialogTitle>
@@ -1932,7 +1932,7 @@ function SettingsForm() {
       </div>
 
       {/* Sticky footer */}
-      <div className="sticky bottom-0 z-10 shrink-0 border-t border-[#26262a] bg-[#141416]/95 px-5 py-3 backdrop-blur">
+      <div className="sticky bottom-0 z-10 shrink-0 border-t border-[var(--border)] bg-[var(--muted)]/95 px-5 py-3 backdrop-blur">
         <div className="flex items-center justify-end gap-2">
           <motion.div whileHover={{ y: -1 }} whileTap={{ scale: 0.97 }} transition={springPop} className="inline-flex">
             <Button variant="outline" className={cn("h-9", BTN_OUTLINE)} onClick={() => setOpen(false)}>
@@ -1958,7 +1958,7 @@ export function SettingsDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent
-        className="max-h-[85dvh] gap-0 overflow-hidden rounded-2xl border border-[#26262a] bg-[#141416] p-0 text-[#ececee] sm:max-w-xl"
+        className="max-h-[85dvh] gap-0 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--muted)] p-0 text-[var(--foreground)] sm:max-w-xl"
       >
         {open && <SettingsForm />}
       </DialogContent>

@@ -460,6 +460,9 @@ interface UiStore {
   setDocsOpen: (open: boolean) => void;
   pluginsOpen: boolean;
   setPluginsOpen: (open: boolean) => void;
+  /** Toolchains gallery (Z.ai-style capability cards). */
+  toolchainsOpen: boolean;
+  setToolchainsOpen: (open: boolean) => void;
   creditsOpen: boolean;
   setCreditsOpen: (open: boolean) => void;
   plansOpen: boolean;
@@ -495,6 +498,8 @@ export const useUiStore = create<UiStore>()((set) => ({
   setDocsOpen: (open) => set({ docsOpen: open }),
   pluginsOpen: false,
   setPluginsOpen: (open) => set({ pluginsOpen: open }),
+  toolchainsOpen: false,
+  setToolchainsOpen: (open) => set({ toolchainsOpen: open }),
   creditsOpen: false,
   setCreditsOpen: (open) => set({ creditsOpen: open }),
   plansOpen: false,

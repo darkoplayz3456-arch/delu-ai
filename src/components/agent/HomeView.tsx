@@ -1,83 +1,86 @@
 "use client";
 
 /**
- * HomeView — the bolt.new-style landing for a new chat.
- * Quiet neutral-dark hero: status pill, word-by-word headline with a single
- * shimmer sweep masked to the text, a 2x2 suggestion-card grid, a plain mono
- * capability strip, and the same composer ChatInput (variant="home") used in
- * chat — so the send contract stays identical:
+ * HomeView — the Z.ai-style landing for a new chat.
+ * Quiet light hero: dithered dot-matrix art, a serif headline, a feature-card
+ * grid driven by the REAL toolchain registry, and the same composer ChatInput
+ * (variant="home") used in chat — so the send contract stays identical:
  * { draft, onDraftChange, isStreaming, onSend, onStop } from ChatApp.
  */
 
 import { motion, useReducedMotion, type Variants } from "framer-motion";
-import { AppWindow, Bug, FileSearch, Globe } from "lucide-react";
+import { Blocks, Code2, Globe, Image as ImageIcon, Search } from "lucide-react";
 import ChatInput from "@/components/agent/ChatInput";
 import type { AttachmentRef } from "@/lib/types";
 import { EASE, LiveDot, springSnappy, staggerContainer } from "@/lib/motion";
+import { useUiStore } from "@/lib/store";
 
-/* ----------------------------- Suggestion cards ----------------------------- */
+/* ----------------------------- Feature cards ----------------------------- */
+/* Z.ai grid (Writing / Data Insight / PPT / Sites / Scheduled) mapped onto
+   our real toolchains. Clicking fills the composer; the Toolchains card
+   opens the full gallery. */
 
-const SUGGESTIONS: { icon: typeof Globe; title: string; desc: string; prompt: string }[] = [
+const CARDS: {
+  id: string;
+  label: string;
+  icon: typeof Globe;
+  prompt?: string;
+  openToolchains?: boolean;
+}[] = [
   {
-    icon: AppWindow,
-    title: "Build an Android app",
-    desc: "Plan the screens, write real files, ship a debug APK.",
+    id: "physix-code",
+    label: "Physix Code",
+    icon: Code2,
     prompt:
-      "Build a polished Android app for me: plan the screens, write the real project files in the workspace, build a debug APK in the VM and hand me the download.",
+      "Use Physix Code: plan the build, write the real project files in the workspace, run and verify them in the VM, then hand me the result.",
   },
   {
-    icon: FileSearch,
-    title: "Research + report",
-    desc: "Live web search, sharp sources, a cited report.",
+    id: "sites",
+    label: "Sites",
+    icon: Globe,
+    prompt:
+      "Build a polished landing page, publish it with publish_website, and give me the live /s/ link.",
+  },
+  {
+    id: "research",
+    label: "Live Research",
+    icon: Search,
     prompt:
       "Research a topic for me on the live web: run several searches, read the best sources, and deliver a sharp report with citations.",
   },
   {
-    icon: Globe,
-    title: "Web app with preview",
-    desc: "Real project files and a live preview in your VM.",
+    id: "media",
+    label: "Image Studio",
+    icon: ImageIcon,
     prompt:
-      "Build a web app for me: write the real files, start a dev server in the VM so I can preview it live, then verify everything works.",
+      "Generate a set of on-brand images for my project and save them into the workspace.",
   },
   {
-    icon: Bug,
-    title: "Fix my code",
-    desc: "Find the root cause, patch it, verify it runs.",
-    prompt:
-      "I will paste my code and the error. Find the root cause, fix it in the workspace, and verify the fix by running it in the sandbox.",
+    id: "toolchains",
+    label: "Toolchains",
+    icon: Blocks,
+    openToolchains: true,
   },
 ];
 
-/* ------------------------------ Capability strip ----------------------------- */
-
-const CAPABILITIES = ["Live internet", "Real Linux VM", "Files & builds", "Image gen", "Plugins"];
-
 /* --------------------------------- Motion ----------------------------------- */
 
-// Word-level hero reveal: each word rises and un-blurs in sequence.
-const HERO_WORDS = ["What", "should", "we", "build", "today?"];
+const HERO_WORDS = ["Create", "anything", "you", "can", "imagine"];
 
 const heroWord: Variants = {
   hidden: { opacity: 0, y: 18, filter: "blur(7px)" },
   show: { opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: 0.55, ease: EASE } },
 };
 
-// Suggestion card: rise + settle on entrance, quiet lift on hover.
 const cardItem: Variants = {
   hidden: { opacity: 0, y: 14 },
   show: { opacity: 1, y: 0, transition: { duration: 0.45, ease: EASE } },
-  hover: { y: -2, transition: springSnappy },
+  hover: { y: -3, transition: springSnappy },
 };
 
-// Card icon micro-motion, triggered by the card's whileHover="hover".
 const cardIcon: Variants = {
   show: { scale: 1 },
   hover: { scale: 1.08, transition: springSnappy },
-};
-
-const capItem: Variants = {
-  hidden: { opacity: 0, y: 8 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.4, ease: EASE } },
 };
 
 export function HomeView({
@@ -95,23 +98,34 @@ export function HomeView({
 }) {
   const reduced = useReducedMotion();
 
+  const activateCard = (card: (typeof CARDS)[number]) => {
+    if (card.openToolchains) {
+      useUiStore.getState().setToolchainsOpen(true);
+      return;
+    }
+    if (card.prompt) {
+      window.dispatchEvent(
+        new CustomEvent("physix-composer-fill", { detail: { text: card.prompt } }),
+      );
+    }
+  };
+
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
-      {/* -------- Ambient backdrop: dot-grid + one subtle white top glow -------- */}
+      {/* -------- Ambient backdrop: dithered dot-matrix cloud + dot grid -------- */}
+      <motion.div
+        className="dither-art"
+        aria-hidden
+        initial={{ opacity: 0, scale: 1.04 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 1.1, ease: "easeOut" }}
+      />
       <motion.div
         className="dot-grid"
         aria-hidden
-        initial={{ opacity: 0, scale: 1.03 }}
-        animate={{ opacity: 1, scale: 1 }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
         transition={{ duration: 1, ease: "easeOut" }}
-      />
-      <div
-        className="pointer-events-none absolute inset-x-0 top-0 h-[420px]"
-        style={{
-          background:
-            "radial-gradient(ellipse 60% 55% at 50% 0%, rgba(250, 250, 250, 0.05), transparent 70%)",
-        }}
-        aria-hidden
       />
 
       {/* ------------------------------- Hero -------------------------------- */}
@@ -120,23 +134,23 @@ export function HomeView({
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, ease: "easeOut" }}
-          className="flex items-center gap-2 rounded-full border border-border bg-card/60 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground backdrop-blur sm:text-[11px]"
+          className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground sm:text-[11px]"
         >
           <LiveDot tone="green" />
           Your personal autonomous agent
         </motion.p>
 
-        {/* Headline + one-time shimmer sweep masked to the text */}
+        {/* Serif headline — word-by-word rise, one shimmer sweep */}
         <div className="relative">
           <motion.h1
             initial="hidden"
             animate="show"
             variants={staggerContainer(0.08, 0.05)}
-            className="font-serif-display text-center text-[clamp(2.3rem,6.5vw,3.6rem)] font-semibold leading-[1.1] tracking-[-0.02em] text-foreground"
+            className="font-serif-display text-center text-[clamp(2.2rem,6.2vw,3.5rem)] font-semibold leading-[1.12] tracking-[-0.02em] text-foreground"
           >
             {HERO_WORDS.map((word, i) => (
               <motion.span key={word} className="inline-block" variants={heroWord}>
-                {word === "build" ? (
+                {word === "anything" ? (
                   <span className="relative text-brand">
                     {word}
                     <motion.span
@@ -158,10 +172,10 @@ export function HomeView({
           {!reduced && (
             <motion.span
               aria-hidden
-              className="font-serif-display pointer-events-none absolute inset-0 select-none bg-no-repeat text-center text-[clamp(2.3rem,6.5vw,3.6rem)] font-semibold leading-[1.1] tracking-[-0.02em] text-transparent"
+              className="font-serif-display pointer-events-none absolute inset-0 select-none bg-no-repeat text-center text-[clamp(2.2rem,6.2vw,3.5rem)] font-semibold leading-[1.12] tracking-[-0.02em] text-transparent"
               style={{
                 backgroundImage:
-                  "linear-gradient(105deg, transparent 42%, rgba(255, 255, 255, 0.55) 50%, transparent 58%)",
+                  "linear-gradient(105deg, transparent 42%, color-mix(in srgb, var(--foreground) 34%, transparent) 50%, transparent 58%)",
                 backgroundSize: "220% 100%",
                 WebkitBackgroundClip: "text",
                 backgroundClip: "text",
@@ -170,7 +184,7 @@ export function HomeView({
               animate={{ backgroundPositionX: "120%" }}
               transition={{ duration: 1.6, delay: 1.0, ease: "easeInOut" }}
             >
-              {"What\u00A0should\u00A0we\u00A0build\u00A0today?"}
+              {"Create\u00A0anything\u00A0you\u00A0can\u00A0imagine"}
             </motion.span>
           )}
         </div>
@@ -181,67 +195,41 @@ export function HomeView({
           transition={{ duration: 0.5, delay: 0.35, ease: "easeOut" }}
           className="text-center text-sm text-muted-foreground sm:text-[15px]"
         >
-          Research the live web. Build real projects. Run your own VM.
+          Research the live web. Build real projects. Host them instantly.
         </motion.p>
 
-        {/* ---------------------- Suggestion cards (2x2) ---------------------- */}
+        {/* ------------------- Feature cards (3 + 2, Z.ai grid) ------------------ */}
         <motion.div
-          className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2"
+          className="grid w-full grid-cols-2 gap-2.5 sm:grid-cols-3"
           initial="hidden"
           animate="show"
           variants={staggerContainer(0.07, 0.5)}
         >
-          {SUGGESTIONS.map((c) => {
-            const Icon = c.icon;
+          {CARDS.map((card) => {
+            const Icon = card.icon;
             return (
               <motion.button
-                key={c.title}
+                key={card.id}
                 type="button"
                 variants={cardItem}
                 whileHover="hover"
                 whileTap={{ scale: 0.98 }}
-                onClick={() => onDraftChange(c.prompt)}
-                className="group flex items-start gap-3 rounded-xl border border-border bg-card/60 p-4 text-left transition-colors duration-200 hover:border-[#3f3f46] hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label={`${c.title} — start a chat`}
+                onClick={() => activateCard(card)}
+                className="group flex flex-col items-start gap-3 rounded-2xl border border-transparent bg-secondary p-4 text-left transition-colors duration-200 hover:border-ring hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label={`${card.label} — start now`}
               >
                 <motion.span
                   variants={cardIcon}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors duration-200 group-hover:border-[#3f3f46] group-hover:text-foreground"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-background text-foreground/70 shadow-sm transition-colors duration-200 group-hover:text-foreground"
                 >
-                  <Icon className="size-4" aria-hidden />
+                  <Icon className="size-[18px]" aria-hidden />
                 </motion.span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[13px] font-semibold text-foreground/95">{c.title}</span>
-                  <span className="mt-0.5 block truncate text-[11px] leading-snug text-muted-foreground">
-                    {c.desc}
-                  </span>
+                <span className="block text-[13px] font-semibold text-foreground/95">
+                  {card.label}
                 </span>
               </motion.button>
             );
           })}
-        </motion.div>
-
-        {/* ------------------------ Capability strip ------------------------ */}
-        <motion.div
-          className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 font-mono text-[11px] text-muted-foreground sm:text-[12px]"
-          initial="hidden"
-          animate="show"
-          variants={staggerContainer(0.05, 0.85)}
-        >
-          {CAPABILITIES.map((label, i) => (
-            <motion.span key={label} variants={capItem} className="inline-flex items-center gap-2">
-              <span>{label}</span>
-              {i < CAPABILITIES.length - 1 && (
-                <motion.span
-                  className="size-1 rounded-full bg-muted-foreground/40"
-                  initial={{ scale: 0 }}
-                  animate={{ scale: 1 }}
-                  transition={{ duration: 0.3, delay: 1 + i * 0.05, ease: EASE }}
-                  aria-hidden
-                />
-              )}
-            </motion.span>
-          ))}
         </motion.div>
       </div>
 

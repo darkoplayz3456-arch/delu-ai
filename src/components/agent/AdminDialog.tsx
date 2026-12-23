@@ -117,14 +117,14 @@ interface AdminData {
 }
 
 // Shared palette (same design language as Settings/Docs)
-const TEXT = "text-[#ececee]";
-const TEXT_SECONDARY = "text-[#9d9da4]";
-const TEXT_MUTED = "text-[#6e6e76]";
-const CARD = "border border-[#26262a] bg-[#1a1a1d]";
+const TEXT = "text-[var(--foreground)]";
+const TEXT_SECONDARY = "text-[var(--muted-foreground)]";
+const TEXT_MUTED = "text-[var(--faint)]";
+const CARD = "border border-[var(--border)] bg-[var(--accent)]";
 
 const PLAN_PILL: Record<string, string> = {
-  FREE: "border-[#333338] bg-[#26262a] text-[#9d9da4]",
-  PRO: "border-[#fafafa]/40 bg-[#fafafa]/15 text-[#fafafa]",
+  FREE: "border-[var(--ring)] bg-[var(--border)] text-[var(--muted-foreground)]",
+  PRO: "border-[var(--brand)]/40 bg-[var(--brand)]/15 text-[var(--brand)]",
   MAX: "border-emerald-500/40 bg-emerald-500/15 text-emerald-400",
 };
 
@@ -139,7 +139,7 @@ const KIND_PILL: Record<string, { label: string; cls: string }> = {
 /** Announcement level pill — info / warning / critical (no kind confusion). */
 function LevelPill({ level }: { level: "info" | "warning" | "critical" }) {
   const meta = {
-    info: { label: "Info", cls: "border-[#333338] bg-[#26262a] text-[#9d9da4]" },
+    info: { label: "Info", cls: "border-[var(--ring)] bg-[var(--border)] text-[var(--muted-foreground)]" },
     warning: { label: "Warning", cls: "border-amber-500/40 bg-amber-500/10 text-amber-400" },
     critical: { label: "Critical", cls: "border-red-500/40 bg-red-500/10 text-red-400" },
   }[level];
@@ -222,7 +222,7 @@ function PlanPill({ plan }: { plan: string }) {
 }
 
 function KindPill({ kind }: { kind: string }) {
-  const meta = KIND_PILL[kind] ?? { label: kind, cls: "border-[#333338] bg-[#26262a] text-[#9d9da4]" };
+  const meta = KIND_PILL[kind] ?? { label: kind, cls: "border-[var(--ring)] bg-[var(--border)] text-[var(--muted-foreground)]" };
   return (
     <span className={cn("inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold", meta.cls)}>
       {meta.label}
@@ -276,7 +276,7 @@ function WarnUserDialog({
 
   return (
     <Dialog open={!!user} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="rounded-2xl border-[#26262a] bg-[#141416] text-[#ececee] sm:max-w-md">
+      <DialogContent className="rounded-2xl border-[var(--border)] bg-[var(--muted)] text-[var(--foreground)] sm:max-w-md">
         <DialogHeader>
           <DialogTitle className={cn("flex items-center gap-2", TEXT)}>
             <TriangleAlert className="size-4 text-amber-400" aria-hidden />
@@ -292,10 +292,10 @@ function WarnUserDialog({
           placeholder="e.g. Repeated jailbreak attempts — this is a final notice."
           aria-label="Warning message"
           maxLength={1000}
-          className="min-h-24 resize-none border-[#26262a] bg-[#1a1a1d] text-[13px] text-[#ececee] placeholder:text-[#6e6e76] focus-visible:border-[#333338]"
+          className="min-h-24 resize-none border-[var(--border)] bg-[var(--accent)] text-[13px] text-[var(--foreground)] placeholder:text-[var(--faint)] focus-visible:border-[var(--ring)]"
         />
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} className="rounded-full border-[#26262a] bg-transparent text-[#ececee] hover:bg-[#1a1a1d]">
+          <Button variant="outline" onClick={onClose} className="rounded-full border-[var(--border)] bg-transparent text-[var(--foreground)] hover:bg-[var(--accent)]">
             Cancel
           </Button>
           <Button onClick={() => void submit()} disabled={busy || !message.trim()} className="gap-1.5 rounded-full">
@@ -355,7 +355,7 @@ function SuspendUserDialog({
 
   return (
     <Dialog open={!!user} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="rounded-2xl border-[#26262a] bg-[#141416] text-[#ececee] sm:max-w-md">
+      <DialogContent className="rounded-2xl border-[var(--border)] bg-[var(--muted)] text-[var(--foreground)] sm:max-w-md">
         <DialogHeader>
           <DialogTitle className={cn("flex items-center gap-2", TEXT)}>
             <Ban className={cn("size-4", user?.next ? "text-red-400" : "text-emerald-400")} aria-hidden />
@@ -374,11 +374,11 @@ function SuspendUserDialog({
             placeholder="Reason shown to the user (required)"
             aria-label="Suspension reason"
             maxLength={300}
-            className="h-10 border-[#26262a] bg-[#1a1a1d] text-[13px] text-[#ececee] placeholder:text-[#6e6e76] focus-visible:border-[#333338]"
+            className="h-10 border-[var(--border)] bg-[var(--accent)] text-[13px] text-[var(--foreground)] placeholder:text-[var(--faint)] focus-visible:border-[var(--ring)]"
           />
         )}
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} className="rounded-full border-[#26262a] bg-transparent text-[#ececee] hover:bg-[#1a1a1d]">
+          <Button variant="outline" onClick={onClose} className="rounded-full border-[var(--border)] bg-transparent text-[var(--foreground)] hover:bg-[var(--accent)]">
             Cancel
           </Button>
           <Button
@@ -482,17 +482,17 @@ function UsersTab({
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search users by name or email…"
           aria-label="Search users"
-          className="h-10 rounded-xl border-[#26262a] bg-[#1a1a1d] pl-9 text-[13px] text-[#ececee] placeholder:text-[#6e6e76] focus-visible:border-[#333338]"
+          className="h-10 rounded-xl border-[var(--border)] bg-[var(--accent)] pl-9 text-[13px] text-[var(--foreground)] placeholder:text-[var(--faint)] focus-visible:border-[var(--ring)]"
         />
         {searching && (
-          <Loader2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-[#9d9da4]" aria-hidden />
+          <Loader2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-[var(--muted-foreground)]" aria-hidden />
         )}
       </motion.div>
 
       {loading ? (
         <div className="space-y-2">
           {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-14 w-full rounded-xl bg-[#26262a]" />
+            <Skeleton key={i} className="h-14 w-full rounded-xl bg-[var(--border)]" />
           ))}
         </div>
       ) : list.length === 0 ? (
@@ -513,7 +513,7 @@ function UsersTab({
               >
                 {/* identity */}
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                  <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full border border-[#333338] bg-[#26262a] text-xs font-semibold", TEXT)} aria-hidden>
+                  <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full border border-[var(--ring)] bg-[var(--border)] text-xs font-semibold", TEXT)} aria-hidden>
                     {(u.name || u.email).charAt(0).toUpperCase()}
                   </span>
                   <span className="min-w-0 flex-1">
@@ -553,23 +553,23 @@ function UsersTab({
                       <Button
                         variant="outline"
                         size="sm"
-                        className="h-7 rounded-full border-[#26262a] bg-transparent px-2.5 text-[11px] text-[#9d9da4] hover:bg-[#26262a] hover:text-[#ececee]"
+                        className="h-7 rounded-full border-[var(--border)] bg-transparent px-2.5 text-[11px] text-[var(--muted-foreground)] hover:bg-[var(--border)] hover:text-[var(--foreground)]"
                         aria-label={`Manage ${u.name || u.email}`}
                       >
                         Manage
                       </Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-52 rounded-xl border-[#26262a] bg-[#1a1a1d] text-[#ececee]">
+                    <DropdownMenuContent align="end" className="w-52 rounded-xl border-[var(--border)] bg-[var(--accent)] text-[var(--foreground)]">
                       <DropdownMenuLabel className={cn("text-[10px] uppercase tracking-wide", TEXT_MUTED)}>
                         {u.name || u.email}
                       </DropdownMenuLabel>
-                      <DropdownMenuItem onClick={() => setWarnTarget(u)} className="gap-2 rounded-lg focus:bg-[#232327] focus:text-[#ececee]">
+                      <DropdownMenuItem onClick={() => setWarnTarget(u)} className="gap-2 rounded-lg focus:bg-[var(--accent)] focus:text-[var(--foreground)]">
                         <TriangleAlert className="size-3.5 text-amber-400" aria-hidden />
                         Warn…
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         onClick={() => setSuspendTarget({ ...u, next: !u.suspended })}
-                        className="gap-2 rounded-lg focus:bg-[#232327] focus:text-[#ececee]"
+                        className="gap-2 rounded-lg focus:bg-[var(--accent)] focus:text-[var(--foreground)]"
                       >
                         {u.suspended ? (
                           <>
@@ -583,7 +583,7 @@ function UsersTab({
                           </>
                         )}
                       </DropdownMenuItem>
-                      <DropdownMenuSeparator className="bg-[#26262a]" />
+                      <DropdownMenuSeparator className="bg-[var(--border)]" />
                       <DropdownMenuLabel className={cn("text-[10px] uppercase tracking-wide", TEXT_MUTED)}>
                         Set plan
                       </DropdownMenuLabel>
@@ -592,7 +592,7 @@ function UsersTab({
                           key={p}
                           disabled={planBusyId === u.id}
                           onClick={() => void setPlan(u, p)}
-                          className="gap-2 rounded-lg focus:bg-[#232327] focus:text-[#ececee]"
+                          className="gap-2 rounded-lg focus:bg-[var(--accent)] focus:text-[var(--foreground)]"
                         >
                           {planBusyId === u.id ? (
                             <Loader2 className="size-3.5 animate-spin" aria-hidden />
@@ -691,7 +691,7 @@ function AnnouncementsTab({
           placeholder="Title — e.g. Scheduled maintenance tonight"
           aria-label="Announcement title"
           maxLength={120}
-          className="h-9 rounded-xl border-[#26262a] bg-[#141416] text-[13px] text-[#ececee] placeholder:text-[#6e6e76] focus-visible:border-[#333338]"
+          className="h-9 rounded-xl border-[var(--border)] bg-[var(--muted)] text-[13px] text-[var(--foreground)] placeholder:text-[var(--faint)] focus-visible:border-[var(--ring)]"
         />
         <Textarea
           value={body}
@@ -699,7 +699,7 @@ function AnnouncementsTab({
           placeholder="Body — what should every user know? (max 2000 chars)"
           aria-label="Announcement body"
           maxLength={2000}
-          className="min-h-20 resize-none rounded-xl border-[#26262a] bg-[#141416] text-[13px] text-[#ececee] placeholder:text-[#6e6e76] focus-visible:border-[#333338]"
+          className="min-h-20 resize-none rounded-xl border-[var(--border)] bg-[var(--muted)] text-[13px] text-[var(--foreground)] placeholder:text-[var(--faint)] focus-visible:border-[var(--ring)]"
         />
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex gap-1" role="radiogroup" aria-label="Announcement level">
@@ -717,11 +717,11 @@ function AnnouncementsTab({
                   "h-7 rounded-full border px-2.5 text-[11px] font-medium capitalize outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   level === lv
                     ? lv === "info"
-                      ? "border-[#333338] bg-[#26262a] text-[#ececee]"
+                      ? "border-[var(--ring)] bg-[var(--border)] text-[var(--foreground)]"
                       : lv === "warning"
                         ? "border-amber-500/50 bg-amber-500/15 text-amber-400"
                         : "border-red-500/50 bg-red-500/15 text-red-400"
-                    : "border-[#26262a] bg-transparent text-[#9d9da4] hover:text-[#ececee]",
+                    : "border-[var(--border)] bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
                 )}
               >
                 {lv}
@@ -770,7 +770,7 @@ function AnnouncementsTab({
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="size-7 rounded-full text-[#9d9da4] hover:bg-[#26262a] hover:text-red-400"
+                    className="size-7 rounded-full text-[var(--muted-foreground)] hover:bg-[var(--border)] hover:text-red-400"
                     onClick={() => void deactivate(a)}
                     disabled={removingId === a.id}
                     aria-label={`Deactivate announcement: ${a.title}`}
@@ -840,7 +840,7 @@ function SecurityTab() {
           aria-pressed={kind === null}
           className={cn(
             "h-7 rounded-full border px-2.5 text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            kind === null ? "border-[#333338] bg-[#26262a] text-[#ececee]" : "border-[#26262a] bg-transparent text-[#9d9da4] hover:text-[#ececee]",
+            kind === null ? "border-[var(--ring)] bg-[var(--border)] text-[var(--foreground)]" : "border-[var(--border)] bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
           )}
         >
           All
@@ -856,7 +856,7 @@ function SecurityTab() {
             aria-pressed={kind === k}
             className={cn(
               "h-7 rounded-full border px-2.5 text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              kind === k ? KIND_PILL[k].cls : "border-[#26262a] bg-transparent text-[#9d9da4] hover:text-[#ececee]",
+              kind === k ? KIND_PILL[k].cls : "border-[var(--border)] bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
             )}
           >
             {KIND_PILL[k].label}
@@ -867,7 +867,7 @@ function SecurityTab() {
       {loading ? (
         <div className="space-y-2">
           {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-16 w-full rounded-xl bg-[#26262a]" />
+            <Skeleton key={i} className="h-16 w-full rounded-xl bg-[var(--border)]" />
           ))}
         </div>
       ) : (events ?? []).length === 0 ? (
@@ -897,7 +897,7 @@ function SecurityTab() {
                       onClick={() => void copyExcerpt(e)}
                       whileHover={{ scale: 1.005 }}
                       className={cn(
-                        "mt-1.5 flex w-full items-start gap-1.5 rounded-lg border border-[#26262a] bg-[#141416] px-2 py-1.5 text-left font-mono text-[11px] leading-relaxed",
+                        "mt-1.5 flex w-full items-start gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--muted)] px-2 py-1.5 text-left font-mono text-[11px] leading-relaxed",
                         TEXT_SECONDARY,
                       )}
                       aria-label="Copy event excerpt"
@@ -955,11 +955,11 @@ export function AdminDialog({ open, onOpenChange }: { open: boolean; onOpenChang
     () =>
       stats
         ? [
-            { icon: Users, label: "Users", value: stats.users, accent: "text-[#fafafa]" },
+            { icon: Users, label: "Users", value: stats.users, accent: "text-[var(--brand)]" },
             { icon: Activity, label: "Active today", value: stats.activeToday, accent: "text-emerald-400" },
             { icon: MessagesSquare, label: "Conversations", value: stats.conversations },
             { icon: MessageSquare, label: "Messages", value: stats.messages },
-            { icon: Hourglass, label: "Tokens today", value: stats.tokensToday, format: fmtTokens, accent: "text-[#fafafa]" },
+            { icon: Hourglass, label: "Tokens today", value: stats.tokensToday, format: fmtTokens, accent: "text-[var(--brand)]" },
             { icon: ShieldCheck, label: "Admins", value: stats.admins, accent: "text-sky-400" },
             { icon: Ban, label: "Suspended", value: stats.suspended, accent: "text-red-400" },
           ]
@@ -969,7 +969,7 @@ export function AdminDialog({ open, onOpenChange }: { open: boolean; onOpenChang
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92dvh] gap-0 overflow-hidden rounded-2xl border-[#26262a] bg-[#141416] p-0 text-[#ececee] sm:max-w-4xl">
+      <DialogContent className="max-h-[92dvh] gap-0 overflow-hidden rounded-2xl border-[var(--border)] bg-[var(--muted)] p-0 text-[var(--foreground)] sm:max-w-4xl">
         {open && (
           <div className="flex max-h-[92dvh] flex-col">
             {/* Header */}
@@ -977,14 +977,14 @@ export function AdminDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.4, ease: EASE }}
-              className="shrink-0 border-b border-[#26262a] px-5 pb-3 pt-5"
+              className="shrink-0 border-b border-[var(--border)] px-5 pb-3 pt-5"
             >
               <div className="flex items-center gap-2.5">
                 <motion.span
                   initial={{ scale: 0.6, opacity: 0, rotate: -8 }}
                   animate={{ scale: 1, opacity: 1, rotate: 0 }}
                   transition={springPop}
-                  className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#fafafa] to-[#a1a1aa] shadow-sm"
+                  className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-[var(--brand)] to-[var(--brand-deep)] shadow-sm"
                 >
                   <ShieldCheck className="size-5 text-black" aria-hidden />
                 </motion.span>
@@ -1002,7 +1002,7 @@ export function AdminDialog({ open, onOpenChange }: { open: boolean; onOpenChang
 
             {/* Body */}
             <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
-              <div className="shrink-0 border-b border-[#26262a] px-3 pt-2">
+              <div className="shrink-0 border-b border-[var(--border)] px-3 pt-2">
                 <TabsList className="h-9 w-full justify-start gap-0.5 overflow-x-auto rounded-none border-0 bg-transparent p-0 oc-scroll">
                   {[
                     { id: "overview", label: "Overview", icon: Activity },
@@ -1013,7 +1013,7 @@ export function AdminDialog({ open, onOpenChange }: { open: boolean; onOpenChang
                     <TabsTrigger
                       key={id}
                       value={id}
-                      className="h-9 shrink-0 gap-1.5 rounded-none border-0 border-b-2 border-transparent bg-transparent px-3 text-[12.5px] font-medium text-[#9d9da4] shadow-none transition-colors hover:text-[#ececee] data-[state=active]:border-[#fafafa] data-[state=active]:bg-transparent data-[state=active]:text-[#ececee] data-[state=active]:shadow-none"
+                      className="h-9 shrink-0 gap-1.5 rounded-none border-0 border-b-2 border-transparent bg-transparent px-3 text-[12.5px] font-medium text-[var(--muted-foreground)] shadow-none transition-colors hover:text-[var(--foreground)] data-[state=active]:border-[var(--brand)] data-[state=active]:bg-transparent data-[state=active]:text-[var(--foreground)] data-[state=active]:shadow-none"
                       aria-label={`${label} tab`}
                     >
                       <Icon className="size-3.5 shrink-0" aria-hidden />
@@ -1028,7 +1028,7 @@ export function AdminDialog({ open, onOpenChange }: { open: boolean; onOpenChang
                   <motion.div {...selfReveal(0.05, 8)} className="mx-auto mt-8 max-w-md rounded-2xl border border-red-500/40 bg-red-500/10 p-5 text-center">
                     <ShieldAlert className="mx-auto size-8 text-red-400" aria-hidden />
                     <p className="mt-2 text-sm font-semibold text-red-300">{error}</p>
-                    <Button variant="outline" onClick={() => void load()} className="mt-3 rounded-full border-[#26262a] bg-transparent text-[#ececee] hover:bg-[#1a1a1d]">
+                    <Button variant="outline" onClick={() => void load()} className="mt-3 rounded-full border-[var(--border)] bg-transparent text-[var(--foreground)] hover:bg-[var(--accent)]">
                       Try again
                     </Button>
                   </motion.div>
@@ -1036,10 +1036,10 @@ export function AdminDialog({ open, onOpenChange }: { open: boolean; onOpenChang
                   <div className="space-y-3" aria-label="Loading admin data">
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                       {Array.from({ length: 4 }).map((_, i) => (
-                        <Skeleton key={i} className="h-20 rounded-2xl bg-[#26262a]" />
+                        <Skeleton key={i} className="h-20 rounded-2xl bg-[var(--border)]" />
                       ))}
                     </div>
-                    <Skeleton className="h-40 rounded-2xl bg-[#26262a]" />
+                    <Skeleton className="h-40 rounded-2xl bg-[var(--border)]" />
                   </div>
                 ) : (
                   <>
@@ -1059,7 +1059,7 @@ export function AdminDialog({ open, onOpenChange }: { open: boolean; onOpenChang
                               <motion.div
                                 key={j.id}
                                 {...selfReveal(0.4 + i * 0.05, 8)}
-                                className="flex items-center gap-2 rounded-lg border border-[#26262a] bg-[#141416] px-2.5 py-1.5"
+                                className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--muted)] px-2.5 py-1.5"
                               >
                                 <KindPill kind={j.kind} />
                                 <span className={cn("min-w-0 flex-1 truncate text-xs", TEXT_SECONDARY)}>{j.detail}</span>

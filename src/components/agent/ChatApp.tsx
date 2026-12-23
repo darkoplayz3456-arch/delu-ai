@@ -54,8 +54,24 @@ import { DocsDialog } from "@/components/agent/DocsDialog";
 import { UsageDialog } from "@/components/agent/UsageDialog";
 import { PlansDialog } from "@/components/agent/PlansDialog";
 import { PluginsView } from "@/components/agent/PluginsView";
+import { ToolchainsView } from "@/components/agent/ToolchainsView";
 import { ScheduleTicker } from "@/components/agent/ScheduledView";
 import { useAgentRuntime, useIsDesktop } from "@/components/agent/use-agent-runtime";
+
+/**
+ * Account switch (header menu variant): sign out and land directly on the
+ * sign-in screen so a different account can be used immediately.
+ */
+function signOutAndSwitch(signOut: () => Promise<void>) {
+  try {
+    window.sessionStorage.setItem("physix-stage", "auth");
+  } catch {
+    /* storage unavailable — plain sign out still works */
+  }
+  void signOut().finally(() => {
+    window.location.assign("/");
+  });
+}
 
 function UserMenu({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
   const user = useAuthStore((s) => s.user);
@@ -138,9 +154,9 @@ function UserMenu({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
             </>
           )}
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => void signOut()}>
+          <DropdownMenuItem onClick={() => void signOutAndSwitch(signOut)}>
             <LogOut className="size-4" aria-hidden />
-            Sign out
+            Sign out — switch account
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -619,6 +635,7 @@ function ChatAppInner() {
       <PlansDialog />
       <AdminDialog open={adminOpen} onOpenChange={setAdminOpen} />
       <PluginsView />
+      <ToolchainsView />
       {/* Drives scheduled agent runs while the app is open */}
       <ScheduleTicker />
     </motion.div>
