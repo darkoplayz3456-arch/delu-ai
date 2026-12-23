@@ -32,11 +32,11 @@ export function daytonaProxyDown(): boolean {
   return Date.now() < breakerOpenUntil;
 }
 
-function noteProxyFailure(): void {
+export function noteProxyFailure(): void {
   breakerOpenUntil = Date.now() + BREAKER_OPEN_MS;
 }
 
-function noteProxySuccess(): void {
+export function noteProxySuccess(): void {
   breakerOpenUntil = 0;
 }
 const SNAPSHOT = process.env.DAYTONA_SNAPSHOT || 'daytona-medium';

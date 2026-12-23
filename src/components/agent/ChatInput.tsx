@@ -52,6 +52,7 @@ import {
   BUILTIN_MODELS,
   BEAST_MODELS,
   MODEL_LABELS,
+  PHYSIX_EDGE_MODEL_ID,
   planAllowsModel,
   PROVIDER_BASE_URLS,
   PROVIDER_LABELS,
@@ -206,6 +207,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
     (settings.model ? settings.model.split("/").pop() || settings.model : "Physix Cloud Model");
   const isBuiltIn = settings.provider === "nvidia";
   const isBeast = settings.provider === "openrouter";
+  const isEdge = settings.provider === "local";
   // The super admin (role ADMIN) unlocks every model; everyone else is gated
   // by their plan. planAllowsModel handles both.
   const unlocked = (m: { id: string; tier?: "free" | "pro" | "max" }) =>
@@ -213,6 +215,8 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
 
   const pickBuiltIn = (model: string) =>
     setSettings({ provider: "nvidia", model, baseUrl: PROVIDER_BASE_URLS.nvidia });
+  const pickEdge = () =>
+    setSettings({ provider: "local", model: PHYSIX_EDGE_MODEL_ID, baseUrl: "", apiKey: "" });
   const pickBeast = (model: string) =>
     setSettings({ provider: "openrouter", model, baseUrl: PROVIDER_BASE_URLS.openrouter, apiKey: "" });
   const pickCustom = (p: CustomProvider, model: string) =>
@@ -242,11 +246,18 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
             aria-hidden
             className={cn(
               "size-2 shrink-0 rounded-full",
-              isBuiltIn ? "bg-[var(--brand)]" : isBeast ? "bg-amber-400" : "bg-[var(--muted-foreground)]",
+              isBuiltIn
+                ? "bg-[var(--brand)]"
+                : isBeast
+                  ? "bg-amber-400"
+                  : isEdge
+                    ? "bg-emerald-400"
+                    : "bg-[var(--muted-foreground)]",
             )}
-          />
+          >
+          </span>
           <span className={cn("truncate text-[13px] font-medium", TEXT)}>{activeLabel}</span>
-          {(isBuiltIn || isBeast) && (
+          {(isBuiltIn || isBeast || isEdge) && (
             <span
               className={cn(
                 "shrink-0 rounded-full bg-[var(--border)] px-2 text-[11px] font-medium leading-5",
@@ -283,9 +294,9 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
         </div>
 
         <div className="oc-scroll max-h-80 overflow-y-auto">
-          {/* PhysiX Cloud — the free built-in engine */}
+          {/* PhysiX Cloud — the free built-in engine (Edge listed separately) */}
           <SectionHeader title={PROVIDER_LABELS.nvidia} hint="Included free · no key needed" />
-          {BUILTIN_MODELS.map((m) => (
+          {BUILTIN_MODELS.filter((m) => m.id !== PHYSIX_EDGE_MODEL_ID).map((m) => (
             <ModelRow
               key={m.id}
               active={isBuiltIn && (settings.model || "") === m.id}
@@ -293,6 +304,20 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
               blurb={m.blurb}
               badges={m.badges}
               onSelect={() => pickBuiltIn(m.id)}
+            />
+          ))}
+
+          {/* Physix Edge — our own self-hosted model. Never rate-limited. */}
+          <DropdownMenuSeparator className="bg-[var(--border)]" />
+          <SectionHeader title={PROVIDER_LABELS.local} hint="Runs on our own hardware · always up" />
+          {ALL_MODELS.filter((m) => m.id === PHYSIX_EDGE_MODEL_ID).map((m) => (
+            <ModelRow
+              key={m.id}
+              active={isEdge && (settings.model || "") === m.id}
+              label={m.label}
+              blurb={m.blurb}
+              badges={m.badges}
+              onSelect={pickEdge}
             />
           ))}
 

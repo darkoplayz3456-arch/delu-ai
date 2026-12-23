@@ -86,8 +86,8 @@ async function vercelApi<T>(
         data = null;
       }
       if (!res.ok) {
-        const errObj = data as Record<string, unknown> | null;
-        const msg = (errObj?.error?.message as string) || text.slice(0, 200) || `HTTP ${res.status}`;
+        const errObj = data as { error?: { message?: string } } | null;
+        const msg = errObj?.error?.message || text.slice(0, 200) || `HTTP ${res.status}`;
         if (process.env.VERCEL_DEBUG) console.log(`[vercel] ${init.method ?? 'GET'} ${path} -> ${res.status}: ${text.slice(0, 200)}`);
         out = { status: res.status, data: null, error: msg };
       } else {

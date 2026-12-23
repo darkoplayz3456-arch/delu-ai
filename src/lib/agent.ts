@@ -4,7 +4,7 @@ import { randomBytes } from 'crypto';
 import { db } from './db';
 import { providerChat, ProviderError } from './providers';
 import { DEFAULT_BASE_URLS } from './providers';
-import { MODEL_LABELS, PROVIDER_LABELS, modelSystemPrompt, PHYSIX_MODEL_ID } from './models';
+import { MODEL_LABELS, PROVIDER_LABELS, modelSystemPrompt, PHYSIX_MODEL_ID, PHYSIX_EDGE_MODEL_ID } from './models';
 import {
   runCode,
   runShell,
@@ -571,6 +571,9 @@ function describeEngine(settings?: ModelSettings): string {
   // the identity ("Physix Cloud Model"), with no provider trailing the name.
   if (model === PHYSIX_MODEL_ID) {
     return 'Physix Cloud Model — PhysiX Cloud\'s own first-party model';
+  }
+  if (model === PHYSIX_EDGE_MODEL_ID) {
+    return 'Physix Edge Model — PhysiX Cloud\'s own self-hosted first-party model';
   }
   const label = MODEL_LABELS[model] ?? model;
   if (settings?.provider === 'custom') {
@@ -2768,7 +2771,9 @@ async function compactContextIfNeeded(
       .join('\n\n---\n\n');
 
     const res = await providerChat(
-      { ...settings, model: COMPACT_MODEL_ID, provider: settings.provider === 'custom' ? 'custom' : 'nvidia' },
+      settings.provider === 'local'
+        ? { ...settings, provider: 'nvidia', apiKey: getSecret('NVIDIA_API_KEY') || '', model: COMPACT_MODEL_ID }
+        : { ...settings, model: COMPACT_MODEL_ID, provider: settings.provider === 'custom' ? 'custom' : 'nvidia' },
       COMPACTION_SYSTEM,
       [{ role: 'user', text: transcript.slice(0, 400_000) }],
       [],

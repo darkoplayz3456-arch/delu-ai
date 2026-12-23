@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
   const NVIDIA_ENV_KEY = getSecret('NVIDIA_API_KEY');
   const OPENROUTER_ENV_KEY = getSecret('OPENROUTER_API_KEY');
   let settings: ModelSettings = {
-    provider: (['nvidia', 'openrouter', 'custom'] as string[]).includes(settingsRaw.provider as string)
+    provider: (['nvidia', 'openrouter', 'custom', 'local'] as string[]).includes(settingsRaw.provider as string)
       ? (settingsRaw.provider as ModelSettings['provider'])
       : 'nvidia',
     apiKey: settingsRaw.apiKey || '',
@@ -96,14 +96,16 @@ export async function POST(req: NextRequest) {
   // Legacy clients may still send removed providers — map them onto the
   // built-in cloud engine instead of erroring.
   const legacy = settingsRaw.provider as string;
-  if (legacy && !['nvidia', 'openrouter', 'custom'].includes(legacy)) {
+  if (legacy && !['nvidia', 'openrouter', 'custom', 'local'].includes(legacy)) {
     settings = { ...settings, provider: 'nvidia', apiKey: settings.apiKey || NVIDIA_ENV_KEY, baseUrl: '', model: settings.model || DEFAULT_MODEL_ID };
   }
 
   if (settings.provider === 'custom' && !settings.baseUrl) {
     return jsonError('Base URL is required for custom providers', 400);
   }
-  if (settings.provider !== 'nvidia' && settings.provider !== 'openrouter' && !settings.apiKey) {
+  // Physix Edge (self-hosted) needs no user key and no base URL — the brain
+  // is resolved server-side from the sealed deployment config.
+  if (settings.provider !== 'nvidia' && settings.provider !== 'openrouter' && settings.provider !== 'local' && !settings.apiKey) {
     return jsonError('API key is required for this provider (or switch back to the built-in engine)', 400);
   }
   if (!settings.model) {

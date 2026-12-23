@@ -7,7 +7,8 @@ import type {
   ProviderTurn,
   ToolDef,
 } from './types';
-import { MODEL_LABELS } from './models';
+import { MODEL_LABELS, PHYSIX_EDGE_MODEL_ID } from './models';
+import { chatLocal, brainQuickHealth } from './localmodel';
 import { getSecret } from './secrets';
 
 export class ProviderError extends Error {
@@ -99,6 +100,7 @@ export const DEFAULT_BASE_URLS: Record<ProviderId, string> = {
   nvidia: 'https://integrate.api.nvidia.com/v1',
   openrouter: 'https://openrouter.ai/api/v1',
   custom: '',
+  local: '',
 };
 
 function joinUrl(base: string, path: string): string {
@@ -443,6 +445,15 @@ export async function providerChat(
   tools: ToolDef[],
   callbacks: ProviderStreamCallbacks
 ): Promise<ProviderTurn> {
+  // Physix Edge — our own self-hosted brain (never rate-limited). All failures
+  // surface as ProviderError so the retry/failover layers treat it uniformly.
+  if (settings.provider === 'local') {
+    try {
+      return await chatLocal(settings, system, messages, tools, callbacks);
+    } catch (e) {
+      throw new ProviderError(`Physix Edge: ${e instanceof Error ? e.message : String(e)}`, 503);
+    }
+  }
   try {
     return await openaiFamilyChat(settings, system, messages, tools, callbacks);
   } catch (e) {
@@ -482,6 +493,30 @@ export async function providerChat(
             apiKey: getSecret('NVIDIA_API_KEY'),
           };
       return openaiFamilyChat(fallbackSettings, system, messages, tools, callbacks);
+    }
+
+    // LAST RESORT — everything else is rate-limited/overloaded/dead and no
+    // sibling chain applies: reroute to Physix Edge, our own self-hosted
+    // model. It NEVER rate-limits, so the turn still delivers.
+    const quotaDead =
+      e instanceof ProviderError &&
+      /rate.?limit|429|overload|quota|exceeded|temporarily|DEGRADED|503|529|not configured/i.test(e.message);
+    if (
+      quotaDead &&
+      settings.model !== PHYSIX_EDGE_MODEL_ID &&
+      !settings.model.startsWith('physix/')
+    ) {
+      const edgeUp = await brainQuickHealth();
+      if (edgeUp) {
+        callbacks.onFallbackNotice?.(
+          'The cloud fleet is rate-limited right now — routed your turn to the Physix Edge Model (self-hosted) automatically.',
+        );
+        try {
+          return await chatLocal({ provider: 'local', model: PHYSIX_EDGE_MODEL_ID } as ModelSettings, system, messages, tools, callbacks);
+        } catch (edgeErr) {
+          throw edgeErr instanceof Error && /Physix Edge/.test(edgeErr.message) ? edgeErr : new ProviderError(`Physix Edge: ${edgeErr instanceof Error ? edgeErr.message : String(edgeErr)}`, 503);
+        }
+      }
     }
     throw e;
   }
