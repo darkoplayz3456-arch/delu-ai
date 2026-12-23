@@ -138,14 +138,18 @@ model ConnectorToken {
 }
 
 model HostedSite {
-  id        String   @id @default(cuid())
-  slug      String   @unique
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  entryPath String   @default("index.html")
-  status    String   @default("ACTIVE") // ACTIVE | SUSPENDED
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String   @id @default(cuid())
+  slug          String   @unique
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entryPath     String   @default("index.html")
+  status        String   @default("ACTIVE") // ACTIVE | SUSPENDED
+  netlifySiteId String?  // Netlify site API id when deployed to the public CDN
+  netlifyUrl    String?  // https://<name>.netlify.app live URL
+  netlifyDeployId String? // latest deploy id
+  netlifyDeployedAt DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   @@index([userId])
 }

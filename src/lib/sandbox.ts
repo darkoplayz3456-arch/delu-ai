@@ -891,7 +891,7 @@ export interface VideoWatchResult {
   fps?: number;
   frames: VideoFrame[];
   transcript?: string;
-  source: 'upload' | 'youtube' | 'url';
+  source: 'upload' | 'youtube' | 'url' | 'workspace';
   error?: string;
   warning?: string;
 }
@@ -910,6 +910,8 @@ function parseDuration(dur: string | undefined): number | undefined {
 export async function watchVideo(opts: {
   url?: string;
   fileId?: string;
+  workspacePath?: string;
+  workspaceUserId?: string;
   maxFrames?: number;
 }): Promise<VideoWatchResult> {
   const maxFrames = Math.min(Math.max(opts.maxFrames ?? 12, 4), 20);
@@ -927,7 +929,20 @@ export async function watchVideo(opts: {
     await import('fs/promises').then((m) => m.rm(srcPath, { force: true }));
   } catch { /* ignore */ }
 
-  if (opts.fileId) {
+  if (opts.workspacePath && opts.workspaceUserId) {
+    // 0) Workspace file — copy from the user's VM file system
+    source = 'workspace';
+    const { vmReadFile } = await import('./vmfs');
+    const row = await vmReadFile(opts.workspaceUserId, opts.workspacePath);
+    if (!row.ok || row.content === undefined) return { frames: [], source, error: row.error ?? 'Workspace file not found' };
+    try {
+      const buf = row.binary ? Buffer.from(row.content, 'base64') : Buffer.from(row.content, 'utf8');
+      await import('fs/promises').then((m) => m.writeFile(srcPath, buf));
+    } catch (e) {
+      return { frames: [], source, error: `Could not stage the workspace video: ${(e as Error).message.slice(0, 120)}` };
+    }
+    title = opts.workspacePath.split('/').pop() || 'workspace video';
+  } else if (opts.fileId) {
     // 1) Uploaded video file — resolve from the uploads store
     source = 'upload';
     const { getStoredFile, resolveUploadPath } = await import('./files');
@@ -984,7 +999,7 @@ print('done')`;
       return { frames: [], source, error: `Video download failed: ${(res.stderr || res.err.message).slice(0, 200)}` };
     }
   } else {
-    return { frames: [], source, error: 'Provide a video URL, a YouTube link, or a fileId of an uploaded video' };
+    return { frames: [], source, error: 'Provide a video URL, a YouTube link, a fileId of an uploaded video, or a workspace path' };
   }
 
   // probe

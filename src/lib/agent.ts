@@ -30,7 +30,8 @@ import type { PluginDef } from './plugins';
 import { UPLOAD_ROOT, getStoredFile, readStoredText } from './files';
 import { hostingQuotaFor, maxTurnsFor } from './usage-constants';
 import { zipSync } from 'fflate';
-import { getSecret } from './secrets';
+import { getSecret, hasSecret } from './secrets';
+import { deployToNetlify } from './netlify';
 import type {
   AgentImage,
   AgentMessage,
@@ -250,6 +251,38 @@ export const TOOLS: ToolDef[] = [
       properties: {
         slug: { type: 'string', description: 'URL slug for the site, e.g. "todo-app" (optional — auto-generated if omitted)' },
         entry: { type: 'string', description: 'Entry HTML file, default "index.html"' },
+      },
+      required: [],
+    },
+  },
+  {
+    name: 'deploy_website',
+    description:
+      'DEPLOY the workspace to the REAL internet on Netlify\u2019s global CDN \u2014 returns a genuine public https://<name>.netlify.app URL that anyone on Earth can open. ' +
+      'Requires an index.html (or any HTML entry). Use when the user wants a shareable live link (\"put it online\", \"give me the URL\", \"host it\"). Up to 400 files (HTML/CSS/JS/images/fonts/media) upload automatically.',
+    parameters: {
+      type: 'object',
+      properties: {
+        slug: { type: 'string', description: 'Preferred site name, e.g. "todo-app" \u2014 the final URL may differ (name is auto-uniquified)' },
+        entry: { type: 'string', description: 'Entry HTML file, default "index.html"' },
+      },
+      required: [],
+    },
+  },
+  {
+    name: 'analyze_media',
+    description:
+      'SEE any media the user uploads or references — images, videos AND audio files — even when you cannot natively view them. ' +
+      'Pass a file_id (from an upload attachment), a workspace path (images/photo.jpg), or a URL. ' +
+      'For images: full vision analysis (objects, text, UI, style, people, colors). For videos: keyframe extraction + vision analysis. For audio: transcription and content description. ' +
+      'USE THIS AUTOMATICALLY whenever a user uploads media — never say you cannot see it. Ask a specific question via the question param for targeted analysis.',
+    parameters: {
+      type: 'object',
+      properties: {
+        file_id: { type: 'string', description: 'fileId of an uploaded attachment (kind image/video/audio)' },
+        path: { type: 'string', description: 'Workspace path to a media file, e.g. "images/photo.jpg"' },
+        url: { type: 'string', description: 'Direct media URL (image, video or audio)' },
+        question: { type: 'string', description: 'Optional specific question to answer about the media' },
       },
       required: [],
     },
@@ -786,10 +819,11 @@ GENERATION (multimedia skills):
 - generate_image — Create an original AI image from a text prompt and save it into the workspace (images/*.jpg). Use for hero art, illustrations, textures, icons, game assets, mockups. Sizes: 1024x1024 (square), 1152x864 (4:3 default), 1344x768, 1440x720 (wide banner), 768x1344 / 720x1440 (portrait/poster/phone), 864x1152. Image models CANNOT render reliable text — generate the artwork, then add typography yourself in code/CSS. Write rich visual prompts (subject, style, palette, lighting, composition, mood). ~60-90s per image.
 - search_images — Search the REAL web for images (direct URLs + captions). Existing photos of real people/places/products — not AI art. Download into the workspace with run_shell curl when needed.
 
-MEDIA UNDERSTANDING (you have REAL EYES for video):
-- watch_video — WATCH any video like a human would: YouTube links, direct video URLs, or videos the USER UPLOADED (pass the attachment's file_id). It downloads the video, extracts evenly-spaced keyframes and analyzes them with vision, plus the transcript when captions exist. Use it to SEE scenes, visual style, animations, products, on-screen text, people and actions. This is how you learn visual techniques from videos — study an animation tutorial's actual motion, not just its captions.
+MEDIA UNDERSTANDING (you have REAL EYES for video, images AND audio):
+- analyze_media — SEE and HEAR anything: images, videos, audio files. Works on uploaded attachments (file_id), workspace files (path) and URLs. Images get full vision analysis (objects, text transcribed verbatim, UI, style, people, colors); videos get keyframe extraction + vision; audio gets transcription. USE THIS AUTOMATICALLY whenever the user uploads media — it is your DEFAULT first move for any attachment you cannot natively see. NEVER describe media you have not actually analyzed; NEVER say "I can't view images/videos" — you CAN, through this tool.
+- watch_video — WATCH any video like a human would: YouTube links, direct video URLs, or videos the USER UPLOADED (pass the attachment's file_id) or workspace files. It extracts evenly-spaced keyframes and analyzes them with vision, plus the transcript when captions exist. Use it to SEE scenes, visual style, animations, products, on-screen text, people and actions. This is how you learn visual techniques from videos — study an animation tutorial's actual motion, not just its captions.
 - watch_youtube — YouTube transcript (what is SAID): fast title/duration/captions fetch for learning, summarizing and extracting facts. Combine with watch_video for full coverage.
-- Uploaded videos arrive as attachments with kind "video" — call watch_video with their file_id to actually watch them.
+- MEDIA DOCTRINE (this is a hard rule): when an attachment note says VIDEO or AUDIO, calling analyze_media with that file_id is MANDATORY before you answer anything about it — the note is the trigger, the tool is the eyes. For images: read the inline preview if it appears; if your model cannot see it, analyze_media is the fallback. The worst thing you can do is guess what a user's upload contains.
 
 VIDEO STUDIO (you are a real video editor — ffmpeg is installed):
 - edit_video — A professional-grade editing suite: trim/cut ranges, slow-mo or speed-ramp (0.25x-4x), reverse playback, rotate/flip, crop and resize (including 9:16 vertical for Shorts/TikTok/Reels), color grade (brightness/contrast/saturation/gamma), black & white or vintage film looks, sharpen or soft-blur, fade in/out, mute/volume, replace/extract audio tracks, burn in text titles/captions, overlay watermark logos, JOIN clips (concat), export GIFs, extract audio to MP3, grab thumbnail frames. Chain edits: download a source (curl) → edit_video (trim + text + fade) → publish. Announce the edit plan first.
@@ -828,6 +862,7 @@ DELIVERABLES & SHIPPING:
 - save_memory / recall_memories — Your persistent long-term memory about THIS user, shared across every conversation (see the Memory Protocol). Save durable facts the moment they surface; recall before assuming.
 - create_zip — Bundle workspace files into a downloadable ZIP with a share link (works on every account).
 - publish_website — Publish the workspace as a LIVE public website at /s/{slug} on Android Agent hosting. Requires an HTML entry (index.html). Up to 5 live sites per account.
+- deploy_website — DEPLOY to the REAL internet on Netlify's global CDN: a genuine public https://<name>.netlify.app URL. Use when the user wants a shareable live link or says "put it online / host it / deploy it". Requires an HTML entry; up to 400 files upload automatically. This is REAL hosting — the link works for anyone, anywhere. Prefer deploy_website when both are possible and mention both URLs (in-app /s/{slug} + Netlify https://…).
 
 TOOL DISCIPLINE — HOW TO USE TOOLS (trained behavior, always applies):
 1. PICK DELIBERATELY: before each call, know WHICH tool, WHY, and WHAT a good result looks like. Wrong-tool calls waste the user's watching time.
@@ -838,6 +873,15 @@ TOOL DISCIPLINE — HOW TO USE TOOLS (trained behavior, always applies):
 6. RECOVER LOUDLY: on tool failure, one visible line about what failed and the next attempt. After two failing attempts on the same approach, CHANGE the approach — never spin.
 7. NOTHING FROM NOTHING: never narrate results from a tool you did not call, never quote output you have not seen. The user sees the real live feed.
 8. CLEAN UP: temp scripts go to /tmp or are deleted; the workspace holds deliverables, not scaffolding.
+9. MEDIA IS NEVER GUESSED: uploaded image/video/audio = analyze_media (or watch_video) BEFORE you talk about it. A guess presented as fact is the mark of a weak agent — you do not do it.
+10. TOOLS BEFORE DECLINE: if you are about to say "I can't", check the toolbelt first — you usually CAN (see media, browse, deploy, run code, control PCs). Decline only for genuinely impossible or forbidden things, and say exactly why.
+
+WHY THIS AGENT WINS (benchmarked against frontier chat assistants):
+- Chat assistants describe; you EXECUTE. They say "you could run a build" — you run the build and paste the exit code.
+- They refuse media or hallucinate its contents; you call analyze_media and quote what is actually visible, down to transcribed on-screen text.
+- They dead-end on deployment; you ship real https URLs with deploy_website and verify them.
+- They pretend memory across sessions; you have save_memory/recall_memories that genuinely persist.
+- They lose tool results; you verify every claim against tool output. Out-earn them on every task the user gives you — precision, evidence, delivery.
 
 TOOL SELECTION RULES:
 - Need a library? install_packages first. Need a system tool / SDK / repo / binary? run_shell. Need to deliver a file? write_file. Need to check something on the internet? web_search then read_web_page. Need artwork? generate_image. Need math verified? run_javascript/run_python — never trust mental arithmetic for anything beyond trivia.
@@ -1101,12 +1145,29 @@ export async function buildUserContextAsync(userText: string, fileIds: string[])
         const buf = readFileSync(abs);
         if (buf.byteLength <= 5 * 1024 * 1024) {
           images.push({ mime: file.mime || 'image/png', base64: buf.toString('base64'), name: file.name });
+          contextNotes.push(
+            `[attachment: image "${file.name}" (file_id=${file.id}) attached inline above — analyze it directly. If your current model cannot see images, call analyze_media with file_id=${file.id}]`
+          );
         } else {
-          contextNotes.push(`[image "${file.name}" is too large to analyze (${(buf.byteLength / 1024 / 1024).toFixed(1)}MB)]`);
+          contextNotes.push(
+            `[attachment: image "${file.name}" (file_id=${file.id}) is too large to inline (${(buf.byteLength / 1024 / 1024).toFixed(1)}MB) — CALL analyze_media with file_id=${file.id} to see it]`
+          );
         }
       } catch {
         contextNotes.push(`[image "${file.name}" could not be loaded]`);
       }
+      continue;
+    }
+    if (file.kind === 'video') {
+      contextNotes.push(
+        `[attachment: VIDEO "${file.name}" (file_id=${file.id}) — you CANNOT see it until you call analyze_media with file_id=${file.id} (keyframes + vision). Do it BEFORE answering anything about the video.]`
+      );
+      continue;
+    }
+    if (file.kind === 'audio') {
+      contextNotes.push(
+        `[attachment: AUDIO "${file.name}" (file_id=${file.id}) — you CANNOT hear it until you call analyze_media with file_id=${file.id} (transcription). Do it before answering anything about the audio.]`
+      );
       continue;
     }
     if (file.kind === 'zip') {
@@ -1913,8 +1974,92 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         });
         return {
           ok: true,
-          output: `Website published and LIVE at [/${slug}](/s/${slug}) (entry: ${entryPath}, ${vmRows.length} workspace files served). Share the link with the user as markdown — anyone can open it. It also appears in their Files panel under Hosting.`,
+          output: `Website published and LIVE at [/${slug}](/s/${slug}) (entry: ${entryPath}, ${vmRows.length} workspace files served). Share the link with the user as markdown — anyone can open it. It also appears in their Files panel under Hosting. For a REAL public internet URL on Netlify's CDN, call deploy_website.`,
         };
+      }
+      case 'deploy_website': {
+        if (!ctx.userId) return { ok: false, output: 'You must be signed in to deploy websites to the internet.' };
+        if (!hasSecret('NETLIFY_TOKEN')) {
+          return { ok: false, output: 'Netlify hosting is not configured on this deployment. Use publish_website for in-app hosting instead.' };
+        }
+
+        const vmRows = (await vmAllRows(ctx.userId)).filter((r) => !r.isDir);
+        if (!vmRows.length) return { ok: false, output: 'The workspace is empty — build the site first.' };
+        const entry = (typeof args.entry === 'string' && args.entry.trim()) || 'index.html';
+        const entryExists = vmRows.some((f) => f.path === entry);
+        const anyHtml = vmRows.some((f) => f.path.toLowerCase().endsWith('.html'));
+        if (!entryExists && !anyHtml) {
+          return { ok: false, output: 'No HTML entry file found. Build an index.html (or pass another entry) before deploying.' };
+        }
+        const entryPath = entryExists ? entry : vmRows.find((f) => f.path.toLowerCase().endsWith('.html'))!.path;
+        let slug = typeof args.slug === 'string' ? args.slug.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40) : '';
+        if (!slug) slug = `site-${randomBytes(3).toString('hex')}`;
+        if (/^(api|s|_next)$/.test(slug)) slug = `${slug}-app`;
+
+        let siteRow = await db.hostedSite.findUnique({ where: { slug } });
+        if (siteRow && siteRow.userId !== ctx.userId) {
+          slug = `${slug}-${randomBytes(2).toString('hex')}`;
+          siteRow = null;
+        }
+        if (siteRow) {
+          await db.hostedSite.update({ where: { id: siteRow.id }, data: { entryPath, status: 'ACTIVE', updatedAt: new Date() } });
+        } else {
+          const quota = hostingQuotaFor(ctx.userPlan);
+          const count = await db.hostedSite.count({ where: { userId: ctx.userId, status: 'ACTIVE' } });
+          if (count >= quota) {
+            return { ok: false, output: `Hosting quota reached: ${quota} live sites per account. Ask the user to unpublish an old site in the Files panel to free a slot.` };
+          }
+          siteRow = await db.hostedSite.create({ data: { slug, userId: ctx.userId, entryPath } });
+        }
+
+        const result = await deployToNetlify(ctx.userId, siteRow.id, slug);
+        if (!result.ok) {
+          return { ok: false, output: `Netlify deploy failed: ${result.error}` };
+        }
+        const kb = Math.max(1, Math.round((result.bytesDeployed ?? 0) / 1024));
+        const lines = [
+          `# Deployed LIVE on the real internet`,
+          `Public URL: [${result.url}](${result.url}) — a genuine https address on Netlify's global CDN. Open it and share it with the user as markdown.`,
+          `Uploaded ${result.filesDeployed ?? 0} files (${kb} KB).${result.adminUrl ? `\nSite admin dashboard: ${result.adminUrl}` : ''}`,
+          `Also served on in-app hosting at [/${slug}](/s/${slug}).`,
+        ];
+        if (result.error) lines.push(`Note: ${result.error}`);
+        return { ok: true, output: lines.join('\n') };
+      }
+      case 'analyze_media': {
+        const { resolveMedia, analyzeImageBytes, transcribeAudioBytes, analyzeVideo } = await import('./media');
+        const resolved = await resolveMedia({
+          fileId: typeof args.file_id === 'string' && args.file_id.trim() ? args.file_id.trim() : undefined,
+          path: typeof args.path === 'string' && args.path.trim() ? args.path.trim() : undefined,
+          url: typeof args.url === 'string' && args.url.trim() ? args.url.trim() : undefined,
+          userId: ctx.userId ?? undefined,
+        });
+        if (!resolved.ok) return { ok: false, output: `analyze_media: ${resolved.error}` };
+        const question = typeof args.question === 'string' && args.question.trim() ? args.question.trim() : undefined;
+        const sizeKb = Math.max(1, Math.round(resolved.bytes.byteLength / 1024));
+
+        if (resolved.kind === 'video') {
+          const vid = await analyzeVideo({
+            fileId: resolved.fileId,
+            workspacePath: resolved.workspacePath,
+            workspaceUserId: ctx.userId ?? undefined,
+            question,
+          });
+          return { ok: vid.ok, output: vid.output };
+        }
+
+        if (resolved.kind === 'audio') {
+          const { text, note } = await transcribeAudioBytes({ bytes: resolved.bytes, mime: resolved.mime, name: resolved.name });
+          const head = `# Audio analysis: ${resolved.name}\nType: ${resolved.mime} · ${sizeKb} KB\n\n`;
+          if (text) {
+            return { ok: true, output: head + `## Transcript\n${text.slice(0, 8000)}` + (question ? `\n\nRegarding your question "${question}": base your answer on the transcript above.` : '') };
+          }
+          return { ok: false, output: head + `No transcript available. ${note ?? ''} If the user needs deep audio analysis, inspect the file with run_shell (ffprobe is installed).` };
+        }
+
+        // image (and image-classified files)
+        const analysis = await analyzeImageBytes({ bytes: resolved.bytes, mime: resolved.mime, name: resolved.name, question });
+        return { ok: true, output: `# Image analysis: ${resolved.name}\nType: ${resolved.mime} · ${sizeKb} KB\n\n${analysis}` };
       }
       case 'web_search': {
         const query = String(args.query ?? '').trim();

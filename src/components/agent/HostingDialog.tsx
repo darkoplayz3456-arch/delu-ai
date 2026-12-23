@@ -4,11 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Check,
+  CloudUpload,
   Copy,
   ExternalLink,
   Globe,
   Loader2,
   Plus,
+  Rocket,
   Trash2,
   Unplug,
 } from "lucide-react";
@@ -33,6 +35,9 @@ export interface HostedSiteInfo {
   url: string;
   entryPath: string;
   status: string;
+  netlifyUrl?: string | null;
+  netlifySiteId?: string | null;
+  netlifyDeployedAt?: string | null;
   createdAt: string;
 }
 
@@ -46,6 +51,7 @@ export function HostingDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   const [loading, setLoading] = useState(false);
   const [slug, setSlug] = useState("");
   const [publishing, setPublishing] = useState(false);
+  const [deployingId, setDeployingId] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -96,9 +102,30 @@ export function HostingDialog({ open, onOpenChange }: { open: boolean; onOpenCha
     }
   };
 
+  /** Deploys (or redeploys) the site to Netlify's CDN — a REAL public https URL. */
+  const deployNetlify = async (site: HostedSiteInfo) => {
+    setDeployingId(site.id);
+    try {
+      const res = await fetch("/api/netlify/deploy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ siteId: site.id }),
+      });
+      const json = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
+      if (!res.ok || !json?.url) throw new Error(json?.error ?? "Netlify deploy failed");
+      toast.success(`Live on the internet: ${json.url}`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Netlify deploy failed");
+    } finally {
+      setDeployingId(null);
+    }
+  };
+
   const copyUrl = async (site: HostedSiteInfo) => {
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}${site.url}`);
+      const target = site.netlifyUrl ?? `${window.location.origin}${site.url}`;
+      await navigator.clipboard.writeText(target);
       setCopied(site.id);
       setTimeout(() => setCopied(null), 1500);
       toast.success("Live URL copied");
@@ -171,7 +198,7 @@ export function HostingDialog({ open, onOpenChange }: { open: boolean; onOpenCha
           transition={{ duration: 0.4, delay: 0.18 }}
           className="text-[11px] text-muted-foreground"
         >
-          Publishes the workspace with its index.html (or first HTML file). {used}/{quota} slots used.
+          Publishes the workspace with its index.html (or first HTML file). {used}/{quota} slots used. Hit Deploy to push a site to the real internet (*.netlify.app).
         </motion.p>
 
         <ScrollArea className="max-h-56">
@@ -237,16 +264,43 @@ export function HostingDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-mono text-xs font-semibold">/s/{site.slug}</p>
-                      <p className="truncate text-[10px] text-muted-foreground">
-                        entry: {site.entryPath}
-                      </p>
+                      {site.netlifyUrl ? (
+                        <a
+                          href={site.netlifyUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex max-w-full items-center gap-1 truncate text-[10px] font-medium text-emerald-500 hover:underline"
+                        >
+                          <span className="truncate">{site.netlifyUrl.replace(/^https:\/\//, "")}</span>
+                          <Rocket className="size-2.5 shrink-0" aria-hidden />
+                        </a>
+                      ) : (
+                        <p className="truncate text-[10px] text-muted-foreground">entry: {site.entryPath}</p>
+                      )}
                     </div>
+                    <motion.div whileHover={{ scale: 1.06 }} whileTap={{ scale: 0.94 }} transition={springPop} className="inline-flex">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 gap-1 px-2 text-[10px]"
+                        onClick={() => void deployNetlify(site)}
+                        disabled={deployingId === site.id}
+                        aria-label={site.netlifyUrl ? "Redeploy to the internet" : "Deploy to the internet"}
+                      >
+                        {deployingId === site.id ? (
+                          <Loader2 className="size-3 animate-spin" aria-hidden />
+                        ) : (
+                          <CloudUpload className="size-3" aria-hidden />
+                        )}
+                        {site.netlifyUrl ? "Redeploy" : "Deploy"}
+                      </Button>
+                    </motion.div>
                     <a
-                      href={site.url}
+                      href={site.netlifyUrl ?? site.url}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-primary"
-                      aria-label={`Open ${site.url}`}
+                      aria-label={`Open ${site.netlifyUrl ?? site.url}`}
                     >
                       <ExternalLink className="size-3.5" aria-hidden />
                     </a>

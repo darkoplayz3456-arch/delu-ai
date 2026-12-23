@@ -10,12 +10,14 @@ import {
   ChevronRight,
   Copy,
   Cpu,
+  Eye,
   FilePlus,
   FileText,
   Globe,
   ImageIcon,
   ListTodo,
   Plug,
+  Rocket,
   Sparkles,
   TerminalSquare,
   Users,
@@ -57,6 +59,8 @@ type ToolCategory =
   | "web-read"
   | "think"
   | "image"
+  | "media"
+  | "deploy"
   | "agents"
   | "vm"
   | "plugin"
@@ -77,6 +81,8 @@ const CATEGORY_META: Record<
   "web-read": { icon: Globe, label: (n) => `Read ${n} page${n === 1 ? "" : "s"}` },
   think: { icon: Brain, label: () => "Thought process" },
   image: { icon: ImageIcon, label: (n) => `Generated ${n} image${n === 1 ? "" : "s"}` },
+  media: { icon: Eye, label: (n) => `Analyzed ${n} piece${n === 1 ? "" : "s"} of media` },
+  deploy: { icon: Rocket, label: (n) => `Deployed ${n} site${n === 1 ? "" : "s"} live` },
   agents: { icon: Users, label: (n) => `Spawned ${n} agent${n === 1 ? "" : "s"}` },
   vm: { icon: Cpu, label: (n) => (n === 1 ? "VM activity" : `VM activity · ${n} ops`) },
   plugin: { icon: Plug, label: (n) => `Used ${n} plugin call${n === 1 ? "" : "s"}` },
@@ -104,6 +110,13 @@ function categoryOf(name: string): ToolCategory {
       return "think";
     case "generate_image":
       return "image";
+    case "analyze_media":
+    case "watch_video":
+    case "watch_youtube":
+    case "edit_video":
+      return "media";
+    case "deploy_website":
+      return "deploy";
     case "spawn_agent":
       return "agents";
     case "vm_status":
@@ -180,6 +193,20 @@ function toolCallLabel(tc: ToolCallInfo): string {
         return `${str(a.name) || "archive"}.zip`;
       case "publish_website":
         return `publish ${str(a.slug) ? `/s/${str(a.slug)}` : "site"}`;
+      case "deploy_website":
+        return `deploy ${str(a.slug) || "site"} to the internet`;
+      case "analyze_media":
+        return str(a.file_id)
+          ? `see media ${str(a.file_id).slice(0, 12)}`
+          : str(a.path)
+            ? clip(str(a.path))
+            : clip(str(a.url).replace(/^https?:\/\/(www\.)?/, "")) || "analyze media";
+      case "watch_video":
+        return clip(str(a.url).replace(/^https?:\/\/(www\.)?/, "")) || (str(a.file_id) ? `watch uploaded video ${str(a.file_id).slice(0, 12)}` : "watch video");
+      case "watch_youtube":
+        return clip(str(a.url).replace(/^https?:\/\/(www\.)?/, "")) || "youtube transcript";
+      case "edit_video":
+        return `edit video ${str(a.path) || str(a.url) || ""}`.trim() || "edit video";
       case "update_plan":
         return "update plan";
       case "plugin_call":
@@ -220,6 +247,8 @@ const VERB_BY_CATEGORY: Record<ToolCategory, string> = {
   "web-read": "visited",
   think: "thought",
   image: "generated",
+  media: "analyzed",
+  deploy: "deployed",
   agents: "spawned",
   vm: "checked",
   plugin: "called",

@@ -19,6 +19,8 @@ import {
 } from '@/lib/auth';
 import { getStoredFile, resolveUploadPath, saveUploadedFile } from '@/lib/files';
 import { vmList, vmReadText, vmReadFile } from '@/lib/vmfs';
+import { deployToNetlify, deleteNetlifySite } from '@/lib/netlify';
+import { hasSecret } from '@/lib/secrets';
 import { wsWrite } from '@/lib/workspace';
 import { nativeExecAvailable } from '@/lib/workspace';
 import {
@@ -575,8 +577,75 @@ async function hostGET(req: NextRequest) {
       url: `/s/${s.slug}`,
       entryPath: s.entryPath,
       status: s.status,
+      netlifyUrl: s.netlifyUrl,
+      netlifySiteId: s.netlifySiteId,
+      netlifyDeployedAt: s.netlifyDeployedAt?.toISOString(),
       createdAt: s.createdAt.toISOString(),
     })),
+  });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: POST /api/netlify/deploy
+ * ------------------------------------------------------------------------- */
+/**
+ * Deploys the signed-in user's workspace to Netlify's CDN — a REAL public
+ * https URL. Creates/updates the HostedSite row and links the Netlify site.
+ * Body: { slug?: string, entry?: string, siteId?: string }
+ */
+async function netlifyDeployPOST(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+  if (!hasSecret('NETLIFY_TOKEN')) {
+    return NextResponse.json({ error: 'Netlify hosting is not configured on this deployment' }, { status: 503 });
+  }
+
+  let body: PublishBody & { siteId?: string } = {};
+  try {
+    body = (await req.json()) as PublishBody & { siteId?: string };
+  } catch {
+    /* empty body allowed */
+  }
+
+  // Resolve the HostedSite row — reuse the one the caller names, else the
+  // slug, else create a fresh one for this deployment.
+  let site: { id: string; slug: string; userId: string; entryPath: string } | null = null;
+  if (body.siteId) {
+    const row = await db.hostedSite.findUnique({ where: { id: body.siteId } });
+    if (!row || row.userId !== user.id) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+    site = { id: row.id, slug: row.slug, userId: row.userId, entryPath: row.entryPath };
+  }
+  if (!site) {
+    const files = await listWorkspaceFiles();
+    if (!files.length) return NextResponse.json({ error: 'Workspace is empty — nothing to deploy' }, { status: 400 });
+    const entry = (body.entry ?? '').trim() || 'index.html';
+    const entryExists = files.some((f) => f.path === entry);
+    const firstHtml = files.find((f) => f.path.toLowerCase().endsWith('.html'));
+    if (!entryExists && !firstHtml) {
+      return NextResponse.json({ error: 'No HTML entry found — build an index.html first' }, { status: 400 });
+    }
+    let slug = (body.slug ?? '').trim().toLowerCase().replace(/[^a-z0-9-_]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+    if (!slug) slug = `site-${randomBytes(3).toString('hex')}`;
+    if (/^(api|s|_next)$/.test(slug)) slug = `${slug}-app`;
+    const clash = await db.hostedSite.findUnique({ where: { slug } });
+    if (clash && clash.userId !== user.id) slug = `${slug}-${randomBytes(2).toString('hex')}`;
+    const row = clash && clash.userId === user.id
+      ? await db.hostedSite.update({ where: { id: clash.id }, data: { entryPath: entryExists ? entry : firstHtml!.path, status: 'ACTIVE', updatedAt: new Date() } })
+      : await db.hostedSite.create({ data: { slug, userId: user.id, entryPath: entryExists ? entry : firstHtml!.path } });
+    site = { id: row.id, slug: row.slug, userId: row.userId, entryPath: row.entryPath };
+  }
+
+  const result = await deployToNetlify(user.id, site.id, site.slug);
+  if (!result.ok) {
+    return NextResponse.json({ error: result.error ?? 'Netlify deploy failed' }, { status: 502 });
+  }
+  return NextResponse.json({
+    url: result.url,
+    adminUrl: result.adminUrl,
+    siteName: result.siteName,
+    filesDeployed: result.filesDeployed,
+    bytesDeployed: result.bytesDeployed,
+    slug: site.slug,
   });
 }
 
@@ -654,6 +723,9 @@ async function hostDetailDELETE(req: NextRequest, id: string) {
   if (!site || site.userId !== user.id) {
     return NextResponse.json({ error: 'Site not found' }, { status: 404 });
   }
+
+  // Tear down the remote Netlify site too (best-effort, before row delete).
+  await deleteNetlifySite(site.netlifySiteId);
 
   await db.hostedSite.delete({ where: { id } });
   return NextResponse.json({ ok: true });
@@ -1692,6 +1764,7 @@ type RouteKey =
   | 'files/upload'
   | 'host'
   | 'host/detail'
+  | 'netlify/deploy'
   | 'pc/connector'
   | 'pc/list'
   | 'pc/pair'
@@ -1741,6 +1814,9 @@ function resolveRoute(seg: string[]): { key: RouteKey; id: string } | null {
     case 'host':
       if (seg.length === 1) return { key: 'host', id: '' };
       if (seg.length === 2) return { key: 'host/detail', id: p1 };
+      return null;
+    case 'netlify':
+      if (seg.length === 2 && p1 === 'deploy') return { key: 'netlify/deploy', id: '' };
       return null;
     case 'pc':
       if (seg.length === 2) {
@@ -1813,6 +1889,7 @@ const POST_HANDLERS: Partial<Record<RouteKey, Handler>> = {
   'conversations': conversationsPOST,
   'files/upload': filesUploadPOST,
   'host': hostPOST,
+  'netlify/deploy': netlifyDeployPOST,
   'pc/pair': pcPairPOST,
   'pc/token': pcTokenPOST,
   'pc/validate': pcValidatePOST,
