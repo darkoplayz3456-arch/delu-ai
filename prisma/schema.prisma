@@ -148,6 +148,11 @@ model HostedSite {
   netlifyUrl    String?  // https://<name>.netlify.app live URL
   netlifyDeployId String? // latest deploy id
   netlifyDeployedAt DateTime?
+  vercelProjectId String? // Vercel project id when deployed to Vercel's edge CDN
+  vercelProjectName String? // project name → https://<name>.vercel.app live URL
+  vercelUrl     String?  // live https://<name>.vercel.app URL
+  vercelDeployId String? // latest deployment id
+  vercelDeployedAt DateTime?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 

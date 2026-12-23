@@ -31,7 +31,7 @@ import { UPLOAD_ROOT, getStoredFile, readStoredText } from './files';
 import { hostingQuotaFor, maxTurnsFor } from './usage-constants';
 import { zipSync } from 'fflate';
 import { getSecret, hasSecret } from './secrets';
-import { deployToNetlify } from './netlify';
+import { deployToVercel } from './vercel';
 import type {
   AgentImage,
   AgentMessage,
@@ -2012,15 +2012,15 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           siteRow = await db.hostedSite.create({ data: { slug, userId: ctx.userId, entryPath } });
         }
 
-        const result = await deployToNetlify(ctx.userId, siteRow.id, slug);
+        const result = await deployToVercel(ctx.userId, siteRow.id, slug);
         if (!result.ok) {
-          return { ok: false, output: `Netlify deploy failed: ${result.error}` };
+          return { ok: false, output: `Vercel deploy failed: ${result.error}` };
         }
         const kb = Math.max(1, Math.round((result.bytesDeployed ?? 0) / 1024));
         const lines = [
           `# Deployed LIVE on the real internet`,
-          `Public URL: [${result.url}](${result.url}) — a genuine https address on Netlify's global CDN. Open it and share it with the user as markdown.`,
-          `Uploaded ${result.filesDeployed ?? 0} files (${kb} KB).${result.adminUrl ? `\nSite admin dashboard: ${result.adminUrl}` : ''}`,
+          `Public URL: [${result.url}](${result.url}) — a genuine https address on Vercel's global edge CDN. Open it and share it with the user as markdown.`,
+          `Uploaded ${result.filesDeployed ?? 0} files (${kb} KB).`,
           `Also served on in-app hosting at [/${slug}](/s/${slug}).`,
         ];
         if (result.error) lines.push(`Note: ${result.error}`);

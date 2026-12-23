@@ -19,7 +19,7 @@ import {
 } from '@/lib/auth';
 import { getStoredFile, resolveUploadPath, saveUploadedFile } from '@/lib/files';
 import { vmList, vmReadText, vmReadFile } from '@/lib/vmfs';
-import { deployToNetlify, deleteNetlifySite } from '@/lib/netlify';
+import { deployToVercel, deleteVercelProject } from '@/lib/vercel';
 import { hasSecret } from '@/lib/secrets';
 import { wsWrite } from '@/lib/workspace';
 import { nativeExecAvailable } from '@/lib/workspace';
@@ -635,14 +635,14 @@ async function netlifyDeployPOST(req: NextRequest) {
     site = { id: row.id, slug: row.slug, userId: row.userId, entryPath: row.entryPath };
   }
 
-  const result = await deployToNetlify(user.id, site.id, site.slug);
+  const result = await deployToVercel(user.id, site.id, site.slug);
   if (!result.ok) {
-    return NextResponse.json({ error: result.error ?? 'Netlify deploy failed' }, { status: 502 });
+    return NextResponse.json({ error: result.error ?? 'Vercel deploy failed' }, { status: 502 });
   }
   return NextResponse.json({
     url: result.url,
-    adminUrl: result.adminUrl,
-    siteName: result.siteName,
+    adminUrl: result.inspectUrl,
+    siteName: result.projectName,
     filesDeployed: result.filesDeployed,
     bytesDeployed: result.bytesDeployed,
     slug: site.slug,
@@ -724,8 +724,8 @@ async function hostDetailDELETE(req: NextRequest, id: string) {
     return NextResponse.json({ error: 'Site not found' }, { status: 404 });
   }
 
-  // Tear down the remote Netlify site too (best-effort, before row delete).
-  await deleteNetlifySite(site.netlifySiteId);
+  // Tear down the remote Vercel project too (best-effort, before row delete).
+  await deleteVercelProject(site.vercelProjectId);
 
   await db.hostedSite.delete({ where: { id } });
   return NextResponse.json({ ok: true });
