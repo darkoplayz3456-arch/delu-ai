@@ -48,19 +48,29 @@ export async function POST(req: NextRequest) {
   const user = await getSessionUser(req);
   if (!user) return jsonError('Not signed in', 401);
 
-  // Abuse guard: 30 runs/min per user (plan MAX — the super admin — is unlimited).
-  const limit = user.plan === 'MAX' ? 240 : 30;
-  const rl = rateLimit(req, `chat:${user.id}`, limit, 60_000);
-  if (!rl.ok) {
-    void recordSecurityEvent({ userId: user.id, ipHash: clientIpHash(req), kind: 'rate_limit', detail: `chat runs: ${limit}/min exceeded` });
-    return jsonError('You are sending messages too fast — wait a few seconds and try again.', 429);
+  // Fresh DB row first — role/plan never ride stateless session tokens.
+  const userRow = await db.user.findUnique({ where: { id: user.id }, select: { systemInstructions: true, personalization: true, suspended: true, suspendedReason: true, role: true, plan: true } });
+  if (userRow?.suspended) {
+    return jsonError(`Your account is suspended: ${userRow.suspendedReason ?? 'contact the administrator'}`, 403);
+  }
+
+  // Burst guard only — this is the owner's private, personal deployment.
+  // The super admin (role ADMIN) is UNLIMITED: no rate limit, no usage meter.
+  // MAX gets a huge ceiling; everyone else keeps a sane burst cap.
+  if (userRow?.role !== 'ADMIN') {
+    const limit = (userRow?.plan ?? user.plan) === 'MAX' ? 600 : 120;
+    const rl = rateLimit(req, `chat:${user.id}`, limit, 60_000);
+    if (!rl.ok) {
+      void recordSecurityEvent({ userId: user.id, ipHash: clientIpHash(req), kind: 'rate_limit', detail: `chat runs: ${limit}/min exceeded` });
+      return jsonError('You are sending messages too fast — wait a few seconds and try again.', 429);
+    }
   }
 
   const settingsRaw = body.settings ?? {};
   const NVIDIA_ENV_KEY = getSecret('NVIDIA_API_KEY');
   const OPENROUTER_ENV_KEY = getSecret('OPENROUTER_API_KEY');
   let settings: ModelSettings = {
-    provider: (['nvidia', 'openrouter', 'custom', 'local'] as string[]).includes(settingsRaw.provider as string)
+    provider: (['nvidia', 'openrouter', 'custom'] as string[]).includes(settingsRaw.provider as string)
       ? (settingsRaw.provider as ModelSettings['provider'])
       : 'nvidia',
     apiKey: settingsRaw.apiKey || '',
@@ -93,19 +103,17 @@ export async function POST(req: NextRequest) {
   // from the fresh DB row below (stateless session tokens don't carry role).
   let upgradeNotice: string | undefined;
 
-  // Legacy clients may still send removed providers — map them onto the
-  // built-in cloud engine instead of erroring.
+  // Legacy clients may still send removed providers (groq / deepseek / local
+  // self-hosted) — map them onto the built-in cloud engine instead of erroring.
   const legacy = settingsRaw.provider as string;
-  if (legacy && !['nvidia', 'openrouter', 'custom', 'local'].includes(legacy)) {
+  if (legacy && !['nvidia', 'openrouter', 'custom'].includes(legacy)) {
     settings = { ...settings, provider: 'nvidia', apiKey: settings.apiKey || NVIDIA_ENV_KEY, baseUrl: '', model: settings.model || DEFAULT_MODEL_ID };
   }
 
   if (settings.provider === 'custom' && !settings.baseUrl) {
     return jsonError('Base URL is required for custom providers', 400);
   }
-  // Physix Edge (self-hosted) needs no user key and no base URL — the brain
-  // is resolved server-side from the sealed deployment config.
-  if (settings.provider !== 'nvidia' && settings.provider !== 'openrouter' && settings.provider !== 'local' && !settings.apiKey) {
+  if (settings.provider !== 'nvidia' && settings.provider !== 'openrouter' && !settings.apiKey) {
     return jsonError('API key is required for this provider (or switch back to the built-in engine)', 400);
   }
   if (!settings.model) {
@@ -132,12 +140,6 @@ export async function POST(req: NextRequest) {
   }
   const resolved = conversation;
   if (!resolved) return jsonError('Conversation not found — please start a new chat', 404);
-
-  // Standing instructions: user-level (Settings) + project-level (this conversation's project).
-  const userRow = await db.user.findUnique({ where: { id: user.id }, select: { systemInstructions: true, personalization: true, suspended: true, suspendedReason: true, role: true, plan: true } });
-  if (userRow?.suspended) {
-    return jsonError(`Your account is suspended: ${userRow.suspendedReason ?? 'contact the administrator'}`, 403);
-  }
 
   if (!planAllowsModel(userRow?.plan ?? user.plan, settings.model, userRow?.role)) {
     const tier = modelTier(settings.model);
@@ -285,7 +287,9 @@ export async function POST(req: NextRequest) {
           state,
           emit: send,
           userId: user.id,
-          userPlan: user.plan,
+          // The super admin gets the heaviest engine budget (sub-agents, turns,
+          // hosting quota) — role is the owner key, plan just follows it.
+          userPlan: userRow?.role === 'ADMIN' ? 'MAX' : (userRow?.plan ?? user.plan),
           userInstructions: userRow?.systemInstructions ?? undefined,
           personalization: parsePersonalization(userRow?.personalization) ?? undefined,
           projectInstructions: resolved.project?.instructions ?? undefined,

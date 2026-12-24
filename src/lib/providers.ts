@@ -7,8 +7,7 @@ import type {
   ProviderTurn,
   ToolDef,
 } from './types';
-import { MODEL_LABELS, PHYSIX_EDGE_MODEL_ID } from './models';
-import { chatLocal, brainQuickHealth } from './localmodel';
+import { MODEL_LABELS } from './models';
 import { getSecret } from './secrets';
 
 export class ProviderError extends Error {
@@ -100,7 +99,6 @@ export const DEFAULT_BASE_URLS: Record<ProviderId, string> = {
   nvidia: 'https://integrate.api.nvidia.com/v1',
   openrouter: 'https://openrouter.ai/api/v1',
   custom: '',
-  local: '',
 };
 
 function joinUrl(base: string, path: string): string {
@@ -364,7 +362,6 @@ const MODEL_ALIASES: Record<string, string> = {
   'unbound/unbound-x1': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   'physix/physix-cloud-1': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   // Beast Network → upstream ids (all verified with real calls)
-  'beast/physix-beast-550b': 'nvidia/nemotron-3-ultra-550b-a55b:free',
   'beast/physix-flash-1m': 'deepseek/deepseek-v4-flash-0731',
   'beast/physix-coder-1m': 'qwen/qwen4-35b-a3b',
   'beast/physix-leviathan-120b': 'openai/gpt-oss-120b',
@@ -395,12 +392,6 @@ function resolveModelAlias(model: string): string {
 
 /** Healthy built-in fallback chain for upstream DEGRADED flags (flagship first). */
 const FAILOVER_CHAIN: Record<string, string> = {
-  'nvidia/nemotron-3-ultra-550b-a55b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'nvidia/nemotron-3-ultra-550b-a55b:free': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'moonshotai/kimi-k3.1-pro': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'minimaxai/minimax-m3.1-flash': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'z-ai/glm-5.3-flash': 'qwen/qwen4-35b-a3b',
-  'nvidia/nemotron-3.5-bolt-e4b': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   // Aliases fail over too — the persona travels with the request either way.
   'physix/physix-cloud-1': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   'nvidia/nemotron-3.5-super-vl-120b-a12b': 'nvidia/nemotron-3.5-lightning-30b-a3b',
@@ -414,7 +405,6 @@ const FAILOVER_CHAIN: Record<string, string> = {
  * a healthy PhysiX Cloud sibling so paid users never see an error wall.
  */
 const BEAST_FAILOVER: Record<string, string> = {
-  'beast/physix-beast-550b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'beast/physix-flash-1m': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   'beast/physix-coder-1m': 'qwen/qwen4-35b-a3b',
   'beast/physix-leviathan-120b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
@@ -445,15 +435,6 @@ export async function providerChat(
   tools: ToolDef[],
   callbacks: ProviderStreamCallbacks
 ): Promise<ProviderTurn> {
-  // Physix Edge — our own self-hosted brain (never rate-limited). All failures
-  // surface as ProviderError so the retry/failover layers treat it uniformly.
-  if (settings.provider === 'local') {
-    try {
-      return await chatLocal(settings, system, messages, tools, callbacks);
-    } catch (e) {
-      throw new ProviderError(`Physix Edge: ${e instanceof Error ? e.message : String(e)}`, 503);
-    }
-  }
   try {
     return await openaiFamilyChat(settings, system, messages, tools, callbacks);
   } catch (e) {
@@ -495,29 +476,6 @@ export async function providerChat(
       return openaiFamilyChat(fallbackSettings, system, messages, tools, callbacks);
     }
 
-    // LAST RESORT — everything else is rate-limited/overloaded/dead and no
-    // sibling chain applies: reroute to Physix Edge, our own self-hosted
-    // model. It NEVER rate-limits, so the turn still delivers.
-    const quotaDead =
-      e instanceof ProviderError &&
-      /rate.?limit|429|overload|quota|exceeded|temporarily|DEGRADED|503|529|not configured/i.test(e.message);
-    if (
-      quotaDead &&
-      settings.model !== PHYSIX_EDGE_MODEL_ID &&
-      !settings.model.startsWith('physix/')
-    ) {
-      const edgeUp = await brainQuickHealth();
-      if (edgeUp) {
-        callbacks.onFallbackNotice?.(
-          'The cloud fleet is rate-limited right now — routed your turn to the Physix Edge Model (self-hosted) automatically.',
-        );
-        try {
-          return await chatLocal({ provider: 'local', model: PHYSIX_EDGE_MODEL_ID } as ModelSettings, system, messages, tools, callbacks);
-        } catch (edgeErr) {
-          throw edgeErr instanceof Error && /Physix Edge/.test(edgeErr.message) ? edgeErr : new ProviderError(`Physix Edge: ${edgeErr instanceof Error ? edgeErr.message : String(edgeErr)}`, 503);
-        }
-      }
-    }
     throw e;
   }
 }

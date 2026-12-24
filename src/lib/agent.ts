@@ -4,7 +4,7 @@ import { randomBytes } from 'crypto';
 import { db } from './db';
 import { providerChat, ProviderError } from './providers';
 import { DEFAULT_BASE_URLS } from './providers';
-import { MODEL_LABELS, PROVIDER_LABELS, modelSystemPrompt, PHYSIX_MODEL_ID, PHYSIX_EDGE_MODEL_ID } from './models';
+import { MODEL_LABELS, PROVIDER_LABELS, modelSystemPrompt, PHYSIX_MODEL_ID } from './models';
 import {
   runCode,
   runShell,
@@ -571,9 +571,6 @@ function describeEngine(settings?: ModelSettings): string {
   // the identity ("Physix Cloud Model"), with no provider trailing the name.
   if (model === PHYSIX_MODEL_ID) {
     return 'Physix Cloud Model — PhysiX Cloud\'s own first-party model';
-  }
-  if (model === PHYSIX_EDGE_MODEL_ID) {
-    return 'Physix Edge Model — PhysiX Cloud\'s own self-hosted first-party model';
   }
   const label = MODEL_LABELS[model] ?? model;
   if (settings?.provider === 'custom') {
@@ -2564,7 +2561,6 @@ const SUB_AGENT_LIGHT_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 const HEAVY_LEAD_MODELS = new Set([
   'physix/physix-cloud-1',
   'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'nvidia/nemotron-3-ultra-550b-a55b',
   'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
   'unbound/unbound-x1',
 ]);
@@ -2771,9 +2767,7 @@ async function compactContextIfNeeded(
       .join('\n\n---\n\n');
 
     const res = await providerChat(
-      settings.provider === 'local'
-        ? { ...settings, provider: 'nvidia', apiKey: getSecret('NVIDIA_API_KEY') || '', model: COMPACT_MODEL_ID }
-        : { ...settings, model: COMPACT_MODEL_ID, provider: settings.provider === 'custom' ? 'custom' : 'nvidia' },
+      { ...settings, model: COMPACT_MODEL_ID, provider: settings.provider === 'custom' ? 'custom' : 'nvidia' },
       COMPACTION_SYSTEM,
       [{ role: 'user', text: transcript.slice(0, 400_000) }],
       [],
@@ -2814,8 +2808,8 @@ export async function runAgent(opts: RunAgentOptions): Promise<void> {
   };
 
   const spawnBudgetLeft = opts.userPlan
-    ? (opts.userPlan.toUpperCase() === 'MAX' ? 8 : opts.userPlan.toUpperCase() === 'PRO' ? 4 : 2)
-    : 2;
+    ? (opts.userPlan.toUpperCase() === 'MAX' ? 16 : opts.userPlan.toUpperCase() === 'PRO' ? 6 : 3)
+    : 3;
   const runner: AgentRunner = {
     emit,
     signal,
