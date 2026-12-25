@@ -12,8 +12,9 @@ import { motion, useReducedMotion, type Variants } from "framer-motion";
 import { Blocks, Code2, Globe, Image as ImageIcon, Search } from "lucide-react";
 import ChatInput from "@/components/agent/ChatInput";
 import type { AttachmentRef } from "@/lib/types";
-import { EASE, LiveDot, springSnappy, staggerContainer } from "@/lib/motion";
+import { EASE, LiveDot, springSnappy, staggerContainer, touchPress, useIsTouchLike } from "@/lib/motion";
 import { useUiStore } from "@/lib/store";
+import { cn } from "@/lib/utils";
 
 /* ----------------------------- Feature cards ----------------------------- */
 /* Z.ai grid (Writing / Data Insight / PPT / Sites / Scheduled) mapped onto
@@ -28,11 +29,11 @@ const CARDS: {
   openToolchains?: boolean;
 }[] = [
   {
-    id: "physix-code",
-    label: "Physix Code",
+    id: "kk-code",
+    label: "K K Code",
     icon: Code2,
     prompt:
-      "Use Physix Code: plan the build, write the real project files in the workspace, run and verify them in the VM, then hand me the result.",
+      "Use K K Code: plan the build, write the real project files in the workspace, run and verify them in the VM, then hand me the result.",
   },
   {
     id: "sites",
@@ -97,6 +98,8 @@ export function HomeView({
   onStop: () => void;
 }) {
   const reduced = useReducedMotion();
+  // Touch devices skip the JS hover variant — CSS press feedback instead.
+  const isTouch = useIsTouchLike();
 
   const activateCard = (card: (typeof CARDS)[number]) => {
     if (card.openToolchains) {
@@ -105,7 +108,7 @@ export function HomeView({
     }
     if (card.prompt) {
       window.dispatchEvent(
-        new CustomEvent("physix-composer-fill", { detail: { text: card.prompt } }),
+        new CustomEvent("kk-composer-fill", { detail: { text: card.prompt } }),
       );
     }
   };
@@ -212,10 +215,13 @@ export function HomeView({
                 key={card.id}
                 type="button"
                 variants={cardItem}
-                whileHover="hover"
-                whileTap={{ scale: 0.98 }}
+                whileHover={isTouch ? undefined : "hover"}
+                whileTap={isTouch ? undefined : { scale: 0.98 }}
                 onClick={() => activateCard(card)}
-                className="group flex flex-col items-start gap-3 rounded-2xl border border-transparent bg-secondary p-4 text-left transition-colors duration-200 hover:border-ring hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className={cn(
+                  "group flex flex-col items-start gap-3 rounded-2xl border border-transparent bg-secondary p-4 text-left transition-colors duration-200 hover:border-ring hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  touchPress,
+                )}
                 aria-label={`${card.label} — start now`}
               >
                 <motion.span
@@ -238,7 +244,8 @@ export function HomeView({
         initial={{ opacity: 0, y: 22, scale: 0.985 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.55, delay: 0.55, ease: EASE }}
-        className="relative shrink-0 px-3 pb-5 sm:px-4"
+        /* Bottom padding clears the iOS/Android gesture bar via safe-area. */
+        className="relative shrink-0 px-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-4 sm:pb-5"
       >
         <ChatInput
           draft={draft}

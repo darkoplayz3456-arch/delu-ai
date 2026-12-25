@@ -2121,13 +2121,13 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
               ) : (
                 <MonacoEditor
                   height="100%"
-                  theme="physix-dark"
+                  theme="kk-dark"
                   language={monacoLanguage(editorFile.path)}
                   value={editorDraft ?? ""}
                   onChange={(v) => setEditorDraft(v ?? "")}
                   onMount={handleEditorMount}
                   beforeMount={(monaco) => {
-                    monaco.editor.defineTheme("physix-dark", {
+                    monaco.editor.defineTheme("kk-dark", {
                       base: "vs-dark",
                       inherit: true,
                       rules: [],
@@ -2395,13 +2395,13 @@ function TerminalTab() {
     fitRef.current = fit;
 
     term.writeln(
-      "\x1b[90mPhysiX VM shell — type `help` to list the available commands.\x1b[0m",
+      "\x1b[90mK K VM shell — type `help` to list the available commands.\x1b[0m",
     );
 
     let disposed = false;
 
     const coloredPrompt = () =>
-      `\x1b[38;5;208mroot@physix-vm\x1b[0m:\x1b[33m${vmTerminalCwd}\x1b[0m# `;
+      `\x1b[38;5;208mroot@kk-vm\x1b[0m:\x1b[33m${vmTerminalCwd}\x1b[0m# `;
 
     const st = {
       line: "",

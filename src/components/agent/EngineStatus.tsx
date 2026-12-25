@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 type Status = 'checking' | 'online' | 'offline';
 
 /**
- * Live reachability pill for the built-in engine ("PhysiX Cloud").
+ * Live reachability pill for the built-in engine ("K K Cloud").
  *
  * Pings /api/engine/status → { online, label } and renders a subtle
  * dot + label pill per the app design language (surface var(--muted),
@@ -20,7 +20,7 @@ type Status = 'checking' | 'online' | 'offline';
  */
 export function EngineStatus({ className }: { className?: string }) {
   const [status, setStatus] = useState<Status>('checking');
-  const [engineLabel, setEngineLabel] = useState('PhysiX Cloud');
+  const [engineLabel, setEngineLabel] = useState('K K Cloud');
 
   useEffect(() => {
     let alive = true;

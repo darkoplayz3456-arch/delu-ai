@@ -15,9 +15,11 @@ import {
   useReducedMotion,
   useSpring,
   useTransform,
+  type TargetAndTransition,
+  type Transition,
   type Variants,
 } from "framer-motion";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 /* ---------------------------------- Presets --------------------------------- */
 
@@ -66,6 +68,65 @@ export const staggerItem: Variants = {
   hidden: { opacity: 0, y: 14 },
   show: { opacity: 1, y: 0, transition: springSoft },
 };
+
+/* ---------------------- Touch-aware gesture helpers ------------------------- */
+
+let touchMq: MediaQueryList | null = null;
+function getTouchMq(): MediaQueryList | null {
+  if (typeof window === "undefined") return null;
+  if (!touchMq) touchMq = window.matchMedia("(hover: none), (pointer: coarse)");
+  return touchMq;
+}
+
+/**
+ * True on touch-first surfaces (phones / tablets: no hover-capable primary
+ * pointer). framer-motion hover/tap listeners + JS transform drives cause
+ * paint thrash during touch scroll, so gesture props should be skipped there
+ * and replaced with cheap CSS press feedback (`touchPress`). SSR-safe.
+ */
+export function useIsTouchLike(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const mq = getTouchMq();
+      if (!mq) return () => {};
+      mq.addEventListener("change", onChange);
+      return () => mq.removeEventListener("change", onChange);
+    },
+    () => getTouchMq()?.matches ?? false,
+    () => false,
+  );
+}
+
+/** Gesture props shape returned by {@link usePressGestures}. */
+type PressGestureProps = {
+  whileHover?: TargetAndTransition;
+  whileTap?: TargetAndTransition;
+  transition?: Transition;
+};
+
+/**
+ * Rich framer hover/tap gestures on pointer devices, NOTHING on touch.
+ * Spread the result straight onto a motion element:
+ *   const press = usePressGestures();
+ *   <motion.button {...press({ scale: 1.03 }, { scale: 0.97 })} />
+ * On touch the spread is empty — no JS gesture listeners, no per-frame
+ * transforms; pair with the `touchPress` class for active-state feedback.
+ */
+export function usePressGestures(): (
+  hover?: TargetAndTransition,
+  tap?: TargetAndTransition,
+  transition?: Transition,
+) => PressGestureProps {
+  const skip = useIsTouchLike();
+  return useCallback(
+    (hover, tap, transition) =>
+      skip ? {} : { whileHover: hover, whileTap: tap, transition: transition ?? springSnappy },
+    [skip],
+  );
+}
+
+/** Cheap press feedback applied ONLY where hover isn't available (touch). */
+export const touchPress = "[@media(hover:none)]:active:scale-95";
 
 /* ------------------------------- Core wrappers ------------------------------ */
 
@@ -256,14 +317,17 @@ export function ViewTransition({
   children: ReactNode;
   className?: string;
 }) {
+  // Animated blur filters repaint the whole subtree every frame — skip them on
+  // touch devices where that is the difference between smooth and janky.
+  const noBlur = useIsTouchLike();
   return (
     <AnimatePresence mode="wait" initial={false}>
       <motion.div
         key={viewKey}
         className={className}
-        initial={{ opacity: 0, y: 12, filter: "blur(6px)" }}
-        animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-        exit={{ opacity: 0, y: -8, filter: "blur(6px)" }}
+        initial={noBlur ? { opacity: 0, y: 12 } : { opacity: 0, y: 12, filter: "blur(6px)" }}
+        animate={noBlur ? { opacity: 1, y: 0 } : { opacity: 1, y: 0, filter: "blur(0px)" }}
+        exit={noBlur ? { opacity: 0, y: -8 } : { opacity: 0, y: -8, filter: "blur(6px)" }}
         transition={{ duration: 0.3, ease: EASE }}
       >
         {children}
@@ -288,11 +352,14 @@ export function ProgressBar({ percent, className }: { percent: number; className
 
 /** Wraps children with a soft glow ring that breathes. Use for streaming/active states. */
 export function GlowRing({ children, active, className }: { children: ReactNode; active?: boolean; className?: string }) {
+  const cheap = useIsTouchLike();
   return (
     <motion.div
       className={`relative rounded-2xl ${className ?? ""}`}
       animate={
-        active
+        // boxShadow keyframes repaint the shadow every frame — too costly on
+        // touch devices mid-stream; phones keep a quiet static ring instead.
+        active && !cheap
           ? {
               boxShadow: [
                 "0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent)",
@@ -300,9 +367,9 @@ export function GlowRing({ children, active, className }: { children: ReactNode;
                 "0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent)",
               ],
             }
-          : { boxShadow: "0 0 0 0 transparent" }
+          : { boxShadow: active ? "0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent)" : "0 0 0 0 transparent" }
       }
-      transition={active ? { duration: 2.2, repeat: Infinity, ease: "easeInOut" } : { duration: 0.3 }}
+      transition={active && !cheap ? { duration: 2.2, repeat: Infinity, ease: "easeInOut" } : { duration: 0.3 }}
     >
       {children}
     </motion.div>

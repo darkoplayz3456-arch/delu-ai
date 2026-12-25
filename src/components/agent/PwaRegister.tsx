@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 
 /**
- * Registers the PhysiX service worker (PWA).
+ * Registers the K K service worker (PWA).
  *
  * THE CHAT-RESET BUG (fixed for good): this file used to force
  * `window.location.reload()` whenever a new service worker took control.
@@ -44,7 +44,7 @@ export function PwaRegister() {
             next.addEventListener("statechange", () => {
               if (next.state === "installed" && navigator.serviceWorker.controller) {
                 const streaming = Boolean(
-                  (window as typeof window & { __physixRuntime?: { streaming?: boolean } }).__physixRuntime?.streaming,
+                  (window as typeof window & { __kkRuntime?: { streaming?: boolean } }).__kkRuntime?.streaming,
                 );
                 const chatting = (() => {
                   try {

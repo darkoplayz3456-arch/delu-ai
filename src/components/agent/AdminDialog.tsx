@@ -994,7 +994,7 @@ export function AdminDialog({ open, onOpenChange }: { open: boolean; onOpenChang
                     <LiveDot tone={data ? "green" : "amber"} />
                   </h2>
                   <p className={cn("text-xs", TEXT_MUTED)}>
-                    {data ? `PhysiX Cloud command center — signed in as ${data.me.name || data.me.email}` : "Loading the deployment overview…"}
+                    {data ? `K K Cloud command center — signed in as ${data.me.name || data.me.email}` : "Loading the deployment overview…"}
                   </p>
                 </div>
               </div>

@@ -35,7 +35,7 @@ import { AnimatedNumber, EASE, springPop, springSnappy } from "@/lib/motion";
 import { useUiStore } from "@/lib/store";
 import {
   LAUNCH_EVENT,
-  PHYSIX_CODE,
+  KK_CODE,
   eventPrice,
   PLANS,
   planDef,
@@ -394,7 +394,7 @@ export function PlansDialog() {
           ))}
         </div>
 
-        {/* ---------------- Physix Code add-on ---------------- */}
+        {/* ---------------- K K Code add-on ---------------- */}
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
@@ -418,18 +418,18 @@ export function PlansDialog() {
             </motion.span>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <p className="text-[15px] font-bold tracking-tight">{PHYSIX_CODE.name}</p>
+                <p className="text-[15px] font-bold tracking-tight">{KK_CODE.name}</p>
                 <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-500">
-                  {PHYSIX_CODE.highlight}
+                  {KK_CODE.highlight}
                 </span>
                 <span className="ml-auto inline-flex items-baseline gap-1">
-                  <span className="font-serif-display text-xl font-bold">{PHYSIX_CODE.price}</span>
-                  <span className="text-[10.5px] text-muted-foreground">{PHYSIX_CODE.cadence}</span>
+                  <span className="font-serif-display text-xl font-bold">{KK_CODE.price}</span>
+                  <span className="text-[10.5px] text-muted-foreground">{KK_CODE.cadence}</span>
                 </span>
               </div>
-              <p className="mt-0.5 text-xs text-muted-foreground">{PHYSIX_CODE.tagline}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{KK_CODE.tagline}</p>
               <ul className="mt-2.5 grid gap-1.5 sm:grid-cols-2">
-                {PHYSIX_CODE.perks.map((perk, perkIndex) => (
+                {KK_CODE.perks.map((perk, perkIndex) => (
                   <motion.li
                     key={perk}
                     initial={{ opacity: 0, x: -8 }}

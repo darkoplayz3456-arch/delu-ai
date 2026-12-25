@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { motion } from "framer-motion";
-import { Activity, Clock, Cpu, MessageSquare, Terminal, Zap } from "lucide-react";
+import { Activity, Clock, Cpu, Gauge, MessageSquare, Terminal, Zap } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -13,7 +13,8 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AnimatedNumber, EASE, ProgressBar, springSoft } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { useUsageStore, useUiStore, type UsageDay } from "@/lib/store";
+import { useUsageStore, useUiStore, useAuthStore, type UsageDay } from "@/lib/store";
+import { DAILY_GLOBAL_QUOTA, quotaMultiplierFor } from "@/lib/usage-constants";
 
 function fmtInt(n: number): string {
   return Math.round(n).toLocaleString("en-US");
@@ -24,6 +25,58 @@ function fmtTokens(n: number): string {
   if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
   if (v >= 1_000) return `${(v / 1_000).toFixed(1)}k`;
   return fmtInt(v);
+}
+
+/** Daily-quota bar — all models are free; plans multiply the limit. */
+function QuotaCard({ used }: { used: number }) {
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = (user as (typeof user & { role?: string }) | null)?.role === "ADMIN";
+  const plan = (user as (typeof user & { plan?: string }) | null)?.plan ?? "FREE";
+  const limit = isAdmin ? Number.POSITIVE_INFINITY : DAILY_GLOBAL_QUOTA * quotaMultiplierFor(plan);
+  const pct = isAdmin ? 0 : Math.min(100, Math.round((used / limit) * 100));
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.45, delay: 0.12, ease: EASE }}
+      className="rounded-xl border bg-card p-3"
+    >
+      <p className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+        <Gauge className="size-3.5" aria-hidden />
+        Daily quota — every model is free
+      </p>
+      {isAdmin ? (
+        <p className="mt-2 text-sm font-medium text-foreground">
+          Unlimited <span className="text-xs font-normal text-muted-foreground">— super admin bypass</span>
+        </p>
+      ) : (
+        <>
+          <div
+            className="mt-2 h-2 overflow-hidden rounded-full bg-muted"
+            role="progressbar"
+            aria-valuenow={pct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Daily message quota used"
+          >
+            <motion.div
+              className={cn("h-full rounded-full", pct >= 100 ? "bg-destructive" : pct >= 80 ? "bg-amber-500" : "bg-primary")}
+              initial={{ width: 0 }}
+              animate={{ width: `${Math.max(pct, used > 0 ? 3 : 0)}%` }}
+              transition={{ duration: 0.5, ease: EASE }}
+            />
+          </div>
+          <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
+            <span>
+              {fmtInt(used)} / {fmtInt(limit)} messages today · {plan}
+            </span>
+            <span>resets at midnight</span>
+          </div>
+        </>
+      )}
+    </motion.div>
+  );
 }
 
 function Stat({
@@ -157,6 +210,9 @@ export function UsageDialog() {
             sub={`${fmtInt(all?.messages ?? 0)} runs total`}
           />
         </div>
+
+        {/* Daily quota — every model is free, usage is metered */}
+        <QuotaCard used={today?.messages ?? 0} />
 
         {/* 14-day chart */}
         <motion.div

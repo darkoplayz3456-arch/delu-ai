@@ -4,8 +4,9 @@ import { getSessionUser } from '@/lib/auth';
 import { runAgent } from '@/lib/agent';
 import { toAttachmentRef } from '@/lib/files';
 import { ProviderError, sanitizeProviderMessage } from '@/lib/providers';
-import { DEFAULT_MODEL_ID, modelTier, planAllowsModel } from '@/lib/models';
+import { DEFAULT_MODEL_ID } from '@/lib/models';
 import { recordUsage } from '@/lib/usage';
+import { globalQuotaLimit, modelQuotaLimit, nextMidnightIso } from '@/lib/usage-constants';
 import { getSecret } from '@/lib/secrets';
 import { parsePersonalization } from '@/lib/me-personalization';
 import { detectJailbreak, rateLimit, recordSecurityEvent, clientIpHash } from '@/lib/security';
@@ -97,17 +98,32 @@ export async function POST(req: NextRequest) {
     settings = { ...settings, apiKey: settings.apiKey || OPENROUTER_ENV_KEY, baseUrl: settings.baseUrl || 'https://openrouter.ai/api/v1' };
   }
 
-  // PLAN GATE — Beast Network models are the paid-plan perk. FREE accounts
-  // that somehow request one are downgraded to the free flagship with a clear
-  // notice; the super admin (role ADMIN) bypasses every gate. Role/plan come
-  // from the fresh DB row below (stateless session tokens don't carry role).
-  let upgradeNotice: string | undefined;
-
-  // Legacy clients may still send removed providers (groq / deepseek / local
-  // self-hosted) — map them onto the built-in cloud engine instead of erroring.
-  const legacy = settingsRaw.provider as string;
-  if (legacy && !['nvidia', 'openrouter', 'custom'].includes(legacy)) {
-    settings = { ...settings, provider: 'nvidia', apiKey: settings.apiKey || NVIDIA_ENV_KEY, baseUrl: '', model: settings.model || DEFAULT_MODEL_ID };
+  // QUOTA GATE — every model is FREE for everyone (owner directive). Usage is
+  // metered with daily quotas instead of plan gates: flagship 60/day,
+  // power 150/day, fast 400/day (multiplied by the plan), plus a global daily
+  // cap. The super admin (role ADMIN) is UNLIMITED — no quota, no rate limit.
+  if (userRow?.role !== 'ADMIN') {
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const plan = userRow?.plan ?? user.plan;
+    const [globalUsed, modelUsed] = await Promise.all([
+      db.usageEvent.count({ where: { userId: user.id, kind: 'message', createdAt: { gte: startOfToday } } }),
+      db.usageEvent.count({ where: { userId: user.id, kind: 'message', model: settings.model, createdAt: { gte: startOfToday } } }),
+    ]);
+    const gLimit = globalQuotaLimit(plan);
+    const mLimit = modelQuotaLimit(settings.model, plan);
+    if (globalUsed >= gLimit || modelUsed >= mLimit) {
+      const isGlobal = globalUsed >= gLimit;
+      return new Response(
+        JSON.stringify({
+          error: isGlobal
+            ? `Daily quota reached: ${globalUsed}/${gLimit} messages today across all models. Quotas reset at midnight${plan === 'FREE' ? ' — Plans offer 3-8x quotas.' : ''}`
+            : `Daily quota reached for ${settings.model}: ${modelUsed}/${mLimit} today. Switch to a faster model for a higher quota, or wait for the midnight reset.`,
+          quota: { globalLimit: gLimit, globalUsed, modelLimit: mLimit, modelUsed, resetAt: nextMidnightIso() },
+        }),
+        { status: 429, headers: { 'content-type': 'application/json' } },
+      );
+    }
   }
 
   if (settings.provider === 'custom' && !settings.baseUrl) {
@@ -141,13 +157,11 @@ export async function POST(req: NextRequest) {
   const resolved = conversation;
   if (!resolved) return jsonError('Conversation not found — please start a new chat', 404);
 
-  if (!planAllowsModel(userRow?.plan ?? user.plan, settings.model, userRow?.role)) {
-    const tier = modelTier(settings.model);
-    settings = { ...settings, provider: 'nvidia', apiKey: NVIDIA_ENV_KEY, baseUrl: 'https://integrate.api.nvidia.com/v1', model: DEFAULT_MODEL_ID };
-    upgradeNotice =
-      tier === 'max'
-        ? 'That model is reserved for the Max plan — routed to the free flagship instead. Upgrade in Plans.'
-        : 'That model is a Pro-plan beast — routed to the free flagship instead. Upgrade in Plans.';
+  // Legacy clients may still send removed providers (groq / deepseek / local
+  // self-hosted) — map them onto the built-in cloud engine instead of erroring.
+  const legacy = settingsRaw.provider as string;
+  if (legacy && !['nvidia', 'openrouter', 'custom'].includes(legacy)) {
+    settings = { ...settings, provider: 'nvidia', apiKey: settings.apiKey || NVIDIA_ENV_KEY, baseUrl: '', model: settings.model || DEFAULT_MODEL_ID };
   }
 
   // Load attachment records
@@ -231,8 +245,6 @@ export async function POST(req: NextRequest) {
         assistantMessageId: assistantMessage.id,
       });
       if (titleUpdated) send({ type: 'title', title: titleUpdated });
-      // Plan-gate downgrade notice.
-      if (upgradeNotice) send({ type: 'notice', message: upgradeNotice });
 
       // SSE heartbeat: comment frames every 15s keep proxies/browsers from
       // killing the connection during long silent tool runs (installs, builds).

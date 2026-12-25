@@ -7,7 +7,7 @@ import type { AttachmentRef, FileKind, ZipEntryInfo } from './types';
 
 export const UPLOAD_ROOT = path.join(DATA_ROOT, 'uploads');
 
-const MAX_UPLOAD_BYTES = 30 * 1024 * 1024; // 30MB per uploaded file
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100MB per uploaded file (big photos / videos)
 const MAX_ZIP_ENTRIES = 600;
 const MAX_ZIP_UNCOMPRESSED = 120 * 1024 * 1024; // 120MB total extracted
 const MAX_ENTRY_BYTES = 30 * 1024 * 1024;
@@ -25,6 +25,8 @@ const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
 
 const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'avi', 'mkv', 'm4v', 'mpg', 'mpeg', '3gp', 'flv', 'wmv']);
 
+const AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac', 'opus', 'wma', 'webma', 'aiff', 'amr']);
+
 function ext(name: string): string {
   const base = name.split('/').pop() ?? name;
   const parts = base.split('.');
@@ -35,6 +37,7 @@ function classify(name: string, mime: string): FileKind {
   const e = ext(name);
   if (mime.startsWith('image/') || IMAGE_EXTENSIONS.has(e)) return 'image';
   if (mime.startsWith('video/') || VIDEO_EXTENSIONS.has(e)) return 'video';
+  if (mime.startsWith('audio/') || AUDIO_EXTENSIONS.has(e)) return 'audio';
   if (mime.includes('zip') || e === 'zip') return 'zip';
   if (TEXT_EXTENSIONS.has(e) || mime.startsWith('text/') || mime.includes('json') || mime.includes('xml')) return 'text';
   return 'other';
@@ -66,7 +69,7 @@ export interface StoredFileData {
 export async function saveUploadedFile(file: File): Promise<{ attachment: AttachmentRef }> {
   const buf = Buffer.from(await file.arrayBuffer());
   if (buf.byteLength > MAX_UPLOAD_BYTES) {
-    throw Object.assign(new Error('File too large (max 30MB)'), { status: 413 });
+    throw Object.assign(new Error('File too large — the limit is 100MB per file. Tip: compress large videos first (the AI can also download media by URL).'), { status: 413 });
   }
   const name = path.basename(file.name || 'file').slice(0, 180) || 'file';
   const mime = file.type || 'application/octet-stream';

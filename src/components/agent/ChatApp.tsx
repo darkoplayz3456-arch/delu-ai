@@ -3,16 +3,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { EASE, fadeUp, slideInRight, springPop, springSnappy, springSoft, ViewTransition } from "@/lib/motion";
+import { EASE, fadeUp, slideInRight, springPop, springSoft, touchPress, useIsTouchLike, usePressGestures, ViewTransition } from "@/lib/motion";
 import {
   Activity,
   LogOut,
+  Moon,
   PanelLeft,
   PanelRight,
   ShieldCheck,
   ShieldOff,
   Smartphone,
   SquarePen,
+  Sun,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,6 +38,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { toast } from "sonner";
+import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
 import { authHeaders } from "@/lib/auth-token";
 import type { AttachmentRef } from "@/lib/types";
@@ -64,7 +67,7 @@ import { useAgentRuntime, useIsDesktop } from "@/components/agent/use-agent-runt
  */
 function signOutAndSwitch(signOut: () => Promise<void>) {
   try {
-    window.sessionStorage.setItem("physix-stage", "auth");
+    window.sessionStorage.setItem("kk-stage", "auth");
   } catch {
     /* storage unavailable — plain sign out still works */
   }
@@ -77,6 +80,8 @@ function UserMenu({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
   const setUsageOpen = useUiStore((s) => s.setCreditsOpen);
+  const { resolvedTheme, setTheme } = useTheme();
+  const press = usePressGestures();
   const displayName = user?.name || user?.email?.split("@")[0] || "You";
   const initial = displayName.charAt(0).toUpperCase();
   const [installEvt, setInstallEvt] = useState<Event | null>(null);
@@ -100,18 +105,13 @@ function UserMenu({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
   };
 
   return (
-    <motion.div
-      className="inline-flex"
-      whileHover={{ scale: 1.06 }}
-      whileTap={{ scale: 0.94 }}
-      transition={springSnappy}
-    >
+    <motion.div className="inline-flex" {...press({ scale: 1.06 }, { scale: 0.94 })}>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
             size="icon"
-            className="size-9 rounded-full"
+            className={cn("size-10 rounded-full sm:size-9", touchPress)}
             aria-label="Account menu"
           >
             <span
@@ -137,6 +137,18 @@ function UserMenu({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
           <DropdownMenuItem onClick={() => setUsageOpen(true)}>
             <Activity className="size-4" aria-hidden />
             Usage dashboard
+          </DropdownMenuItem>
+          {/* The header ThemeToggle is hidden on phones — this item replaces it. */}
+          <DropdownMenuItem
+            onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+            className="sm:hidden"
+          >
+            {resolvedTheme === "dark" ? (
+              <Sun className="size-4" aria-hidden />
+            ) : (
+              <Moon className="size-4" aria-hidden />
+            )}
+            {resolvedTheme === "dark" ? "Light theme" : "Dark theme"}
           </DropdownMenuItem>
           {installEvt && (
             <DropdownMenuItem onClick={() => void installApp()}>
@@ -168,6 +180,7 @@ function UsageBadge() {
   const summary = useUsageStore((s) => s.summary);
   const load = useUsageStore((s) => s.load);
   const setUsageOpen = useUiStore((s) => s.setCreditsOpen);
+  const press = usePressGestures();
 
   useEffect(() => {
     void load();
@@ -181,20 +194,19 @@ function UsageBadge() {
       : `${msgs} today`;
 
   return (
-    <motion.div
-      className="inline-flex"
-      whileHover={{ scale: 1.04 }}
-      whileTap={{ scale: 0.95 }}
-      transition={springSnappy}
-    >
+    <motion.div className="inline-flex" {...press({ scale: 1.04 }, { scale: 0.95 })}>
       <Button
         variant="ghost"
         size="sm"
-        className="h-9 gap-1.5 rounded-full px-2.5 font-mono text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
+        className={cn(
+          "h-10 gap-1.5 rounded-full px-2.5 font-mono text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground sm:h-9",
+          touchPress,
+        )}
         onClick={() => setUsageOpen(true)}
         aria-label="Open usage dashboard"
       >
         <Activity className="size-4 shrink-0" aria-hidden />
+        {/* Text hidden on phones — icon-only keeps the 360px header on one row. */}
         <span className="hidden tabular-nums sm:inline">{label}</span>
       </Button>
     </motion.div>
@@ -204,6 +216,7 @@ function UsageBadge() {
 /** Full-screen lockout shown when /api/me/session-state reports a suspension. */
 function SuspendedScreen({ reason }: { reason: string | null }) {
   const signOut = useAuthStore((s) => s.signOut);
+  const press = usePressGestures();
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.98 }}
@@ -226,7 +239,7 @@ function SuspendedScreen({ reason }: { reason: string | null }) {
           ? `This account has been suspended by the administrator: ${reason}`
           : "This account has been suspended by the administrator of this deployment."}
       </p>
-      <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }} transition={springSnappy} className="mt-6">
+      <motion.div {...press({ scale: 1.03 }, { scale: 0.96 })} className="mt-6">
         <Button variant="outline" onClick={() => void signOut()}>
           <LogOut className="size-4" aria-hidden />
           Sign out
@@ -242,6 +255,9 @@ function ChatAppInner() {
   const [draft, setDraft] = useState("");
   const [artifactSheetOpen, setArtifactSheetOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  // Touch devices skip framer hover/tap gestures — JS transform listeners
+  // thrash paint during touch scroll; desktop keeps the rich micro-motion.
+  const press = usePressGestures();
   // Suspension state from GET /api/me/session-state — when suspended, the
   // whole app is replaced by the lockout screen.
   const [sessionState, setSessionState] = useState<{
@@ -265,6 +281,13 @@ function ChatAppInner() {
       google_email_unverified: "Verify your email with Google first, then retry.",
       google_unconfigured: "Google login is not configured on this deployment yet.",
       google_cancelled: "Google sign-in was cancelled.",
+      github_state: "GitHub sign-in session expired — try again.",
+      github_exchange: "GitHub rejected the sign-in exchange — try again.",
+      github_profile: "Could not read your GitHub profile — try again.",
+      github_no_email: "Your GitHub account has no verified email we can use.",
+      github_unconfigured: "GitHub login is not configured on this deployment yet.",
+      github_cancelled: "GitHub sign-in was cancelled.",
+      github_failed: "GitHub sign-in failed — try again.",
       suspended: "This account is suspended — contact the administrator.",
     };
     toast.error(messages[err] ?? "Sign-in failed — try again.");
@@ -405,28 +428,21 @@ function ChatAppInner() {
         initial="hidden"
         animate="show"
       >
-        <motion.div
-          className="inline-flex lg:hidden"
-          whileHover={{ scale: 1.06 }}
-          whileTap={{ scale: 0.94 }}
-          transition={springSnappy}
-        >
+        <motion.div className="inline-flex lg:hidden" {...press({ scale: 1.06 }, { scale: 0.94 })}>
           <Button
             variant="ghost"
             size="icon"
-            className="size-9 rounded-full text-muted-foreground hover:text-foreground lg:hidden"
+            className={cn(
+              "size-10 rounded-full text-muted-foreground hover:text-foreground lg:hidden sm:size-9",
+              touchPress,
+            )}
             onClick={() => setMobileSidebarOpen(true)}
             aria-label="Open conversations"
           >
             <PanelLeft className="size-4.5" aria-hidden />
           </Button>
         </motion.div>
-        <motion.div
-          className="hidden lg:inline-flex"
-          whileHover={{ scale: 1.06 }}
-          whileTap={{ scale: 0.94 }}
-          transition={springSnappy}
-        >
+        <motion.div className="hidden lg:inline-flex" {...press({ scale: 1.06 }, { scale: 0.94 })}>
           <Button
             variant="ghost"
             size="icon"
@@ -440,12 +456,7 @@ function ChatAppInner() {
 
         {!isHome && (
           <>
-            <motion.div
-              className="hidden sm:inline-flex"
-              whileHover={{ scale: 1.06 }}
-              whileTap={{ scale: 0.94 }}
-              transition={springSnappy}
-            >
+            <motion.div className="hidden sm:inline-flex" {...press({ scale: 1.06 }, { scale: 0.94 })}>
               <Button
                 variant="ghost"
                 size="icon"
@@ -470,21 +481,23 @@ function ChatAppInner() {
         {isHome && <div className="min-w-0 flex-1" />}
 
         <UsageBadge />
-        <ThemeToggle />
+        {/* Theme toggle lives in the UserMenu on phones — the header would
+            otherwise overflow / cramp on a 360px screen. */}
+        <div className="hidden sm:inline-flex">
+          <ThemeToggle />
+        </div>
         <UserMenu onOpenAdmin={() => setAdminOpen(true)} />
 
         {!isHome && (
           <>
-            <motion.div
-              className="inline-flex lg:hidden"
-              whileHover={{ scale: 1.06 }}
-              whileTap={{ scale: 0.94 }}
-              transition={springSnappy}
-            >
+            <motion.div className="inline-flex lg:hidden" {...press({ scale: 1.06 }, { scale: 0.94 })}>
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-9 rounded-full text-muted-foreground hover:text-foreground lg:hidden"
+                className={cn(
+                  "size-10 rounded-full text-muted-foreground hover:text-foreground lg:hidden sm:size-9",
+                  touchPress,
+                )}
                 onClick={() => setArtifactSheetOpen(true)}
                 aria-label="Open files panel"
               >
@@ -493,8 +506,7 @@ function ChatAppInner() {
             </motion.div>
             <motion.div
               className="hidden lg:inline-flex"
-              whileHover={{ scale: 1.06 }}
-              whileTap={{ scale: 0.94 }}
+              {...press({ scale: 1.06 }, { scale: 0.94 })}
               animate={{ scale: artifactPanelOpen ? 1.12 : 1 }}
               transition={springPop}
             >
@@ -550,11 +562,9 @@ function ChatAppInner() {
   );
 
   return (
-    <motion.div
-      layout
-      transition={springSoft}
-      className="flex h-dvh w-full overflow-hidden bg-background"
-    >
+    /* `layout` is desktop-only: framer's projection measurements ran on every
+       keyboard open / dvh change on phones and were a major source of jank. */
+    <motion.div layout={isDesktop} transition={springSoft} className="flex h-dvh w-full overflow-hidden bg-background">
       {/* Desktop sidebar */}
       <AnimatePresence>
         {!sidebarCollapsed && (
@@ -611,7 +621,8 @@ function ChatAppInner() {
           </ResizablePanel>
         </ResizablePanelGroup>
       ) : (
-        <motion.div layout transition={springSoft} className="flex min-w-0 flex-1">
+        /* No layout animation on mobile — plain static flex container. */
+        <motion.div layout={isDesktop} transition={springSoft} className="flex min-w-0 flex-1">
           {chatColumn}
         </motion.div>
       )}
@@ -663,13 +674,16 @@ export function ChatApp() {
   const status = useAuthStore((s) => s.status);
   const user = useAuthStore((s) => s.user);
   const load = useAuthStore((s) => s.load);
+  // Animated blur over the whole app tree repaints everything per frame —
+  // keep it desktop-only; phones fade+slide without the filter.
+  const noBlur = useIsTouchLike();
   // Beginners land on the marketing page first — the app is one click away.
   // `stageOverride` is ONLY set by user actions ("Get started" / "← back"),
   // and the effective view is derived from it + auth status. No sync effects.
   const [stageOverride, setStageOverride] = useState<"auth" | null>(() => {
     if (typeof window === "undefined") return null;
     try {
-      return window.sessionStorage.getItem("physix-stage") === "auth" ? "auth" : null;
+      return window.sessionStorage.getItem("kk-stage") === "auth" ? "auth" : null;
     } catch {
       return null;
     }
@@ -682,7 +696,7 @@ export function ChatApp() {
   const enterAuth = () => {
     setStageOverride("auth");
     try {
-      window.sessionStorage.setItem("physix-stage", "auth");
+      window.sessionStorage.setItem("kk-stage", "auth");
     } catch {
       /* storage unavailable */
     }
@@ -691,7 +705,7 @@ export function ChatApp() {
   const backToLanding = () => {
     setStageOverride(null);
     try {
-      window.sessionStorage.removeItem("physix-stage");
+      window.sessionStorage.removeItem("kk-stage");
     } catch {
       /* storage unavailable */
     }
@@ -750,8 +764,8 @@ export function ChatApp() {
       ) : (
         <motion.div
           key={`app-${user?.id ?? "anon"}`}
-          initial={{ opacity: 0, y: 14, filter: "blur(6px)" }}
-          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+          initial={noBlur ? { opacity: 0, y: 14 } : { opacity: 0, y: 14, filter: "blur(6px)" }}
+          animate={noBlur ? { opacity: 1, y: 0 } : { opacity: 1, y: 0, filter: "blur(0px)" }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.35, ease: EASE }}
         >

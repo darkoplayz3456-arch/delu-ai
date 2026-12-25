@@ -180,7 +180,7 @@ function ModelSection({
     <Section
       icon={SlidersHorizontal}
       title="Model"
-      description="Which engine powers Android Agent — the free PhysiX Cloud, or a custom endpoint you connect yourself."
+      description="Which engine powers Android Agent — the free K K Cloud, or a custom endpoint you connect yourself."
       delay={0}
     >
       {/* Provider pills */}
@@ -220,10 +220,10 @@ function ModelSection({
 
       {isBuiltIn ? (
         <div className="space-y-3">
-          {/* PhysiX Cloud — the only keyless engine */}
+          {/* K K Cloud — the only keyless engine */}
           <div className={cn("flex flex-wrap items-center gap-2.5 rounded-2xl p-3", CARD)}>
             <p className={cn("min-w-0 flex-1 text-[13px]", TEXT_SECONDARY)}>
-              PhysiX Cloud — free, no key needed.
+              K K Cloud — free, no key needed.
             </p>
             <EngineStatus />
           </div>

@@ -24,6 +24,9 @@ const RETRYABLE_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
 export function isRetryableProviderError(e: unknown): boolean {
   if (e instanceof ProviderError) {
     if (e.status !== undefined && RETRYABLE_STATUS.has(e.status)) return true;
+    // OpenRouter low-credit transient: "would exceed your available credits
+    // given your current in-flight requests" clears once in-flight settle.
+    if (/in-flight requests|exceed your available credits/i.test(e.message)) return true;
     return /fetch failed|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|getaddrinfo|connect timeout|UND_ERR|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|socket hang up|network|empty stream/i.test(
       e.message,
     );
@@ -331,13 +334,34 @@ async function openaiFamilyChat(
     headers['X-Title'] = 'Android Agent';
   }
 
-  const res = await fetch(joinUrl(baseUrl, '/chat/completions'), {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-    signal: callbacks.signal,
-  });
-  if (!res.ok) throw new ProviderError(await readErrorBody(res), res.status);
+  const sendRequest = () =>
+    fetch(joinUrl(baseUrl, '/chat/completions'), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: callbacks.signal,
+    });
+
+  let res = await sendRequest();
+  if (!res.ok) {
+    const errBody = await readErrorBody(res);
+    // Low-credit OpenRouter accounts reject large max_tokens up front
+    // ("requested up to N tokens, but can only afford M"). Retry ONCE with a
+    // budget that fits the remaining credit — beats showing an error wall.
+    const afford = errBody.match(/can only afford (\d+)/i);
+    if (afford && typeof body.max_tokens === 'number') {
+      const capped = Math.max(256, Number(afford[1]) - 1200);
+      if (capped < (body.max_tokens as number)) {
+        body.max_tokens = capped;
+        res = await sendRequest();
+        if (!res.ok) throw new ProviderError(await readErrorBody(res), res.status);
+      } else {
+        throw new ProviderError(errBody, res.status);
+      }
+    } else {
+      throw new ProviderError(errBody, res.status);
+    }
+  }
 
   const result = await consumeOpenAISSE(iterateSSEData(res), callbacks);
   if (!result.sawChunk) {
@@ -352,38 +376,44 @@ async function openaiFamilyChat(
  * Aliases ride a persona on top of a real upstream model — resolve before
  * dispatching:
  *  - Unbound X1: uncensored no-refusal persona on a fast built-in model.
- *  - Physix Cloud Model: PhysiX Cloud's "own" first-party model — the alias
+ *  - K K Cloud Model: K K Cloud's "own" first-party model — the alias
  *    maps to the most capable healthy built-in engine. The persona keeps the
- *    identity as Physix; the alias never surfaces to the user.
- *  - Beast Network models: plan-gated Physix-branded heavyweights riding the
+ *    identity as K K; the alias never surfaces to the user.
+ *  - Beast Network models: K K-branded heavyweights riding the
  *    deployment's OpenRouter key. Verified live (chat + tools) before listing.
  */
 const MODEL_ALIASES: Record<string, string> = {
   'unbound/unbound-x1': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'physix/physix-cloud-1': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'kk/kk-cloud-1': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   // Beast Network → upstream ids (all verified with real calls)
-  'beast/physix-flash-1m': 'deepseek/deepseek-v4-flash-0731',
-  'beast/physix-coder-1m': 'qwen/qwen4-35b-a3b',
-  'beast/physix-leviathan-120b': 'openai/gpt-oss-120b',
-  'beast/physix-omni-1m': 'deepseek/deepseek-v4.1-flash-1214',
+  'beast/kk-flash-1m': 'deepseek/deepseek-v4-flash-0731',
+  'beast/kk-coder-1m': 'qwen/qwen4-35b-a3b',
+  'beast/kk-leviathan-120b': 'openai/gpt-oss-120b',
+  'beast/kk-omni-1m': 'deepseek/deepseek-v4.1-flash-1214',
   // Free-tier beasts (verified live: chat + tools, 2026-02 reprobe)
-  'beast/physix-beast-1m': 'nvidia/nemotron-3.5-super-vl:free',
-  'beast/physix-agent-x': 'scaledown/toolcall:free',
-  'beast/physix-flint': 'recursive/flint-v1.1:free',
-  'beast/physix-volt': 'nvidia/nemotron-3.5-lightning:free',
+  'beast/kk-beast-1m': 'nvidia/nemotron-3.5-super-vl:free',
+  'beast/kk-agent-x': 'scaledown/toolcall:free',
+  'beast/kk-flint': 'recursive/flint-v1.1:free',
+  'beast/kk-volt': 'nvidia/nemotron-3.5-lightning:free',
   // 2026-12 fleet expansion — 13 cheap strong beasts, all probe-verified (chat + tools)
-  'beast/physix-savant': 'subquadratic/subq-savant-1.5',
-  'beast/physix-drift': 'deepseek/deepseek-v4.1-flash-1214',
-  'beast/physix-zephyr': 'deepseek/deepseek-v4.1-flash-1017',
-  'beast/physix-storm': 'mistralai/mistral-5-flash',
-  'beast/physix-nano': 'mistralai/mistral-5-nano',
-  'beast/physix-wave': 'tencent/hy4-flash',
-  'beast/physix-tide': 'tencent/hy4',
-  'beast/physix-prism': 'minimax/minimax-m3.1-flash',
-  'beast/physix-spark': 'inclusionai/ling-3.1-flash',
-  'beast/physix-swift': 'xiaomi/mimo-v2.6-flash',
-  'beast/physix-quantum': 'particle-ai/particle-1',
-  'beast/physix-titan': 'reflection/beam-1.0-501b-a23b',
+  'beast/kk-savant': 'subquadratic/subq-savant-1.5',
+  'beast/kk-drift': 'deepseek/deepseek-v4.1-flash-1214',
+  'beast/kk-zephyr': 'deepseek/deepseek-v4.1-flash-1017',
+  'beast/kk-storm': 'mistralai/mistral-5-flash',
+  'beast/kk-nano': 'mistralai/mistral-5-nano',
+  'beast/kk-wave': 'tencent/hy4-flash',
+  'beast/kk-tide': 'tencent/hy4',
+  'beast/kk-prism': 'minimax/minimax-m3.1-flash',
+  'beast/kk-spark': 'inclusionai/ling-3.1-flash',
+  'beast/kk-swift': 'xiaomi/mimo-v2.6-flash',
+  'beast/kk-quantum': 'particle-ai/particle-1',
+  'beast/kk-titan': 'reflection/beam-1.0-501b-a23b',
+  // HEAVY FLAGSHIP EXPANSION — probe-verified live (chat + real tool calls)
+  'beast/kk-kimi-3': 'moonshotai/kimi-k3',
+  'beast/kk-deepseek-pro': 'deepseek/deepseek-v4-pro',
+  'beast/kk-glm-5': 'z-ai/glm-5.3',
+  'beast/kk-qwen3-235b': 'qwen/qwen3-235b-a22b-2507',
+  'beast/kk-kimi-coder': 'moonshotai/kimi-k2.7-code',
 };
 
 function resolveModelAlias(model: string): string {
@@ -393,7 +423,7 @@ function resolveModelAlias(model: string): string {
 /** Healthy built-in fallback chain for upstream DEGRADED flags (flagship first). */
 const FAILOVER_CHAIN: Record<string, string> = {
   // Aliases fail over too — the persona travels with the request either way.
-  'physix/physix-cloud-1': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'kk/kk-cloud-1': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   'nvidia/nemotron-3.5-super-vl-120b-a12b': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   'nvidia/nemotron-3.5-lightning-30b-a3b': 'qwen/qwen4-35b-a3b',
   'qwen/qwen4-35b-a3b': 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
@@ -402,30 +432,36 @@ const FAILOVER_CHAIN: Record<string, string> = {
 /**
  * Beast Network upstream ids fail over ACROSS providers: if OpenRouter's
  * shared pool rate-limits (429 is common on :free ids), the request lands on
- * a healthy PhysiX Cloud sibling so paid users never see an error wall.
+ * a healthy K K Cloud sibling so paid users never see an error wall.
  */
 const BEAST_FAILOVER: Record<string, string> = {
-  'beast/physix-flash-1m': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/physix-coder-1m': 'qwen/qwen4-35b-a3b',
-  'beast/physix-leviathan-120b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/physix-omni-1m': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/physix-beast-1m': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/physix-agent-x': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/physix-flint': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/physix-volt': 'qwen/qwen4-35b-a3b',
-  // 2026-12 fleet — cheap beasts fail over to healthy PhysiX Cloud siblings
-  'beast/physix-savant': 'qwen/qwen4-35b-a3b',
-  'beast/physix-drift': 'qwen/qwen4-35b-a3b',
-  'beast/physix-zephyr': 'qwen/qwen4-35b-a3b',
-  'beast/physix-storm': 'qwen/qwen4-35b-a3b',
-  'beast/physix-nano': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/physix-wave': 'qwen/qwen4-35b-a3b',
-  'beast/physix-tide': 'qwen/qwen4-35b-a3b',
-  'beast/physix-prism': 'qwen/qwen4-35b-a3b',
-  'beast/physix-spark': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/physix-swift': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/physix-quantum': 'qwen/qwen4-35b-a3b',
-  'beast/physix-titan': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/kk-flash-1m': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/kk-coder-1m': 'qwen/qwen4-35b-a3b',
+  'beast/kk-leviathan-120b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/kk-omni-1m': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/kk-beast-1m': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/kk-agent-x': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/kk-flint': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/kk-volt': 'qwen/qwen4-35b-a3b',
+  // 2026-12 fleet — cheap beasts fail over to healthy K K Cloud siblings
+  'beast/kk-savant': 'qwen/qwen4-35b-a3b',
+  'beast/kk-drift': 'qwen/qwen4-35b-a3b',
+  'beast/kk-zephyr': 'qwen/qwen4-35b-a3b',
+  'beast/kk-storm': 'qwen/qwen4-35b-a3b',
+  'beast/kk-nano': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/kk-wave': 'qwen/qwen4-35b-a3b',
+  'beast/kk-tide': 'qwen/qwen4-35b-a3b',
+  'beast/kk-prism': 'qwen/qwen4-35b-a3b',
+  'beast/kk-spark': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/kk-swift': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/kk-quantum': 'qwen/qwen4-35b-a3b',
+  'beast/kk-titan': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  // HEAVY FLAGSHIP EXPANSION — fail over to healthy K K Cloud siblings
+  'beast/kk-kimi-3': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/kk-deepseek-pro': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/kk-glm-5': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/kk-qwen3-235b': 'qwen/qwen4-35b-a3b',
+  'beast/kk-kimi-coder': 'qwen/qwen4-35b-a3b',
 };
 
 export async function providerChat(
@@ -443,7 +479,7 @@ export async function providerChat(
     // healthy sibling instead of showing the user an error wall.
     const degraded = e instanceof ProviderError && /DEGRADED function cannot be invoked/i.test(e.message);
     // Beast Network also fails over on rate limits / overload — the shared
-    // :free pool 429s often and paid users must never see that.
+    // pool 429s under load and users must never see an error wall.
     const beastRateLimited =
       settings.provider === 'openrouter' &&
       e instanceof ProviderError &&
@@ -454,7 +490,7 @@ export async function providerChat(
         ? BEAST_FAILOVER[settings.model]
         : undefined;
     if (fallback) {
-      // Alias-aware labels: for persona models (Physix, Unbound) the notice
+      // Alias-aware labels: for persona models (K K, Unbound) the notice
       // must NEVER name the underlying engine — keep it brand-level.
       const fromLabel = MODEL_LABELS[settings.model] ?? settings.model.split('/')[1] ?? settings.model;
       const toLabel = MODEL_ALIASES[settings.model]

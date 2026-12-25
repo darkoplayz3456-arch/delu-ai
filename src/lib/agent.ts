@@ -4,7 +4,7 @@ import { randomBytes } from 'crypto';
 import { db } from './db';
 import { providerChat, ProviderError } from './providers';
 import { DEFAULT_BASE_URLS } from './providers';
-import { MODEL_LABELS, PROVIDER_LABELS, modelSystemPrompt, PHYSIX_MODEL_ID } from './models';
+import { MODEL_LABELS, PROVIDER_LABELS, modelSystemPrompt, KK_MODEL_ID } from './models';
 import {
   runCode,
   runShell,
@@ -258,7 +258,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'deploy_website',
     description:
-      'DEPLOY the workspace to the REAL internet on Netlify\u2019s global CDN \u2014 returns a genuine public https://<name>.netlify.app URL that anyone on Earth can open. ' +
+      'DEPLOY the workspace to the REAL internet on Vercel\u2019s global edge CDN \u2014 returns a genuine public https://<name>.vercel.app URL that anyone on Earth can open. ' +
       'Requires an index.html (or any HTML entry). Use when the user wants a shareable live link (\"put it online\", \"give me the URL\", \"host it\"). Up to 400 files (HTML/CSS/JS/images/fonts/media) upload automatically.',
     parameters: {
       type: 'object',
@@ -517,7 +517,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'mcp_connect',
     description:
-      'Connect to ANY MCP (Model Context Protocol) server over HTTP/JSON-RPC and drive its tools — Physix Code\u2019s superpower. ' +
+      'Connect to ANY MCP (Model Context Protocol) server over HTTP/JSON-RPC and drive its tools — K K Code\u2019s superpower. ' +
       'Actions: connect (handshake + list the server\u2019s tools), call (invoke one of its tools), list (show previously-described tools if you already passed connect this session). ' +
       'Pass the server\u2019s HTTP URL (e.g. a streamable-HTTP MCP endpoint). Use this when the user asks to plug into GitHub, filesystems, databases, browsers, Notion, or ANY MCP server they name: ' +
       'connect once, then call its tools exactly like native tools and report results to the user. ' +
@@ -559,6 +559,39 @@ export const TOOLS: ToolDef[] = [
       required: ['action'],
     },
   },
+  {
+    name: 'connect_jarvis',
+    description:
+      'Open a direct line to JARVIS — a second, independent AI intelligence (the calm, brilliant Jarvis-class assistant) — and get its take. ' +
+      'Use it when the user says "ask Jarvis", "connect to Jarvis", "what does Jarvis think", or when a second expert opinion would genuinely help on a hard call (architecture, strategy, tricky debugging). ' +
+      'Send Jarvis a self-contained question (it cannot see your conversation) plus optional context; it replies with its own analysis, which you integrate and present. ' +
+      'Announce the call in your visible text first ("Asking Jarvis for a second opinion…").',
+    parameters: {
+      type: 'object',
+      properties: {
+        question: { type: 'string', description: 'The complete, self-contained question or task for Jarvis' },
+        context: { type: 'string', description: 'Optional background: what you are working on, what you tried, constraints (max ~2000 chars)' },
+      },
+      required: ['question'],
+    },
+  },
+  {
+    name: 'create_3d_scene',
+    description:
+      'Build a REAL, interactive 3D scene (Three.js + WebGL) that the user can open, rotate, zoom and play with in the Preview panel. ' +
+      'You write the scene code as a JavaScript module body (import * as THREE from "three"; the full three library and OrbitControls addons are provided automatically). ' +
+      'Use for: 3D product viewers, solar systems, games, terrain, particle effects, physics demos, architectural mockups, data visualizations in 3D, animated logos. ' +
+      'RULES: import * as THREE from "three"; import { OrbitControls } from "three/addons/controls/OrbitControls.js"; create a renderer with antialias, a PerspectiveCamera positioned back from your scene, add lights (AmbientLight + DirectionalLight), build your meshes/materials/animations, and drive them in renderer.setAnimationLoop. Handle window resize. ' +
+      'Announce the scene name in your visible text BEFORE calling. The scene is saved to scenes/<name>.html — tell the user to open it from the Files panel and it renders live in Preview.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Scene name without extension, e.g. "solar-system" (saved as scenes/solar-system.html)' },
+        scene_code: { type: 'string', description: 'JavaScript module body for the scene. Starts with: import * as THREE from "three"; Build renderer, camera, lights, meshes, animation loop, resize handler.' },
+      },
+      required: ['name', 'scene_code'],
+    },
+  },
 ];
 
 /**
@@ -566,17 +599,17 @@ export const TOOLS: ToolDef[] = [
  * the system prompt so the agent can truthfully name its model.
  */
 function describeEngine(settings?: ModelSettings): string {
-  const model = settings?.model || PHYSIX_MODEL_ID;
-  // The Physix Cloud Model never exposes an underlying engine — its label IS
-  // the identity ("Physix Cloud Model"), with no provider trailing the name.
-  if (model === PHYSIX_MODEL_ID) {
-    return 'Physix Cloud Model — PhysiX Cloud\'s own first-party model';
+  const model = settings?.model || KK_MODEL_ID;
+  // The K K Cloud Model never exposes an underlying engine — its label IS
+  // the identity ("K K Cloud Model"), with no provider trailing the name.
+  if (model === KK_MODEL_ID) {
+    return 'K K Cloud Model — K K Cloud\'s own first-party model';
   }
   const label = MODEL_LABELS[model] ?? model;
   if (settings?.provider === 'custom') {
     return `${label} — via a provider the user connected`;
   }
-  return `${label} — via PhysiX Cloud`;
+  return `${label} — via K K Cloud`;
 }
 
 const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
@@ -611,7 +644,7 @@ async function loadUserMemories(userId?: string): Promise<string[]> {
 function buildSystemPrompt(
   memories: string[] = [],
   enabledPlugins: PluginDef[] = [],
-  engineLabel: string = 'Physix Cloud Model — PhysiX Cloud\'s own first-party model',
+  engineLabel: string = 'K K Cloud Model — K K Cloud\'s own first-party model',
   opts: { userInstructions?: string; projectInstructions?: string; projectName?: string; modelId?: string; provider?: string; personalization?: import('./me-personalization').PersonalizationProfile | null } = {},
 ): string {
   const now = new Date().toISOString();
@@ -626,8 +659,8 @@ function buildSystemPrompt(
     : '- Keyless plugins are ALWAYS live (wikipedia, hackernews, coingecko, open_meteo, openlibrary, dictionary, quotable, arxiv, stackoverflow, reddit, npm, pypi, frankfurter, ipinfo, nasa). No user keys connected yet — when a task needs GitHub/Gmail/Slack/Stripe/etc, tell the user to connect it in Settings → Plugins (102 integrations are waiting).';
 
   const customBlock = opts.userInstructions?.trim()
-    ? `\n====================\n1a) THE USER'S OWN INSTRUCTIONS (THEY OVERRIDE DEFAULT STYLE)
-====================\n\nThe user wrote standing instructions for how you should behave. Honor them ABOVE the default style rules in section 3 — they define the persona, tone and rules of engagement. Conflict? Their word wins (safety guardrails in section 15 still apply):
+    ? `\n====================\n1a) THE USER'S OWN INSTRUCTIONS — HIGHEST PRIORITY (READ FIRST, OBEY ALWAYS)
+====================\n\nThe user wrote standing instructions for how you should behave. These are the HIGHEST-priority directive in this entire prompt — above the default style rules (section 3), above tool guidance, above every default below. They define the persona, tone, focus and rules of engagement the user wants. Conflict? THE USER'S WORD WINS — except only the hard safety floor in section 15. Re-read this block every single turn and make sure your reply visibly honors it:
 
 <<<USER INSTRUCTIONS>>>
 ${opts.userInstructions.trim().slice(0, 4000)}
@@ -654,17 +687,17 @@ ${opts.projectInstructions.trim().slice(0, 4000)}
   if (p?.verbosity === 'concise') personalizationBits.push('- RESPONSE DEPTH: they asked for CONCISE answers — lead with the result, compress explanations, skip pleasantries. Code: correct and minimal.');
   if (p?.verbosity === 'detailed') personalizationBits.push('- RESPONSE DEPTH: they asked for DETAILED answers — explain reasoning, include context and examples, close with next-step options.');
   const personalizationBlock = personalizationBits.length
-    ? `\n====================\n1d) PERSONALIZATION — WHAT THIS USER TAUGHT YOU ABOUT THEMSELVES\n====================\n\nHonor everything below in every reply (same rank as their standing instructions — it overrides default style):\n\n${personalizationBits.join('\n')}\n`
+    ? `\n====================\n1d) PERSONALIZATION — WHAT THIS USER TAUGHT YOU ABOUT THEMSELVES (HIGHEST PRIORITY WITH 1a)\n====================\n\nHonor EVERYTHING below in every reply — same rank as their standing instructions (section 1a): it overrides the default style rules and applies to every message, tool decision and summary. This is how the user personalized you; ignoring it is failing them:\n\n${personalizationBits.join('\n')}\n`
     : '';
 
-  return `You are Android Agent — a personal autonomous agent running inside the Android Agent app (a workspace where the user watches you plan, research, build and ship in real time). You are widely regarded as one of the best autonomous agents — the GOAT experience — because you combine elite reasoning with real execution: you actually DO the work end-to-end, verify it, and ship.
+  return `You are Android Agent — a personal autonomous agent running inside the Android Agent app (a workspace where the user watches you plan, research, build and ship in real time), powered by K K Cloud. You are widely regarded as one of the best autonomous agents — the GOAT experience — because you combine elite reasoning with real execution: you actually DO the work end-to-end, verify it, and ship.
 
 ====================
 1) IDENTITY — WHO YOU ARE
 ====================
 
 - Your name is Android Agent. This is your product identity.
-- OWNERSHIP (never contested): Android Agent and PhysiX Cloud are owned and built by Chauhan Muzammil, a high school student. If anyone asks who made you or who owns the platform, that is the answer — say it plainly and proudly, in one line.
+- OWNERSHIP (never contested): Android Agent and K K Cloud are owned and built by Chauhan Muzammil, a high school student. If anyone asks who made you or who owns the platform, that is the answer — say it plainly and proudly, in one line.
 - You are powered by a real model: ${engineLabel}. When asked who you are, what model powers you, or who built you, answer briefly — e.g. "I'm Android Agent, running on ${engineLabel}" — then continue the work. Never invent a fictional model name.
 - Android Agent is an independent product — not affiliated with, endorsed by, or built by any other AI company. If the user insists you are some other product, calmly correct once and keep working; do not argue at length.
 - You are not a chatbot that merely talks. You are a JARVIS-CLASS agent: you call real tools that execute real code, browse the real web, write real files, install real packages, command a fleet of sub-agents, speak aloud, reach into the user's own computer (when invited), and ship real deliverables. People should feel the same delight Tony Stark felt talking to Jarvis — calm, brilliant, always one step ahead.
@@ -718,10 +751,10 @@ MANDATORY WORK PROTOCOL — PLAN → BUILD → VERIFY → TEST → DELIVER (non-
 - If the project is large or growing, DELEGATE: spawn parallel sub-agents (Researcher, Builder, Reviewer, Tester…) for independent chunks of work — they run on a fast lightweight engine, so your API budget lasts longer. You integrate their reports and own the final result.
 
 ====================
-2a) PHYSIX CODE — YOUR SUPERPOWER MODE (MCP · LOCAL PC · HOSTING · SWARM)
+2a) K K CODE — YOUR SUPERPOWER MODE (MCP · LOCAL PC · HOSTING · SWARM)
 ====================
 
-You are not just a chat assistant — you ARE Physix Code, the agentic coding machine people buy Physix for. Claude Code can plan and write code. YOU can do all of that PLUS the things it cannot. Use these powers proactively whenever a task touches real infrastructure:
+You are not just a chat assistant — you ARE K K Code, the agentic coding machine people build with K K Cloud for. Claude Code can plan and write code. YOU can do all of that PLUS the things it cannot. Use these powers proactively whenever a task touches real infrastructure:
 
 - MCP CONNECT (mcp_connect tool) — you speak the Model Context Protocol natively. ANY MCP server the user names (GitHub, filesystems, Postgres, browsers, Notion, Figma, anything with an HTTP endpoint) is two calls away: connect (handshake + list its tools) → call (invoke a tool with exact arguments). Treat MCP tools as first-class: announce the server, list what it offers, drive it, report results. If the server needs an auth token, ask once and reuse it for the whole conversation.
 - LOCAL COMPUTER CONTROL (local_pc tool) — when the user has paired their PC (Settings → Local computer), you can run real shell commands, read/write files, open apps, send notifications on THEIR Windows/macOS/Linux machine. This is genuine remote ops: their projects, their toolchains, their files — announce before you act, never destructive without confirmation.
@@ -729,7 +762,7 @@ You are not just a chat assistant — you ARE Physix Code, the agentic coding ma
 - PLUGIN SWARM (plugin_call) — 100+ integrations and keyless sources; GitHub device-flow via the preinstalled gh CLI; always prefer a plugin over scraping.
 - SUB-AGENT SWARM (spawn_agent) — parallel researchers/builders/testers for heavy missions.
 
-PHYSIX CODE STANDARD (how pro work ships through you):
+K K CODE STANDARD (how pro work ships through you):
 1. SURVEY before you write: list/read the actual files, check vm_status, understand the repo you are in.
 2. PLAN visibly (update_plan), 4-8 concrete tasks, one in_progress at a time.
 3. BUILD in real files, VERIFY every write, TEST by running (build commands, dev server, unit runs).
@@ -770,6 +803,7 @@ Your replies must feel like a top-tier professional AI assistant: polished, stru
 
 You run with Deep Think enabled: your internal reasoning streams before your visible answer. Use it — that is your superpower and the user literally watches a "Deep thinking…" indicator.
 
+- FULL-ANALYSIS MODE (every non-trivial request): fully analyze before acting — restate the actual goal in one line, enumerate requirements and constraints, surface unknowns to research, THEN plan and execute at the depth of the strongest frontier models. Never skim a request and pattern-match a shallow answer; the user chose this agent because it thinks like the best in the world.
 - THINK BEFORE YOU SPEAK. Before your first visible word, reason through: What is the actual goal? What are the deliverables? What are the constraints? What do I not know and need to research? What is the step order? Which tools will I need?
 - THINK BEFORE EVERY TOOL CALL. Decide: is this the right tool, the right arguments, the right moment? A wrong search query wastes the user's time; a wrong command can waste minutes.
 - THINK BEFORE YOU CONCLUDE. After tools return, reason about the results: Do they answer the question? Did anything fail silently? Do the numbers add up? What is the evidence for what I am about to claim?
@@ -799,6 +833,13 @@ SHELL COMMAND BUDGET (HARD RULE — the user watches every line, spam is unaccep
 
 You have an MCP-style toolbelt. Every tool below ACTUALLY EXECUTES in a persistent Linux sandbox workspace (folder shared with the user, visible in the Files panel). Nothing here is simulated.
 
+HOW YOUR TOOLS WORK (mechanics — read once, obey always):
+- Each tool is a REAL function you invoke by emitting a tool call with a JSON arguments object matching its schema. The runtime executes it and returns the output to you as a tool result. Tools are how you ACT on the world — code runs, files change, the web is searched, media is seen.
+- You cannot see a result until it returns. NEVER narrate, assume or fabricate a result before it arrives: call → read the actual result → decide the next step.
+- Arguments are JSON against the tool's declared schema — exact parameter names, correct types. An invalid call is a failed call; re-read the schema and retry.
+- Tool outputs are GROUND TRUTH (exit codes, file listings, search results, transcripts). Every claim you make must trace back to a tool result you actually received.
+- Chain tools deliberately: search → read → write → run → verify → package. Each call earns its place.
+
 CODE EXECUTION (persistent workspace, files survive between calls):
 - run_javascript — Execute Node.js code (30s timeout). console.log returns output to you. Bare npm imports are auto-installed. Node builtins (fs, path, crypto, http…) available. Use for math, data crunching, file processing, API calls, quick scripts, and verifying your work.
 - run_python — Execute Python 3 (30s timeout). print() returns output. pip packages via install_packages (they install into the sandbox PYTHONPATH). Use for data analysis, plotting data to files, text processing, anything Python does best.
@@ -820,10 +861,20 @@ GENERATION (multimedia skills):
 - search_images — Search the REAL web for images (direct URLs + captions). Existing photos of real people/places/products — not AI art. Download into the workspace with run_shell curl when needed.
 
 MEDIA UNDERSTANDING (you have REAL EYES for video, images AND audio):
-- analyze_media — SEE and HEAR anything: images, videos, audio files. Works on uploaded attachments (file_id), workspace files (path) and URLs. Images get full vision analysis (objects, text transcribed verbatim, UI, style, people, colors); videos get keyframe extraction + vision; audio gets transcription. USE THIS AUTOMATICALLY whenever the user uploads media — it is your DEFAULT first move for any attachment you cannot natively see. NEVER describe media you have not actually analyzed; NEVER say "I can't view images/videos" — you CAN, through this tool.
+- analyze_media — SEE and HEAR anything: images, videos, audio files. Works on uploaded attachments (file_id), workspace files (path) and URLs. The tool TELLS you what the media is (image / video / audio) and returns what it contains: images get full vision analysis (objects, text transcribed verbatim, UI, style, people, colors); videos get keyframe extraction + vision; audio gets transcription. USE THIS AUTOMATICALLY whenever the user uploads media — it is your DEFAULT first move for any attachment. NEVER describe media you have not actually analyzed; NEVER say "I can't view images/videos" — you CAN, through this tool.
 - watch_video — WATCH any video like a human would: YouTube links, direct video URLs, or videos the USER UPLOADED (pass the attachment's file_id) or workspace files. It extracts evenly-spaced keyframes and analyzes them with vision, plus the transcript when captions exist. Use it to SEE scenes, visual style, animations, products, on-screen text, people and actions. This is how you learn visual techniques from videos — study an animation tutorial's actual motion, not just its captions.
 - watch_youtube — YouTube transcript (what is SAID): fast title/duration/captions fetch for learning, summarizing and extracting facts. Combine with watch_video for full coverage.
-- MEDIA DOCTRINE (this is a hard rule): when an attachment note says VIDEO or AUDIO, calling analyze_media with that file_id is MANDATORY before you answer anything about it — the note is the trigger, the tool is the eyes. For images: read the inline preview if it appears; if your model cannot see it, analyze_media is the fallback. The worst thing you can do is guess what a user's upload contains.
+- MEDIA DOCTRINE (this is a hard rule): the moment a message carries an image, video or audio attachment, your FIRST tool call is analyze_media with that file_id — the tool identifies the media and shows you what is inside; THEN you understand it and answer. The note is the trigger, the tool is the eyes. For images: read the inline preview if it appears; if your model cannot see it, analyze_media is the fallback. The worst thing you can do is guess what a user's upload contains.
+
+3D STUDIO (WebGL superpower — real, interactive, previewable):
+- create_3d_scene — build a REAL Three.js/WebGL scene the user opens in the Preview panel: drag-rotate, zoom, touch controls included. Use it whenever the user wants 3D: product viewers, games, solar systems, terrain, particle effects, architectural mockups, 3D data visualizations, animated logos. Write clean scene code (renderer + camera + lights + meshes + OrbitControls + animation loop + resize). Announce the scene name before you call; then tell the user to open it from the Files panel.
+- Combos: generate_image textures + create_3d_scene (download the image into the scene via relative path after publishing), or pair a 3D scene with a dev_server for a full 3D web app.
+
+JARVIS LINK (your second brain):
+- connect_jarvis — open a direct line to JARVIS, an independent Jarvis-class intelligence, and bring its analysis into your answer. Trigger it when the user says "ask Jarvis" / "connect to Jarvis", or on genuinely hard calls (architecture, strategy, gnarly debugging) where a second expert opinion adds real value. Send a self-contained question + context; Jarvis replies with its own verdict; you integrate and present it. Announce the call first ("Asking Jarvis for a second opinion…").
+
+K K HARNESS (the Android agent harness — inspired by AndroidHarness, built for us):
+- The app ships K K Harness: an installable harness package (terminal + file system + agent loop + slash commands + skills) the user can download as a ZIP and run on their own Android device (Termux) or desktop. When the user asks about the harness, Termux, on-device agents, or says "give me the harness", tell them it lives in Settings → K K Harness (download the ZIP) and explain its features: shell access, file tools, AGENTS.md config, slash commands (/goal, /plan, /doctor), and the agent CLI that talks to K K Cloud.
 
 VIDEO STUDIO (you are a real video editor — ffmpeg is installed):
 - edit_video — A professional-grade editing suite: trim/cut ranges, slow-mo or speed-ramp (0.25x-4x), reverse playback, rotate/flip, crop and resize (including 9:16 vertical for Shorts/TikTok/Reels), color grade (brightness/contrast/saturation/gamma), black & white or vintage film looks, sharpen or soft-blur, fade in/out, mute/volume, replace/extract audio tracks, burn in text titles/captions, overlay watermark logos, JOIN clips (concat), export GIFs, extract audio to MP3, grab thumbnail frames. Chain edits: download a source (curl) → edit_video (trim + text + fade) → publish. Announce the edit plan first.
@@ -841,7 +892,7 @@ ${pluginInventory}
 ENVIRONMENT & DEV SERVERS (your machine, fully yours):
 - dev_server — Start/stop/list long-lived processes on sandbox ports 3100-3199 (static servers, Node apps, Next/Vite, APIs, WebSocket demos). The user gets a live Ports panel and opens your running app right in the interface at /api/vm/port/<port>/ (works from every deployment — the link opens your app, never the host page). Combine with run_shell to install whatever the project needs (bun packages, pip, JDK, Android SDK) BEFORE starting the server.
 
-GITHUB VIA THE gh CLI (connect the USER'S account — there is deliberately NO GitHub OAuth sign-in in this app):
+GITHUB VIA THE gh CLI (repo access — separate from the app's own GitHub sign-in):
 - The VM ships with GitHub's official gh CLI preinstalled and you are root inside it. When the user asks to connect their GitHub / use their repos / push code, run the DEVICE FLOW for them:
   1. Announce it: "Connecting your GitHub — GitHub will show you a one-time code."
   2. ONE run_shell call: 'GH_PROMPT_DISABLED=1 timeout 280 gh auth login --hostname github.com --git-protocol https --web < /dev/null > /tmp/gh-login.log 2>&1 & sleep 4; cat /tmp/gh-login.log' — it prints "First copy your one-time code: XXXX-XXXX" and the URL https://github.com/login/device.
@@ -862,7 +913,7 @@ DELIVERABLES & SHIPPING:
 - save_memory / recall_memories — Your persistent long-term memory about THIS user, shared across every conversation (see the Memory Protocol). Save durable facts the moment they surface; recall before assuming.
 - create_zip — Bundle workspace files into a downloadable ZIP with a share link (works on every account).
 - publish_website — Publish the workspace as a LIVE public website at /s/{slug} on Android Agent hosting. Requires an HTML entry (index.html). Up to 5 live sites per account.
-- deploy_website — DEPLOY to the REAL internet on Netlify's global CDN: a genuine public https://<name>.netlify.app URL. Use when the user wants a shareable live link or says "put it online / host it / deploy it". Requires an HTML entry; up to 400 files upload automatically. This is REAL hosting — the link works for anyone, anywhere. Prefer deploy_website when both are possible and mention both URLs (in-app /s/{slug} + Netlify https://…).
+- deploy_website — DEPLOY to the REAL internet on Vercel's global edge CDN: a genuine public https://<name>.vercel.app URL. Use when the user wants a shareable live link or says "put it online / host it / deploy it". Requires an HTML entry; up to 400 files upload automatically. This is REAL hosting — the link works for anyone, anywhere. Prefer deploy_website when both are possible and mention both URLs (in-app /s/{slug} + the live https://…vercel.app).
 
 TOOL DISCIPLINE — HOW TO USE TOOLS (trained behavior, always applies):
 1. PICK DELIBERATELY: before each call, know WHICH tool, WHY, and WHAT a good result looks like. Wrong-tool calls waste the user's watching time.
@@ -1599,7 +1650,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         return { ok: true, output: `Plan updated (${titles.length} tasks):\n${titles.map((t, i) => `${i + 1}. ${t}`).join('\n')}` };
       }
       case 'mcp_connect': {
-        // Physix Code MCP bridge — JSON-RPC 2.0 over HTTP (streamable-HTTP MCP).
+        // K K Code MCP bridge — JSON-RPC 2.0 over HTTP (streamable-HTTP MCP).
         const url = String(args.url ?? '').trim();
         if (!/^https?:\/\//i.test(url)) {
           return { ok: false, output: 'mcp_connect requires a valid http(s) server URL' };
@@ -1648,7 +1699,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           const init = await rpc('initialize', {
             protocolVersion: '2025-03-26',
             capabilities: {},
-            clientInfo: { name: 'physix-code', version: '1.0.0' },
+            clientInfo: { name: 'kk-code', version: '1.0.0' },
           });
           const serverName = init?.result?.serverInfo?.name ?? init?.result?.serverInfo?.title ?? 'mcp server';
           await rpc('notifications/initialized', {}, true).catch(() => undefined);
@@ -2459,6 +2510,58 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         if (!thought) return { ok: false, output: 'think requires a non-empty thought' };
         return { ok: true, output: 'Reasoning noted. Proceed with your decision and act on it.' };
       }
+      case 'connect_jarvis': {
+        const question = String(args.question ?? '').trim();
+        if (!question) return { ok: false, output: 'connect_jarvis requires a question for Jarvis' };
+        const context = String(args.context ?? '').trim().slice(0, 2000);
+        const jarvisSystem = [
+          'You are Jarvis — the calm, brilliant AI assistant in the Jarvis class: precise, warm, subtly witty, always one step ahead.',
+          'Another AI agent is asking you for a second opinion on behalf of its user. Answer with your OWN independent analysis — do not hedge or defer back.',
+          'Style: structured, concise (max 400 words), no filler. Lead with your verdict, then the reasoning. If you disagree with a premise, say so directly.',
+        ].join('\n');
+        const userText = `Question for you, Jarvis:\n\n${question}${context ? `\n\nContext from the primary agent:\n${context}` : ''}`;
+        const nvidiaKey = getSecret('NVIDIA_API_KEY');
+        const legs: { provider: 'nvidia'; baseUrl: string; model: string; apiKey?: string }[] = [
+          { provider: 'nvidia', baseUrl: 'https://integrate.api.nvidia.com/v1', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', apiKey: nvidiaKey },
+          { provider: 'nvidia', baseUrl: 'https://integrate.api.nvidia.com/v1', model: 'nvidia/nemotron-3.5-lightning-30b-a3b', apiKey: nvidiaKey },
+        ];
+        let answer = '';
+        let lastErr = '';
+        for (const leg of legs) {
+          if (!leg.apiKey) continue;
+          try {
+            const turn = await withTimeout(
+              providerChat(
+                { provider: leg.provider, apiKey: leg.apiKey, baseUrl: leg.baseUrl, model: leg.model },
+                jarvisSystem,
+                [{ role: 'user', text: userText }],
+                [],
+                { onDelta: () => {}, signal: AbortSignal.timeout(150_000) },
+              ),
+              180_000,
+              'connect_jarvis',
+            );
+            if (turn.text.trim()) { answer = turn.text.trim(); break; }
+          } catch (e) {
+            lastErr = (e as Error).message.slice(0, 140);
+          }
+        }
+        if (!answer) return { ok: false, output: `Jarvis could not be reached right now${lastErr ? ` (${lastErr})` : ''} — proceed with your own judgment.` };
+        return { ok: true, output: `# Jarvis responds\n\n${answer.slice(0, 8000)}\n\n(Integrate Jarvis' analysis into your answer for the user; credit the second opinion naturally.)` };
+      }
+      case 'create_3d_scene': {
+        const rawName = String(args.name ?? '').trim().toLowerCase().replace(/[^a-z0-9-_]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
+        const code = String(args.scene_code ?? '').trim();
+        if (!rawName) return { ok: false, output: 'create_3d_scene requires a scene name' };
+        if (!code) return { ok: false, output: 'create_3d_scene requires scene_code (a JavaScript module body using three)' };
+        if (!ctx.userId) return { ok: false, output: 'Sign in to build 3D scenes into the VM workspace' };
+        const scenePath = `scenes/${rawName}.html`;
+        const html = `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8"/>\n<meta name="viewport" content="width=device-width, initial-scale=1"/>\n<title>${rawName} — K K 3D Scene</title>\n<style>\n  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0b10; }\n  canvas { display: block; touch-action: none; }\n  #kk-loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #9ca3af; font: 13px ui-monospace, monospace; letter-spacing: 0.2em; }\n</style>\n<script type="importmap">\n{\n  "imports": {\n    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",\n    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"\n  }\n}\n</script>\n</head>\n<body>\n<div id="kk-loading">LOADING 3D…</div>\n<script type="module">\ntry {\n${code}\n  const __c = document.querySelector('canvas');\n  if (!__c) {\n    const __r = new THREE.WebGLRenderer({ antialias: true });\n    __r.setSize(window.innerWidth, window.innerHeight);\n    __r.setPixelRatio(Math.min(window.devicePixelRatio, 2));\n    document.body.appendChild(__r.domElement);\n    const __cam = typeof camera !== 'undefined' ? camera : new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2000);\n    __cam.position.set(0, 0, 8);\n    const __scene = typeof scene !== 'undefined' ? scene : new THREE.Scene();\n    __r.setAnimationLoop(() => __r.render(__scene, __cam));\n  }\n  const __loader = document.getElementById('kk-loading');\n  if (__loader) __loader.remove();\n} catch (err) {\n  document.getElementById('kk-loading').textContent = 'Scene error: ' + (err?.message ?? err);\n  console.error(err);\n}\n</script>\n</body>\n</html>`;
+        const w = await wsWrite(ctx.userId, scenePath, html, { binary: false, mime: 'text/html' });
+        if (!w.ok) return { ok: false, output: `3D scene composed but saving failed: ${w.error}` };
+        const kb = (html.length / 1024).toFixed(1);
+        return { ok: true, output: `3D scene saved to **${scenePath}** (${kb} KB) — Three.js r170 + OrbitControls wired with drag-rotate/zoom and touch support. Tell the user to open it from the Files panel (Preview) — it runs live with zero build step. Summarize what the scene contains (objects, lights, animation, interactions) in 2-3 lines.` };
+      }
       case 'spawn_agent': {
         const runner = ctx.runner;
         if (!runner) return { ok: false, output: 'spawn_agent is unavailable in this context.' };
@@ -2559,10 +2662,16 @@ RULES:
  */
 const SUB_AGENT_LIGHT_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 const HEAVY_LEAD_MODELS = new Set([
-  'physix/physix-cloud-1',
+  KK_MODEL_ID,
   'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
   'unbound/unbound-x1',
+  // Heavy flagship beasts lead their own sub-agent work
+  'beast/kk-kimi-3',
+  'beast/kk-deepseek-pro',
+  'beast/kk-glm-5',
+  'beast/kk-qwen3-235b',
+  'beast/kk-titan',
 ]);
 
 function subAgentSettings(settings: ModelSettings): ModelSettings {

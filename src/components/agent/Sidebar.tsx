@@ -7,6 +7,7 @@ import {
   Activity,
   Blocks,
   BookOpen,
+  Boxes,
   ChevronDown,
   Clock,
   Cloud,
@@ -57,7 +58,7 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { EASE, fadeUp, fadeIn, LiveDot, slideInLeft, springPop, springSnappy, staggerContainer, staggerItem } from "@/lib/motion";
+import { EASE, fadeUp, fadeIn, LiveDot, slideInLeft, springPop, staggerContainer, staggerItem, touchPress, useIsTouchLike, usePressGestures } from "@/lib/motion";
 import { authHeaders } from "@/lib/auth-token";
 import type { ConversationSummary } from "@/lib/types";
 import { useAuthStore, useUsageStore, useUiStore } from "@/lib/store";
@@ -69,18 +70,14 @@ import { useTheme } from "next-themes";
 
 export function ThemeToggle() {
   const { setTheme } = useTheme();
+  const press = usePressGestures();
 
   return (
-    <motion.div
-      className="inline-flex"
-      whileHover={{ scale: 1.06 }}
-      whileTap={{ scale: 0.92 }}
-      transition={springSnappy}
-    >
+    <motion.div className="inline-flex" {...press({ scale: 1.06 }, { scale: 0.92 })}>
       <Button
         variant="ghost"
         size="icon"
-        className="size-8"
+        className={cn("size-9 sm:size-8", touchPress)}
         onClick={() => setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark")}
         aria-label="Toggle theme"
       >
@@ -104,15 +101,18 @@ function NavItem({
   onClick: () => void;
   trailing?: React.ReactNode;
 }) {
+  // Touch-aware gestures: the sidebar also renders inside the mobile sheet,
+  // where JS hover/tap listeners only add paint cost while touch-scrolling.
+  const press = usePressGestures();
   return (
     <motion.button
       type="button"
       onClick={onClick}
       variants={slideInLeft}
-      whileHover={{ x: 2, transition: springSnappy }}
-      whileTap={{ scale: 0.97 }}
+      {...press({ x: 2 }, { scale: 0.97 })}
       className={cn(
         "flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[14px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        touchPress,
         active
           ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
           : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
@@ -150,7 +150,7 @@ function SectionHeader({ label }: { label: string }) {
  */
 function signOutAndSwitch(signOut: () => Promise<void>) {
   try {
-    window.sessionStorage.setItem("physix-stage", "auth");
+    window.sessionStorage.setItem("kk-stage", "auth");
   } catch {
     /* storage unavailable — plain sign out still works */
   }
@@ -276,8 +276,34 @@ export function Sidebar({
     setInstallEvt(null);
   };
 
+  /** Downloads the K K Harness ZIP (agent CLI + bootstrap + skills) via the API. */
+  const downloadHarness = async () => {
+    try {
+      toast.loading("Packaging K K Harness…", { id: "kk-harness", duration: 8000 });
+      const res = await fetch("/api/harness/zip", { headers: authHeaders() });
+      if (!res.ok) {
+        toast.error(res.status === 401 ? "Sign in to download K K Harness" : "Could not build the harness package — try again", { id: "kk-harness" });
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "kk-harness.zip";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success("K K Harness downloaded — unzip it on your phone (Termux) or desktop and run bootstrap.sh", { id: "kk-harness", duration: 6000 });
+    } catch {
+      toast.error("Download failed — check your connection and try again", { id: "kk-harness" });
+    }
+  };
+
   const displayName = user?.name || user?.email?.split("@")[0] || "You";
   const usageLabel = `${usageSummary?.today.messages ?? 0} runs today`;
+  const isTouch = useIsTouchLike();
+  const press = usePressGestures();
 
   const openRename = (c: ConversationSummary) => {
     setRenaming(c);
@@ -298,14 +324,14 @@ export function Sidebar({
           initial={{ scale: 0.6, opacity: 0, rotate: -8 }}
           animate={{ scale: 1, opacity: 1, rotate: 0 }}
           transition={springPop}
-          whileHover={{ scale: 1.1, rotate: -5 }}
+          {...press({ scale: 1.1, rotate: -5 })}
           aria-hidden
         >
           P
         </motion.span>
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-semibold leading-tight tracking-tight">
-            Physix
+            K K
           </span>
           <span className="block text-[11px] leading-tight text-muted-foreground">
             <LiveDot tone="green" className="mr-1.5" />
@@ -350,6 +376,11 @@ export function Sidebar({
           label="Plugins"
           onClick={() => useUiStore.getState().setPluginsOpen(true)}
         />
+        <NavItem
+          icon={Boxes}
+          label="K K Harness"
+          onClick={() => void downloadHarness()}
+        />
       </motion.nav>
 
       {/* Recents */}
@@ -375,8 +406,7 @@ export function Sidebar({
                 type="button"
                 initial={{ opacity: 0, scale: 0.8 }}
                 animate={{ opacity: 1, scale: 1 }}
-                whileHover={{ scale: 1.1 }}
-                whileTap={{ scale: 0.9 }}
+                {...press({ scale: 1.1 }, { scale: 0.9 })}
                 onClick={() => setFilter("")}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground/60 transition-colors hover:text-foreground"
                 aria-label="Clear filter"
@@ -423,11 +453,12 @@ export function Sidebar({
                 return (
                   <motion.div
                     key={c.id}
-                    layout
+                    // layout projections are desktop-only — inside the mobile
+                    // sheet they measure the whole list on open and jank scroll.
+                    layout={!isTouch}
                     variants={staggerItem}
                     exit={{ opacity: 0, x: -16, transition: { duration: 0.18, ease: EASE } }}
-                    whileHover={{ x: 3, transition: springSnappy }}
-                    whileTap={{ scale: 0.99 }}
+                    {...press({ x: 3 }, { scale: 0.99 })}
                     className={cn(
                       "group relative flex items-center rounded-xl transition-colors",
                       active ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/60",
@@ -507,9 +538,7 @@ export function Sidebar({
               <motion.button
                 type="button"
                 className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-1.5 text-left transition-colors hover:bg-sidebar-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                whileHover={{ scale: 1.01 }}
-                whileTap={{ scale: 0.98 }}
-                transition={springSnappy}
+                {...press({ scale: 1.01 }, { scale: 0.98 })}
                 aria-label="Account menu"
               >
                 <motion.span
@@ -570,17 +599,15 @@ export function Sidebar({
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <motion.div
-            className="inline-flex"
-            whileHover={{ scale: 1.06 }}
-            whileTap={{ scale: 0.94 }}
-            transition={springSnappy}
-          >
+          <motion.div className="inline-flex" {...press({ scale: 1.06 }, { scale: 0.94 })}>
             {/* Dedicated sign-out control — visible without opening any menu. */}
             <Button
               variant="ghost"
               size="icon"
-              className="size-9 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+              className={cn(
+                "size-9 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive",
+                touchPress,
+              )}
               onClick={() => void signOutAndSwitch(signOut)}
               aria-label="Sign out and switch account"
             >
@@ -588,16 +615,14 @@ export function Sidebar({
             </Button>
           </motion.div>
 
-          <motion.div
-            className="inline-flex"
-            whileHover={{ scale: 1.06 }}
-            whileTap={{ scale: 0.94 }}
-            transition={springSnappy}
-          >
+          <motion.div className="inline-flex" {...press({ scale: 1.06 }, { scale: 0.94 })}>
             <Button
               variant="ghost"
               size="icon"
-              className="size-9 shrink-0 text-muted-foreground hover:text-foreground"
+              className={cn(
+                "size-9 shrink-0 text-muted-foreground hover:text-foreground",
+                touchPress,
+              )}
               onClick={() => setSettingsOpen(true)}
               aria-label="Settings"
             >

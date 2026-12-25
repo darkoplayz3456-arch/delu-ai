@@ -22,7 +22,7 @@ export interface CustomProvider {
   models: string[];
 }
 
-export type FileKind = 'image' | 'zip' | 'text' | 'video' | 'other';
+export type FileKind = 'image' | 'zip' | 'text' | 'video' | 'audio' | 'other';
 
 export interface ZipEntryInfo {
   path: string;

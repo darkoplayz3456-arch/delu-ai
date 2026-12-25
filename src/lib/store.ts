@@ -48,11 +48,11 @@ function migrateLegacySettings(raw: unknown): ModelSettings | null {
     next.model = DEFAULT_MODEL_ID;
   }
   // Older builds persisted the previous default model — land them on the
-  // Physix Cloud Model so the own-model experience is the default everywhere.
+  // K K Cloud Model so the own-model experience is the default everywhere.
   if (next.model && MODEL_MIGRATIONS[next.model]) {
     next.model = MODEL_MIGRATIONS[next.model];
   }
-  // An unknown model id (e.g. from a removed provider) falls back to Physix.
+  // An unknown model id (e.g. from a removed provider) falls back to K K.
   const known = BUILTIN_MODELS.some((m) => m.id === next.model);
   if (!known && next.provider === "nvidia") {
     next.model = DEFAULT_MODEL_ID;
@@ -223,7 +223,7 @@ export const useAuthStore = create<AuthStore>()((set) => ({
 
 /**
  * Session healing — 401 recovery for ALREADY-SIGNED-IN users only.
- * Physix Cloud requires a real account: there is deliberately NO anonymous
+ * K K Cloud requires a real account: there is deliberately NO anonymous
  * device sign-in any more. If a request 401s but a session token is still in
  * storage, re-validate it once (the signed token may have raced a DB sync);
  * if the token is truly dead, the user is shown the sign-in screen. No

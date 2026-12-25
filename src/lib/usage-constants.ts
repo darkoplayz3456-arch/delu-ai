@@ -1,3 +1,11 @@
+import {
+  DAILY_GLOBAL_QUOTA,
+  modelQuota as modelQuotaById,
+} from './models';
+
+/** Re-exported for client components (quota display). */
+export { DAILY_GLOBAL_QUOTA };
+
 /** Number of live hosted sites allowed per account by plan (usage-based system, no credits). */
 export const HOSTING_QUOTA: Record<string, number> = { FREE: 3, PRO: 10, MAX: 25 };
 
@@ -13,10 +21,46 @@ export function maxTurnsFor(plan: string | undefined | null): number {
   return 40;
 }
 
+// ---------------- QUOTAS (every model is free — usage is metered, never billed) ----------------
+
+/** Plan multiplier applied to every daily quota (plans boost limits, never gate models). */
+export const PLAN_QUOTA_MULTIPLIER: Record<string, number> = { FREE: 1, PRO: 3, MAX: 8 };
+
+export function quotaMultiplierFor(plan: string | undefined | null): number {
+  return PLAN_QUOTA_MULTIPLIER[(plan ?? 'FREE').toUpperCase()] ?? PLAN_QUOTA_MULTIPLIER.FREE;
+}
+
+export interface QuotaState {
+  /** Global daily message cap across all models. */
+  globalLimit: number;
+  globalUsed: number;
+  /** Per-model class limit for the requested model. */
+  modelLimit: number;
+  modelUsed: number;
+  /** ISO time the quota window resets (next local midnight). */
+  resetAt: string;
+}
+
+export function nextMidnightIso(): string {
+  const d = new Date();
+  d.setHours(24, 0, 0, 0);
+  return d.toISOString();
+}
+
+export function globalQuotaLimit(plan: string | undefined | null, role?: string): number {
+  if (role === 'ADMIN') return Number.POSITIVE_INFINITY;
+  return DAILY_GLOBAL_QUOTA * quotaMultiplierFor(plan);
+}
+
+export function modelQuotaLimit(modelId: string, plan: string | undefined | null, role?: string): number {
+  if (role === 'ADMIN') return Number.POSITIVE_INFINITY;
+  return modelQuotaById(modelId) * quotaMultiplierFor(plan);
+}
+
 /** Max files per ZIP export. */
 export const ZIP_MAX_FILES = 300;
 
-// ---------------- plans (usage-based pricing; mock checkout) ----------------
+// ---------------- plans (free-for-all; plans boost QUOTAS, they never gate models) ----------------
 
 export type PlanId = 'FREE' | 'PRO' | 'MAX';
 
@@ -38,16 +82,16 @@ export const PLANS: PlanDef[] = [
   {
     id: 'FREE',
     name: 'Free',
-    tagline: 'Full agent, metered',
+    tagline: 'Every model, free — metered by quota',
     price: '$0',
     cadence: 'forever',
     accent: 'from-zinc-700/40 via-zinc-800/20 to-transparent',
     image: '/images/plans/free.jpg',
     perks: [
-      'Unlimited messages — usage tracked, never gated',
+      'ALL models unlocked — flagships included, nothing gated',
+      'Daily quota: 60 flagship / 150 power / 400 fast messages',
       '40 agent turns per run',
-      'FREE BEASTS: Nemotron 3 Ultra 550B (1M context) + Physix Beast 1M, Agent-X, Flint and Volt from the Beast Network',
-      'PhysiX Cloud fleet: Qwen 4, Nemotron 120B Super, Nemotron 30B Lightning, Unbound X1 and more',
+      'K K Cloud fleet: Kimi 3, DeepSeek Pro, GLM 5.3, Qwen 3 235B, Nemotron 120B and more',
       'Sandbox: JS + Python + npm/pip + shell',
       'Live web research + YouTube learning',
       '3 live hosted sites',
@@ -57,7 +101,7 @@ export const PLANS: PlanDef[] = [
   {
     id: 'PRO',
     name: 'Pro',
-    tagline: 'Beast mode for daily builders',
+    tagline: '3x every quota for daily builders',
     price: '$9.99',
     cadence: 'per month',
     badge: 'Most popular',
@@ -65,9 +109,7 @@ export const PLANS: PlanDef[] = [
     image: '/images/plans/pro.jpg',
     perks: [
       'Everything in Free',
-      'BEAST NETWORK: Physix Beast 550B (flagship MoE, 1M context, verified tools)',
-      'Physix Flash 1M — entire-codebase context at a near-free price',
-      'Physix Coder 1M — whole-repo coding specialist',
+      '3x ALL daily quotas (180 flagship / 450 power / 1200 fast per day)',
       '60 agent turns per run — longer autonomous missions',
       'Multi-agent swarm (up to 4 sub-agents)',
       '10 live hosted sites · priority sandbox queue',
@@ -85,7 +127,7 @@ export const PLANS: PlanDef[] = [
     image: '/images/plans/max.jpg',
     perks: [
       'Everything in Pro',
-      'ALL Beast Network models: Physix Leviathan (120B reasoning monster) + Physix Omni 1M',
+      '8x ALL daily quotas (480 flagship / 1200 power / 3200 fast per day)',
       '80 agent turns per run',
       'Multi-agent swarm (up to 8 sub-agents)',
       '25 live hosted sites',
@@ -127,16 +169,16 @@ export function eventPrice(planId: 'PRO' | 'MAX'): { old: string; now: string; o
   return { old: def.price, now: `$${now % 1 === 0 ? now.toFixed(0) : now.toFixed(2)}`, off };
 }
 
-// ---------------- Physix Code (the Claude-Code-beater add-on) ----------------
+// ---------------- K K Code (the Claude-Code-beater add-on) ----------------
 /**
- * Physix Code — the pro-developer superpower layer. Everything Claude Code
+ * K K Code — the pro-developer superpower layer. Everything Claude Code
  * does and the things it cannot: MCP servers, the user's own machine, whole
  * -repo 1M-context coding, one-click hosting, a real Linux VM and a plugin
  * swarm of 100+ integrations.
  */
-export const PHYSIX_CODE = {
-  id: 'physix-code',
-  name: 'Physix Code',
+export const KK_CODE = {
+  id: 'kk-code',
+  name: 'K K Code',
   tagline: 'The agentic coding superpower — Claude Code, but unbound.',
   price: '$4.99',
   cadence: 'per month add-on',

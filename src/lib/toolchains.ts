@@ -1,5 +1,5 @@
 /**
- * Toolchains — the organized registry of everything Physix can DO.
+ * Toolchains — the organized registry of everything K K can DO.
  *
  * Think Z.ai's feature cards (Writing / Data Insight / PPT / Sites) mapped
  * onto our REAL agent tools. Every entry references tool names that actually
@@ -34,13 +34,13 @@ export interface ToolchainInfo {
 
 export const TOOLCHAINS: ToolchainInfo[] = [
   {
-    id: "physix-code",
-    name: "Physix Code",
+    id: "kk-code",
+    name: "K K Code",
     tagline: "Write, run and verify real code in the cloud VM — scripts, apps, full projects.",
     icon: "code",
     tools: ["write_file", "run_shell", "run_javascript", "run_python", "install_packages"],
     prompt:
-      "Use Physix Code: plan the build, write the real project files in the workspace, run and verify them in the VM, then hand me the result.",
+      "Use K K Code: plan the build, write the real project files in the workspace, run and verify them in the VM, then hand me the result.",
     plan: "FREE",
   },
   {
@@ -114,7 +114,7 @@ export const TOOLCHAINS: ToolchainInfo[] = [
   {
     id: "local-pc",
     name: "Local PC Bridge",
-    tagline: "Control your own computer through the Physix desktop connector.",
+    tagline: "Control your own computer through the K K desktop connector.",
     icon: "laptop",
     tools: ["local_pc"],
     prompt: "Connect to my local PC through the connector and list what you can control.",

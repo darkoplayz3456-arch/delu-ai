@@ -92,7 +92,7 @@ export const maxDuration = 300;
  * ------------------------------------------------------------------------- */
 
 async function authDevicePOST(req: NextRequest) {
-  // SIGN-IN IS REQUIRED on Physix Cloud — anonymous device accounts were
+  // SIGN-IN IS REQUIRED on K K Cloud — anonymous device accounts were
   // removed by owner directive. The endpoint answers 410 Gone so stale
   // clients fail fast instead of silently minting an account.
   void req;
@@ -102,7 +102,7 @@ async function authDevicePOST(req: NextRequest) {
     ipHash: clientIpHash(req),
   });
   return NextResponse.json(
-    { error: 'Sign-in is required to use Physix Cloud — create an account or sign in with Google.' },
+    { error: 'Sign-in is required to use K K Cloud — create an account or sign in with Google.' },
     { status: 410 },
   );
 }
@@ -551,6 +551,28 @@ async function filesUploadPOST(req: NextRequest) {
       headers: { 'content-type': 'application/json' },
     });
   }
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: GET /api/harness/zip — download the K K Harness package
+ * ------------------------------------------------------------------------- */
+/**
+ * Streams the K K Harness ZIP (agent CLI, bootstrap, AGENTS.md, skills) for
+ * the signed-in user to run on their own Android device (Termux) or desktop.
+ */
+async function harnessZipGET(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+  const { harnessZipBlob } = await import('@/lib/harness');
+  const blob = harnessZipBlob();
+  return new Response(new Uint8Array(blob), {
+    status: 200,
+    headers: {
+      'content-type': 'application/zip',
+      'content-disposition': 'attachment; filename="kk-harness.zip"',
+      'cache-control': 'no-store',
+    },
+  });
 }
 
 /* ---------------------------------------------------------------------------
@@ -1780,6 +1802,7 @@ type RouteKey =
   | 'schedule'
   | 'schedule/detail'
   | 'schedule/run'
+  | 'harness/zip'
   | 'skills'
   | 'usage'
   | 'voice/speak'
@@ -1814,6 +1837,9 @@ function resolveRoute(seg: string[]): { key: RouteKey; id: string } | null {
     case 'host':
       if (seg.length === 1) return { key: 'host', id: '' };
       if (seg.length === 2) return { key: 'host/detail', id: p1 };
+      return null;
+    case 'harness':
+      if (seg.length === 2 && p1 === 'zip') return { key: 'harness/zip', id: '' };
       return null;
     case 'netlify':
       if (seg.length === 2 && p1 === 'deploy') return { key: 'netlify/deploy', id: '' };
@@ -1866,6 +1892,7 @@ const GET_HANDLERS: Partial<Record<RouteKey, Handler>> = {
   'conversations': conversationsGET,
   'conversations/detail': conversationsDetailGET,
   'files/raw': filesRawGET,
+  'harness/zip': harnessZipGET,
   'host': hostGET,
   'pc/connector': pcConnectorGET,
   'pc/list': pcListGET,

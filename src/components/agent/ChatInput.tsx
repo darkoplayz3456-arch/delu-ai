@@ -71,6 +71,9 @@ import {
   springSnappy,
   staggerContainer,
   staggerItem,
+  touchPress,
+  useIsTouchLike,
+  usePressGestures,
 } from "@/lib/motion";
 import { EngineStatus } from "@/components/agent/EngineStatus";
 
@@ -100,7 +103,7 @@ function makeLocalId(): string {
 }
 
 // ---------------------------------------------------------------------------
-// Model pill ("Physix Cloud Model ▾") — PhysiX Cloud built-ins (keyless) +
+// Model pill ("K K Cloud Model ▾") — K K Cloud built-ins (keyless) +
 // the user's own connected custom providers. No key-required sections.
 // ---------------------------------------------------------------------------
 
@@ -203,7 +206,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
   const activeInfo = ALL_MODELS.find((m) => m.id === settings.model);
   const activeLabel =
     MODEL_LABELS[settings.model] ??
-    (settings.model ? settings.model.split("/").pop() || settings.model : "Physix Cloud Model");
+    (settings.model ? settings.model.split("/").pop() || settings.model : "K K Cloud Model");
   const isBuiltIn = settings.provider === "nvidia";
   const isBeast = settings.provider === "openrouter";
   // The super admin (role ADMIN) unlocks every model; everyone else is gated
@@ -222,19 +225,21 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
   );
 
   const tierBadge = activeInfo?.tier === "max" ? "Max" : activeInfo?.tier === "pro" ? "Pro" : "Free";
+  const press = usePressGestures();
 
   return (
     <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <DropdownMenuTrigger asChild>
         <MotionButton
           type="button"
-          whileHover={{ scale: 1.03 }}
-          whileTap={{ scale: 0.97 }}
-          transition={springSnappy}
+          {...press({ scale: 1.03 }, { scale: 0.97 })}
           className={cn(
-            "flex h-8 max-w-[240px] items-center gap-2 rounded-full px-2.5 outline-none transition-colors",
+            "relative flex h-9 max-w-[240px] items-center gap-2 rounded-full px-2.5 outline-none transition-colors sm:h-8",
             HOVER_SURFACE,
             "focus-visible:bg-[var(--accent)]",
+            // Expand the 36px tap target to ~44px without changing visuals.
+            "after:absolute after:-inset-y-1.5 after:-inset-x-1 after:content-['']",
+            touchPress,
           )}
           aria-label="Switch model"
         >
@@ -277,7 +282,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
         side="top"
         sideOffset={10}
         className={cn(
-          "w-[380px] rounded-2xl border p-1.5 shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)]",
+          "w-[min(380px,calc(100vw-2rem))] rounded-2xl border p-1.5 shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)]",
           BORDER_SUBTLE,
           SURFACE_ELEVATED,
         )}
@@ -288,7 +293,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
         </div>
 
         <div className="oc-scroll max-h-80 overflow-y-auto">
-          {/* PhysiX Cloud — the free built-in engine */}
+          {/* K K Cloud — the free built-in engine */}
           <SectionHeader title={PROVIDER_LABELS.nvidia} hint="Included free · no key needed" />
           {BUILTIN_MODELS.map((m) => (
             <ModelRow
@@ -417,17 +422,21 @@ function ComposerPill({
   // asChild can bind the anchor correctly — dropping props broke positioning.
   // HTMLMotionProps (not ComponentProps<"button">) avoids the React 19
   // onAnimationStart type conflict with framer-motion.
+  // Gestures are touch-aware: phones get cheap CSS press feedback instead of
+  // JS-driven scale transforms (paint thrash while scrolling).
+  const press = usePressGestures();
   return (
     <MotionButton
       type="button"
-      whileHover={{ scale: 1.03 }}
-      whileTap={{ scale: 0.95 }}
-      transition={springSnappy}
+      {...press({ scale: 1.03 }, { scale: 0.95 })}
       className={cn(
-        "flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[13px] transition-colors outline-none",
+        "relative flex h-9 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[13px] transition-colors outline-none sm:h-8",
         TEXT_SECONDARY,
         HOVER_SURFACE,
         "hover:text-[var(--foreground)] focus-visible:bg-[var(--accent)]",
+        // Hit-area boost so the pill is comfortably thumb-sized on mobile.
+        "after:absolute after:-inset-y-1.5 after:-inset-x-1 after:content-['']",
+        touchPress,
       )}
       aria-label={ariaLabel}
       {...props}
@@ -444,14 +453,15 @@ function PluginsButton() {
       <DropdownMenuTrigger asChild>
         <ComposerPill ariaLabel="Agent plugins and tools">
           <Puzzle className="size-4" aria-hidden />
-          Plugins
+          {/* Icon-only on phones — keeps the action row inside 360px. */}
+          <span className="hidden sm:inline">Plugins</span>
         </ComposerPill>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
         side="top"
         sideOffset={10}
-        className={cn("w-80 rounded-2xl border p-2 shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)]", BORDER_SUBTLE, SURFACE_ELEVATED)}
+        className={cn("w-[min(20rem,calc(100vw-2rem))] rounded-2xl border p-2 shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)]", BORDER_SUBTLE, SURFACE_ELEVATED)}
       >
         <p className={cn("px-2 pb-1.5 pt-1 text-xs font-medium", TEXT_SECONDARY)}>
           Built-in tools — Android Agent uses these automatically
@@ -617,7 +627,7 @@ function ProjectPickerButton() {
       <DropdownMenuTrigger asChild>
         <ComposerPill ariaLabel="Choose project">
           <FolderOpen className="size-4" aria-hidden />
-          <span className="max-w-[140px] truncate">
+          <span className="max-w-[112px] truncate sm:max-w-[140px]">
             {selected ? selected.name : "Choose project"}
           </span>
         </ComposerPill>
@@ -626,7 +636,7 @@ function ProjectPickerButton() {
         align="start"
         side="top"
         sideOffset={10}
-        className={cn("w-80 rounded-2xl border p-2 shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)]", BORDER_SUBTLE, SURFACE_ELEVATED)}
+        className={cn("w-[min(20rem,calc(100vw-2rem))] rounded-2xl border p-2 shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)]", BORDER_SUBTLE, SURFACE_ELEVATED)}
       >
         <p className={cn("px-2 pb-1.5 pt-1 text-xs font-medium", TEXT_SECONDARY)}>
           Chats in a project share its instructions and workspace
@@ -981,6 +991,10 @@ export function ChatInput({
   const [dragging, setDragging] = useState(false);
   const { recording, transcribing, startRecording, stopRecording } =
     useVoiceInput(draft, onDraftChange);
+  // Touch devices skip framer hover/tap gestures (paint thrash) and fall back
+  // to cheap CSS press feedback; isTouch also gates non-essential loops.
+  const press = usePressGestures();
+  const isTouch = useIsTouchLike();
 
   const [autoSpeak, setAutoSpeak] = useState(false);
   useEffect(() => {
@@ -1004,11 +1018,15 @@ export function ChatInput({
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 192)}px`;
+    // Cap at ~40vh on phones (keyboard space) and 192px on larger screens.
+    const cap = window.matchMedia("(min-width: 640px)").matches
+      ? 192
+      : Math.round(window.innerHeight * 0.4);
+    el.style.height = `${Math.min(el.scrollHeight, cap)}px`;
   }, []);
 
   // Toolchains / starter-prompt bridge: other surfaces (ToolchainsView,
-  // suggestion cards) dispatch `physix-composer-fill` and this composer
+  // suggestion cards) dispatch `kk-composer-fill` and this composer
   // absorbs the text — one-way, no prop drilling.
   useEffect(() => {
     const fill = (e: Event) => {
@@ -1021,8 +1039,8 @@ export function ChatInput({
         textareaRef.current?.focus();
       });
     };
-    window.addEventListener("physix-composer-fill", fill);
-    return () => window.removeEventListener("physix-composer-fill", fill);
+    window.addEventListener("kk-composer-fill", fill);
+    return () => window.removeEventListener("kk-composer-fill", fill);
   }, [onDraftChange, adjustHeight]);
 
   const uploadFiles = useCallback(async (files: FileList | File[]) => {
@@ -1110,7 +1128,14 @@ export function ChatInput({
   };
 
   return (
-    <div className={cn("w-full", variant === "chat" && "shrink-0 px-3 pb-3 sm:px-6 sm:pb-4")}>
+    <div
+      className={cn(
+        "w-full",
+        // pb respects the iOS/Android gesture bar (safe-area inset).
+        variant === "chat" &&
+          "shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4",
+      )}
+    >
       <div className="mx-auto w-full max-w-3xl">
         <GlowRing active={isStreaming} className="rounded-[24px]">
         <div
@@ -1149,7 +1174,7 @@ export function ChatInput({
 
           {/* top action row — projects, plugins … voice, attach (staggered entrance) */}
           <motion.div
-            className="flex items-center gap-1 px-3 pt-3"
+            className="flex items-center gap-1.5 px-3 pt-3 sm:gap-1"
             initial="hidden"
             animate="show"
             variants={staggerContainer(0.05, 0.05)}
@@ -1165,14 +1190,14 @@ export function ChatInput({
               <MotionButton
                 type="button"
                 onClick={toggleAutoSpeak}
-                whileHover={{ scale: 1.08 }}
-                whileTap={{ scale: 0.92 }}
-                transition={springSnappy}
+                {...press({ scale: 1.08 }, { scale: 0.92 })}
                 className={cn(
-                  "flex size-8 shrink-0 items-center justify-center rounded-full transition-colors outline-none",
+                  "relative flex size-9 shrink-0 items-center justify-center rounded-full transition-colors outline-none sm:size-8",
                   TEXT_SECONDARY,
                   HOVER_SURFACE,
                   "hover:text-[var(--foreground)]",
+                  "after:absolute after:-inset-1 after:content-['']",
+                  touchPress,
                 )}
                 aria-label={
                   autoSpeak
@@ -1204,14 +1229,14 @@ export function ChatInput({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isStreaming}
-                whileHover={{ scale: 1.1 }}
-                whileTap={{ scale: 0.9 }}
-                transition={springSnappy}
+                {...press({ scale: 1.1 }, { scale: 0.9 })}
                 className={cn(
-                  "flex size-8 shrink-0 items-center justify-center rounded-full transition-colors outline-none disabled:opacity-50",
+                  "relative flex size-9 shrink-0 items-center justify-center rounded-full transition-colors outline-none disabled:opacity-50 sm:size-8",
                   TEXT_SECONDARY,
                   HOVER_SURFACE,
                   "hover:text-[var(--foreground)]",
+                  "after:absolute after:-inset-1 after:content-['']",
+                  touchPress,
                 )}
                 aria-label="Attach files"
               >
@@ -1220,14 +1245,15 @@ export function ChatInput({
             </motion.div>
           </motion.div>
 
-          {/* attachment chips */}
+          {/* attachment chips — single horizontally-scrollable row so a stack of
+              files can never push the composer off-screen */}
           <AnimatePresence>
             {attachments.length > 0 && (
               <motion.div
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: "auto" }}
                 exit={{ opacity: 0, height: 0 }}
-                className="flex flex-wrap gap-2 px-3 pt-3"
+                className="oc-scroll flex max-w-full flex-nowrap gap-2 overflow-x-auto px-3 pt-3"
               >
                 <AnimatePresence>
                 {attachments.map((a, i) => {
@@ -1248,8 +1274,8 @@ export function ChatInput({
                         y: 4,
                         transition: { duration: 0.16, ease: "easeOut" },
                       }}
-                      whileHover={{ y: -2 }}
-                      className="group relative flex h-14 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--accent)] pl-2 pr-7"
+                      whileHover={isTouch ? undefined : { y: -2 }}
+                      className="group relative flex h-14 shrink-0 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--accent)] pl-2 pr-7"
                     >
                       {att?.kind === "image" ? (
                         <img
@@ -1290,10 +1316,12 @@ export function ChatInput({
                       <MotionButton
                         type="button"
                         onClick={() => removeAttachment(a.localId)}
-                        whileHover={{ scale: 1.15 }}
-                        whileTap={{ scale: 0.85 }}
-                        transition={springSnappy}
-                        className="absolute right-1 top-1 flex size-5 items-center justify-center rounded-full bg-[var(--border)] text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
+                        {...press({ scale: 1.15 }, { scale: 0.85 })}
+                        className={cn(
+                          "absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-[var(--border)] text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)] sm:size-5",
+                          "after:absolute after:-inset-1.5 after:content-['']",
+                          touchPress,
+                        )}
                         aria-label={`Remove ${att?.name ?? "attachment"}`}
                       >
                         <X className="size-3" aria-hidden />
@@ -1319,12 +1347,12 @@ export function ChatInput({
             rows={1}
             placeholder="Send a Message"
             aria-label="Send a message"
-            className="max-h-48 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] leading-relaxed text-[var(--foreground)] placeholder:text-[var(--faint)] focus-visible:outline-none"
+            className="max-h-[40dvh] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] leading-relaxed text-[var(--foreground)] placeholder:text-[var(--faint)] focus-visible:outline-none sm:max-h-48"
             onClick={adjustHeight}
           />
 
           {/* bottom action row — model, char count, console, voice, send */}
-          <div className="flex items-center gap-1 px-3 pb-3 pt-1">
+          <div className="flex items-center gap-1.5 px-3 pb-3 pt-1 sm:gap-1">
             <ModelPicker compact />
 
             <AnimatePresence>
@@ -1363,14 +1391,14 @@ export function ChatInput({
                 useUiStore.getState().setArtifactTab("console");
                 useUiStore.getState().setArtifactPanelOpen(true);
               }}
-              whileHover={{ scale: 1.08 }}
-              whileTap={{ scale: 0.92 }}
-              transition={springSnappy}
+              {...press({ scale: 1.08 }, { scale: 0.92 })}
               className={cn(
-                "flex size-9 shrink-0 items-center justify-center rounded-full transition-colors outline-none",
+                "relative flex size-10 shrink-0 items-center justify-center rounded-full transition-colors outline-none sm:size-9",
                 TEXT_SECONDARY,
                 HOVER_SURFACE,
                 "hover:text-[var(--foreground)]",
+                "after:absolute after:-inset-1 after:content-['']",
+                touchPress,
               )}
               aria-label="Open live console"
             >
@@ -1381,9 +1409,12 @@ export function ChatInput({
               <MotionButton
                 type="button"
                 onClick={stopRecording}
-                whileTap={{ scale: 0.9 }}
-                transition={springSnappy}
-                className="flex size-9 shrink-0 items-center justify-center rounded-full text-red-500 transition-colors hover:bg-red-500/10 hover:text-red-400 outline-none"
+                {...press(undefined, { scale: 0.9 })}
+                className={cn(
+                  "relative flex size-10 shrink-0 items-center justify-center rounded-full text-red-500 transition-colors hover:bg-red-500/10 hover:text-red-400 outline-none sm:size-9",
+                  "after:absolute after:-inset-1 after:content-['']",
+                  touchPress,
+                )}
                 aria-label="Stop voice capture"
               >
                 <span className="relative flex size-4 items-center justify-center">
@@ -1399,14 +1430,14 @@ export function ChatInput({
                 type="button"
                 onClick={() => void startRecording()}
                 disabled={transcribing}
-                whileHover={{ scale: 1.08 }}
-                whileTap={{ scale: 0.92 }}
-                transition={springSnappy}
+                {...press({ scale: 1.08 }, { scale: 0.92 })}
                 className={cn(
-                  "flex size-9 shrink-0 items-center justify-center rounded-full transition-colors outline-none",
+                  "relative flex size-10 shrink-0 items-center justify-center rounded-full transition-colors outline-none sm:size-9",
                   TEXT_SECONDARY,
                   HOVER_SURFACE,
                   "hover:text-[var(--foreground)] disabled:opacity-50",
+                  "after:absolute after:-inset-1 after:content-['']",
+                  touchPress,
                 )}
                 aria-label={transcribing ? "Transcribing voice" : "Speak to Android Agent"}
               >
@@ -1423,9 +1454,12 @@ export function ChatInput({
                 type="button"
                 onClick={onStop}
                 aria-label="Stop generating"
-                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-colors hover:bg-primary/90"
-                animate={{ scale: [1, 1.05, 1] }}
-                transition={{ duration: 1.4, repeat: Infinity }}
+                className={cn(
+                  "flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-colors hover:bg-primary/90 sm:size-10",
+                  touchPress,
+                )}
+                animate={isTouch ? undefined : { scale: [1, 1.05, 1] }}
+                transition={isTouch ? undefined : { duration: 1.4, repeat: Infinity }}
               >
                 <Square className="size-4 fill-current" aria-hidden />
               </MotionButton>
@@ -1435,12 +1469,13 @@ export function ChatInput({
                 onClick={doSend}
                 disabled={!canSend}
                 aria-label="Send message"
-                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:bg-muted disabled:text-faint disabled:shadow-none"
+                className={cn(
+                  "flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:bg-muted disabled:text-faint disabled:shadow-none sm:size-10",
+                  touchPress,
+                )}
                 initial={{ rotate: canSend ? -12 : 0 }}
                 animate={{ rotate: 0, transition: springPop }}
-                whileHover={{ scale: 1.06 }}
-                whileTap={{ scale: 0.9 }}
-                transition={springSnappy}
+                {...press({ scale: 1.06 }, { scale: 0.9 })}
               >
                 {anyUploading ? (
                   <Loader2 className="size-[18px] animate-spin" aria-hidden />
@@ -1457,8 +1492,8 @@ export function ChatInput({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.5, delay: 0.35, ease: "easeOut" }}
-          className={cn("mt-2 text-center text-[11px]", TEXT_MUTED)}>
-          PhysiX plans, researches the live web, visits and reads sites, runs
+          className={cn("mt-2 hidden text-center text-[11px] sm:block", TEXT_MUTED)}>
+          K K plans, researches the live web, visits and reads sites, runs
           commands in its VM and builds APK · EXE · JAR — then hosts the result.
         </motion.p>
       </div>

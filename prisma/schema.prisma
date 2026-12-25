@@ -22,7 +22,8 @@ model User {
   suspended          Boolean          @default(false)
   suspendedReason    String?
   googleId           String?          @unique // Google Sign-In identity
-  avatar             String? // profile image URL (Google picture or generated)
+  githubId           String?          @unique // GitHub OAuth identity
+  avatar             String? // profile image URL (Google/GitHub picture or generated)
   warnedCount        Int              @default(0)
   lastSeenAt         DateTime?
   // alt guard

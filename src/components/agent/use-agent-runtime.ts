@@ -190,7 +190,7 @@ export function useAgentRuntime() {
     isStreamingRef.current = streaming;
     // Publish streaming state for the PWA controller: the service worker must
     // never force-reload the page mid-run (that was the "chat reset" bug).
-    (window as typeof window & { __physixRuntime?: { streaming: boolean } }).__physixRuntime =
+    (window as typeof window & { __kkRuntime?: { streaming: boolean } }).__kkRuntime =
       { streaming };
     setIsStreaming(streaming);
   }, [setIsStreaming]);

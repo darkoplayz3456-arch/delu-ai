@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * ToolchainsView — the "what can Physix actually do" surface.
+ * ToolchainsView — the "what can K K actually do" surface.
  * A Z.ai-style feature-card grid over the REAL tool registry in
  * src/lib/toolchains.ts. Clicking a card drops its starter prompt into the
  * composer; MCP / Local PC cards deep-link to their setup surfaces.
@@ -154,7 +154,7 @@ export function ToolchainsView() {
   // one-way and no prop drilling through ChatApp is needed.
   const useToolchain = (tc: ToolchainInfo) => {
     window.dispatchEvent(
-      new CustomEvent("physix-composer-fill", { detail: { text: tc.prompt } }),
+      new CustomEvent("kk-composer-fill", { detail: { text: tc.prompt } }),
     );
     setOpen(false);
     toast.success(`${tc.name} — starter prompt added to the composer`);

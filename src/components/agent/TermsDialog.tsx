@@ -29,18 +29,18 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             <section className="space-y-1">
               <h3 className="font-semibold text-foreground">1. The service</h3>
               <p>
-                PhysiX (&ldquo;the Service&rdquo;) is a personal autonomous agent web
+                K K (&ldquo;the Service&rdquo;) is a personal autonomous agent web
                 application. It plans tasks, researches the live internet,
                 writes and executes code in a virtual machine, packages
                 files, and hosts user-published websites. The built-in
-                PhysiX Cloud engine provides free cloud models; no third
+                K K Cloud engine provides free cloud models; no third
                 party API keys are required to use it.
               </p>
             </section>
             <section className="space-y-1">
               <h3 className="font-semibold text-foreground">2. Ownership</h3>
               <p>
-                PhysiX is owned by Chauhan Muzammil. The Service is provided
+                K K is owned by Chauhan Muzammil. The Service is provided
                 as a personal product; the owner may update, suspend or
                 discontinue any part of it, and may remove accounts or
                 content that violate these terms.
@@ -49,7 +49,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             <section className="space-y-1">
               <h3 className="font-semibold text-foreground">3. Accounts</h3>
               <p>
-                PhysiX offers instant device accounts — no email or password
+                K K offers instant device accounts — no email or password
                 is collected for them. Optional email accounts tie your
                 workspace to that address. Your workspace is tied to your
                 browser or account; clearing site data creates a fresh
@@ -61,7 +61,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             <section className="space-y-1">
               <h3 className="font-semibold text-foreground">4. Usage &amp; plans</h3>
               <p>
-                PhysiX tracks usage (runs, tool calls, tokens) transparently
+                K K tracks usage (runs, tool calls, tokens) transparently
                 in your Usage dashboard — usage never gates your access.
                 Optional paid plans (Pro, Max) unlock longer autonomous runs,
                 larger sub-agent swarms and more hosting slots. Plan
@@ -86,7 +86,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               <h3 className="font-semibold text-foreground">6. User content &amp; hosting</h3>
               <p>
                 You own what you build. You are responsible for everything
-                you publish to PhysiX hosting (/s/ URLs) and must have the
+                you publish to K K hosting (/s/ URLs) and must have the
                 rights to distribute it. We may suspend any hosted site that
                 violates these terms or applicable law.
               </p>
@@ -129,7 +129,7 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               </p>
             </section>
             <p className="pt-2 text-xs">
-              PhysiX — owned by Chauhan Muzammil. Questions? Reach out in-app.
+              K K — owned by Chauhan Muzammil. Questions? Reach out in-app.
             </p>
           </div>
         </ScrollArea>

@@ -72,7 +72,7 @@ async function vercelApi<T>(
         ...init,
         headers: {
           Authorization: `Bearer ${vercelToken()}`,
-          'User-Agent': 'PhysixCloud/1.0',
+          'User-Agent': 'KKCloud/1.0',
           ...(init.body ? { 'Content-Type': 'application/json' } : {}),
           ...(init.headers as Record<string, string> | undefined),
         },
@@ -121,7 +121,7 @@ interface VercelDeployment {
 function projectNameFor(slug: string): string {
   const base = slug.replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'app';
   const rand = Math.random().toString(36).slice(2, 8);
-  return `physix-${base}-${rand}`;
+  return `kk-${base}-${rand}`;
 }
 
 async function pollDeployment(deployId: string, maxMs = 150_000): Promise<{ ready: boolean; state: string; error?: string }> {

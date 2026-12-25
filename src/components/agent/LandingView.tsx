@@ -24,8 +24,9 @@ import {
   Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { EASE, LiveDot, springPop, springSnappy, useMotionAllowed } from "@/lib/motion";
-import { LAUNCH_EVENT, PHYSIX_CODE, PLANS, eventPrice } from "@/lib/usage-constants";
+import { cn } from "@/lib/utils";
+import { EASE, LiveDot, springPop, touchPress, useIsTouchLike, useMotionAllowed, usePressGestures } from "@/lib/motion";
+import { LAUNCH_EVENT, KK_CODE, PLANS, eventPrice } from "@/lib/usage-constants";
 import { AndroidAgentMark } from "@/components/agent/AuthScreen";
 
 /* ------------------------------------------------------------------ */
@@ -71,6 +72,7 @@ function PromptTeaser({ onGetStarted }: { onGetStarted: () => void }) {
   const [idx, setIdx] = useState(0);
   const [sub, setSub] = useState(0);
   const [dir, setDir] = useState(1);
+  const press = usePressGestures();
 
   useEffect(() => {
     const t = setInterval(() => {
@@ -99,10 +101,13 @@ function PromptTeaser({ onGetStarted }: { onGetStarted: () => void }) {
       initial={{ opacity: 0, y: 16, scale: 0.99 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.5, ease: EASE, delay: 0.4 }}
-      whileHover={{ y: -2 }}
-      whileTap={{ scale: 0.99 }}
-      className="group relative mx-auto mt-8 flex w-full max-w-xl items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left shadow-sm transition-colors hover:border-foreground/30 sm:px-5 sm:py-4"
-      aria-label="Start building with Physix"
+      {...press({ y: -2 }, { scale: 0.99 })}
+      className={cn(
+        "group relative mx-auto mt-8 flex w-full max-w-xl items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left shadow-sm transition-colors hover:border-foreground/30 sm:px-5 sm:py-4",
+        // 44px+ tap height comes from py-3.5; press feedback is CSS-only on touch.
+        touchPress,
+      )}
+      aria-label="Start building with K K"
     >
       <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-secondary text-muted-foreground">
         <Wand2 className="size-4" aria-hidden />
@@ -118,8 +123,7 @@ function PromptTeaser({ onGetStarted }: { onGetStarted: () => void }) {
       </span>
       <motion.span
         className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground"
-        whileHover={{ scale: 1.06 }}
-        transition={springSnappy}
+        {...press({ scale: 1.06 })}
       >
         <ArrowRight className="size-4" aria-hidden />
       </motion.span>
@@ -132,29 +136,29 @@ function PromptTeaser({ onGetStarted }: { onGetStarted: () => void }) {
 /* ------------------------------------------------------------------ */
 
 const MARQUEE_MODELS = [
-  "Physix Cloud Model",
+  "K K Cloud Model",
   "Nemotron 3 Ultra 550B",
-  "Physix Beast 550B",
-  "Physix Beast 1M",
-  "Physix Flash 1M",
-  "Physix Coder 1M",
-  "Physix Agent-X",
-  "Physix Leviathan",
-  "Physix Omni 1M",
+  "K K Beast 550B",
+  "K K Beast 1M",
+  "K K Flash 1M",
+  "K K Coder 1M",
+  "K K Agent-X",
+  "K K Leviathan",
+  "K K Omni 1M",
   "Nemotron 3.5 Super 120B",
-  "Physix Savant",
-  "Physix Titan 501B",
-  "Physix Storm",
-  "Physix Drift",
-  "Physix Wave",
-  "Physix Prism",
-  "Physix Quantum",
-  "Physix Volt",
-  "Physix Nano",
-  "Physix Zephyr",
-  "Physix Tide",
+  "K K Savant",
+  "K K Titan 501B",
+  "K K Storm",
+  "K K Drift",
+  "K K Wave",
+  "K K Prism",
+  "K K Quantum",
+  "K K Volt",
+  "K K Nano",
+  "K K Zephyr",
+  "K K Tide",
   "Qwen 4 35B",
-  "Physix Flint",
+  "K K Flint",
   "Unbound X1",
   "Inkling 2 Small",
   "Laguna XS 2.1",
@@ -187,22 +191,22 @@ function ModelMarquee() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Physix Code — the Claude-Code-beater terminal section               */
+/* K K Code — the Claude-Code-beater terminal section               */
 /* ------------------------------------------------------------------ */
 
 const TERMINAL_LINES = [
-  { prompt: "$", text: "physix code " + '"refactor the whole repo to React 19"', tone: "cmd" as const },
+  { prompt: "$", text: "kk code " + '"refactor the whole repo to React 19"', tone: "cmd" as const },
   { prompt: ">", text: "Plan: 6 tasks — survey, deps, migrate, tests, verify, deliver", tone: "plan" as const },
   { prompt: ">", text: "✔ survey · 214 files indexed in 1M-token context", tone: "ok" as const },
   { prompt: ">", text: "✔ migrate · 38 files rewritten, types clean", tone: "ok" as const },
   { prompt: ">", text: "✔ tests · 61/61 passing, dev server green", tone: "ok" as const },
-  { prompt: "$", text: "physix connect mcp github://server --tools git,prs", tone: "cmd" as const },
+  { prompt: "$", text: "kk connect mcp github://server --tools git,prs", tone: "cmd" as const },
   { prompt: ">", text: "✔ MCP server linked — 4 tools live in chat", tone: "ok" as const },
-  { prompt: "$", text: "physix pc shell " + '"npm run build"', tone: "cmd" as const },
+  { prompt: "$", text: "kk pc shell " + '"npm run build"', tone: "cmd" as const },
   { prompt: ">", text: "✔ ran on YOUR machine · exit 0 · 12.4s", tone: "ok" as const },
 ];
 
-function PhysixCodeTerminal() {
+function KKCodeTerminal() {
   const [lineCount, setLineCount] = useState(0);
   const [chars, setChars] = useState(0);
   useEffect(() => {
@@ -241,15 +245,16 @@ function PhysixCodeTerminal() {
         <span className="size-2.5 rounded-full bg-primary-foreground/20" />
         <span className="size-2.5 rounded-full bg-primary-foreground/20" />
         <span className="size-2.5 rounded-full bg-primary-foreground/20" />
-        <span className="ml-2 font-mono text-[11px] text-primary-foreground/60">physix-code — agent shell</span>
+        <span className="ml-2 font-mono text-[11px] text-primary-foreground/60">kk-code — agent shell</span>
         <span className="ml-auto flex items-center gap-1.5 font-mono text-[10px] text-primary-foreground/70">
           <LiveDot tone="green" />
           LIVE
         </span>
       </div>
-      <div className="min-h-[228px] space-y-1.5 px-4 py-4 font-mono text-[12.5px] leading-relaxed">
+      {/* overflow-x-auto: long lines scroll instead of clipping on phones */}
+      <div className="oc-scroll min-h-[228px] space-y-1.5 overflow-x-auto px-4 py-4 font-mono text-[12.5px] leading-relaxed">
         {TERMINAL_LINES.slice(0, lineCount).map((l, i) => (
-          <div key={i} className="flex gap-2">
+          <div key={i} className="flex gap-2 whitespace-pre">
             <span className={l.tone === "cmd" ? "text-primary-foreground/50" : "text-primary-foreground/30"}>
               {l.prompt}
             </span>
@@ -257,7 +262,7 @@ function PhysixCodeTerminal() {
           </div>
         ))}
         {lineCount < TERMINAL_LINES.length && (
-          <div className="flex gap-2">
+          <div className="flex gap-2 whitespace-pre">
             <span
               className={
                 TERMINAL_LINES[lineCount].tone === "cmd"
@@ -282,21 +287,22 @@ function PhysixCodeTerminal() {
   );
 }
 
-const PHYSIX_CODE_FEATURES = [
+const KK_CODE_FEATURES = [
   { icon: Plug, title: "MCP connect", body: "Plug in any MCP server — files, git, databases, browsers — and drive its tools live inside the chat." },
   { icon: MonitorSmartphone, title: "Your machine, its hands", body: "Real shell, files, apps and processes on your own Windows / macOS / Linux box via the Connector." },
   { icon: BrainCircuit, title: "Whole-repo brain", body: "1M-token models read entire codebases, plan the refactor, write the code, then TEST it." },
   { icon: Cloud, title: "Ships it live", body: "One-click publish to a real URL, managed dev servers inside the VM — done means deployed." },
 ];
 
-function PhysixCodeSection({ onGetStarted }: { onGetStarted: () => void }) {
+function KKCodeSection({ onGetStarted }: { onGetStarted: () => void }) {
+  const press = usePressGestures();
   return (
-    <section id="physix-code" className="relative border-y border-border/60 bg-card/40">
+    <section id="kk-code" className="relative border-y border-border/60 bg-card/40">
       <div className="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6 sm:py-24">
         <Reveal className="mx-auto max-w-2xl text-center">
           <p className="inline-flex items-center gap-2 rounded-full border border-border bg-secondary px-3.5 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.18em] text-muted-foreground">
             <TerminalSquare className="size-3.5" aria-hidden />
-            Physix Code · new
+            K K Code · new
           </p>
           <h2 className="mt-4 font-serif-display text-3xl font-semibold tracking-tight sm:text-4xl">
             Everything Claude Code does.
@@ -312,14 +318,13 @@ function PhysixCodeSection({ onGetStarted }: { onGetStarted: () => void }) {
 
         <div className="mt-12 grid items-center gap-8 lg:grid-cols-2">
           <Reveal>
-            <PhysixCodeTerminal />
+            <KKCodeTerminal />
           </Reveal>
           <div className="grid gap-4 sm:grid-cols-2">
-            {PHYSIX_CODE_FEATURES.map((f, i) => (
+            {KK_CODE_FEATURES.map((f, i) => (
               <Reveal key={f.title} delay={0.06 * i}>
                 <motion.div
-                  whileHover={{ y: -3 }}
-                  transition={springSnappy}
+                  {...press({ y: -3 })}
                   className="h-full rounded-2xl border border-border bg-card p-5 shadow-sm transition-colors hover:border-foreground/25"
                 >
                   <span className="flex size-10 items-center justify-center rounded-xl border border-border bg-secondary">
@@ -332,19 +337,22 @@ function PhysixCodeSection({ onGetStarted }: { onGetStarted: () => void }) {
             ))}
             <Reveal delay={0.24} className="sm:col-span-2">
               <motion.div
-                whileHover={{ scale: 1.01 }}
-                transition={springSnappy}
+                {...press({ scale: 1.01 })}
                 className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-secondary px-5 py-4"
               >
                 <div>
                   <p className="text-[14px] font-semibold">
-                    {PHYSIX_CODE.name} — {PHYSIX_CODE.price}
-                    <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">{PHYSIX_CODE.cadence}</span>
+                    {KK_CODE.name} — {KK_CODE.price}
+                    <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">{KK_CODE.cadence}</span>
                   </p>
-                  <p className="text-[11.5px] text-muted-foreground">{PHYSIX_CODE.highlight}</p>
+                  <p className="text-[11.5px] text-muted-foreground">{KK_CODE.highlight}</p>
                 </div>
-                <Button size="sm" className="h-9 gap-1.5 rounded-full px-4 text-[13px]" onClick={onGetStarted}>
-                  Get Physix Code
+                <Button
+                  size="sm"
+                  className={cn("h-9 gap-1.5 rounded-full px-4 text-[13px]", touchPress)}
+                  onClick={onGetStarted}
+                >
+                  Get K K Code
                   <ArrowRight className="size-3.5" aria-hidden />
                 </Button>
               </motion.div>
@@ -374,7 +382,7 @@ const FEATURES = [
   {
     icon: BrainCircuit,
     title: "Beast Network models",
-    body: "Physix-branded heavyweights with 1M-token context — free beasts included on every account, flagship beasts on paid plans.",
+    body: "K K-branded heavyweights with 1M-token context — free beasts included on every account, flagship beasts on paid plans.",
   },
   {
     icon: ImagePlus,
@@ -415,6 +423,10 @@ const HERO_WORDS = ["Build", "anything", "you", "can", "imagine"];
 
 export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
   const [stats, setStats] = useState(false);
+  // Touch devices skip framer hover/tap gestures (see lib/motion) — CSS press
+  // feedback takes over; also gates the always-on scroll-hint bounce loop.
+  const isTouch = useIsTouchLike();
+  const press = usePressGestures();
 
   useEffect(() => {
     const t = setTimeout(() => setStats(true), 900);
@@ -435,12 +447,16 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
         initial={{ y: -48, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ duration: 0.45, ease: EASE }}
-        className="fixed inset-x-0 top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur-xl"
+        className={cn(
+          // Solid backdrop on phones: animated backdrop-blur forces the whole
+          // fixed header to repaint every scroll frame on mobile GPUs.
+          "fixed inset-x-0 top-0 z-40 border-b border-border/60 bg-background/95 backdrop-blur-none sm:bg-background/80 sm:backdrop-blur-xl",
+        )}
       >
         <nav className="mx-auto flex h-14 w-full max-w-6xl items-center gap-3 px-4 sm:px-6">
           <AndroidAgentMark className="size-6 text-foreground/85" />
           <span className="font-serif-display text-lg font-semibold tracking-tight">
-            PhysiX<span className="text-brand">.</span>
+            K K<span className="text-brand">.</span>
           </span>
           <span className="ml-1 hidden font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground md:inline">
             Android Agent
@@ -453,10 +469,10 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
             Features
           </a>
           <a
-            href="#physix-code"
+            href="#kk-code"
             className="hidden rounded-full px-3 py-1.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground sm:block"
           >
-            Physix Code
+            K K Code
           </a>
           <a
             href="#plans"
@@ -472,8 +488,15 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
           >
             Sign in
           </Button>
-          <motion.div whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.96 }} transition={springSnappy}>
-            <Button size="sm" className="h-8 gap-1.5 rounded-full px-3.5 text-[13px]" onClick={onGetStarted}>
+          <motion.div {...press({ scale: 1.04 }, { scale: 0.96 })}>
+            <Button
+              size="sm"
+              className={cn(
+                "h-8 gap-1.5 rounded-full px-3.5 text-[13px]",
+                touchPress,
+              )}
+              onClick={onGetStarted}
+            >
               Get started
               <ArrowRight className="size-3.5" aria-hidden />
             </Button>
@@ -497,7 +520,7 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
           className="relative z-10 flex items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.18em] text-muted-foreground"
         >
           <LiveDot tone="green" />
-          PhysiX Cloud online · free beasts included
+          K K Cloud online · free beasts included
         </motion.div>
 
         <motion.h1
@@ -531,26 +554,36 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
           transition={{ duration: 0.55, ease: EASE, delay: 0.5 }}
           className="relative z-10 mt-5 max-w-xl text-balance text-[15px] leading-relaxed text-muted-foreground sm:text-base"
         >
-          Physix researches the live web, builds real projects in its cloud VM,
+          K K researches the live web, builds real projects in its cloud VM,
           and hosts them instantly.
         </motion.p>
 
-        {/* primary + quiet secondary CTA */}
+        {/* primary + quiet secondary CTA — full-width, thumb-tall on phones */}
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.55, ease: EASE, delay: 0.6 }}
-          className="relative z-10 mt-8 flex flex-wrap items-center justify-center gap-3"
+          className="relative z-10 mt-8 flex w-full max-w-sm flex-wrap items-center justify-center gap-3 sm:max-w-none"
         >
-          <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} transition={springSnappy}>
-            <Button size="lg" className="h-12 rounded-full px-8 text-[15px]" onClick={onGetStarted}>
+          <motion.div
+            {...press({ scale: 1.03 }, { scale: 0.97 })}
+            className="w-full sm:w-auto"
+          >
+            <Button
+              size="lg"
+              className={cn(
+                "h-12 w-full rounded-full px-8 text-[15px] sm:w-auto",
+                touchPress,
+              )}
+              onClick={onGetStarted}
+            >
               Get started
               <ArrowRight className="size-4" aria-hidden />
             </Button>
           </motion.div>
           <a
             href="#plans"
-            className="rounded-full border border-border bg-card px-6 py-2.5 text-[14px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+            className="w-full rounded-full border border-border bg-card px-6 py-3 text-center text-[14px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground sm:w-auto sm:py-2.5"
           >
             See plans
           </a>
@@ -593,7 +626,7 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
           ))}
         </motion.div>
 
-        {/* scroll hint */}
+        {/* scroll hint — the bounce loop is desktop-only (cheap paint on touch) */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -603,8 +636,8 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
         >
           <motion.div
             className="flex h-9 w-5 items-start justify-center rounded-full border border-border bg-card/60 p-1"
-            animate={{ y: [0, 5, 0] }}
-            transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
+            animate={isTouch ? undefined : { y: [0, 5, 0] }}
+            transition={isTouch ? undefined : { duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
           >
             <span className="size-1 rounded-full bg-muted-foreground" />
           </motion.div>
@@ -635,8 +668,7 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
           {FEATURES.map((f, i) => (
             <Reveal key={f.title} delay={0.05 * i}>
               <motion.div
-                whileHover={{ y: -3 }}
-                transition={springSnappy}
+                {...press({ y: -3 })}
                 className="group h-full rounded-2xl border border-border bg-card p-5 shadow-sm transition-colors hover:border-foreground/25"
               >
                 <span className="flex size-10 items-center justify-center rounded-xl border border-border bg-secondary">
@@ -680,8 +712,8 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
         </div>
       </section>
 
-      {/* ---------------- Physix Code ---------------- */}
-      <PhysixCodeSection onGetStarted={onGetStarted} />
+      {/* ---------------- K K Code ---------------- */}
+      <KKCodeSection onGetStarted={onGetStarted} />
 
       {/* ---------------- plans ---------------- */}
       <section id="plans" className="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
@@ -701,8 +733,7 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
         {/* ---- PAISA PHEK TAMASHA DEKH event ribbon (quiet amber) ---- */}
         <Reveal className="mt-8">
           <motion.div
-            whileHover={{ y: -2 }}
-            transition={springSnappy}
+            {...press({ y: -2 })}
             className="relative mx-auto flex w-full max-w-3xl flex-col items-center justify-center gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/[0.07] px-5 py-4 text-center sm:flex-row sm:gap-x-4 sm:gap-y-1.5 sm:py-3.5"
           >
             <span className="flex items-center gap-2 text-[13px] font-semibold tracking-wide text-amber-700 dark:text-amber-400">
@@ -725,8 +756,7 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
           {PLANS.map((p, i) => (
             <Reveal key={p.id} delay={0.06 * i}>
               <motion.div
-                whileHover={{ y: -4 }}
-                transition={springSnappy}
+                {...press({ y: -4 })}
                 className={`relative h-full overflow-hidden rounded-2xl border bg-card transition-shadow hover:shadow-md ${
                   i === 1 ? "border-foreground/40 shadow-md shadow-black/[0.06]" : "border-border shadow-sm"
                 }`}
@@ -785,8 +815,12 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
         </div>
 
         <Reveal className="mt-10 text-center">
-          <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} transition={springPop} className="inline-flex">
-            <Button size="lg" className="h-11 gap-2 rounded-full px-6" onClick={onGetStarted}>
+          <motion.div {...press({ scale: 1.03 }, { scale: 0.97 }, springPop)} className="inline-flex">
+            <Button
+              size="lg"
+              className={cn("h-11 gap-2 rounded-full px-6", touchPress)}
+              onClick={onGetStarted}
+            >
               <Zap className="size-4" aria-hidden />
               Start free — no card needed
             </Button>
@@ -810,8 +844,15 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
             </p>
           </Reveal>
           <Reveal delay={0.12} className="mt-8">
-            <motion.div whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.96 }} transition={springPop} className="inline-flex">
-              <Button size="lg" className="h-12 gap-2 rounded-full px-7 text-[15px]" onClick={onGetStarted}>
+            <motion.div {...press({ scale: 1.04 }, { scale: 0.96 }, springPop)} className="inline-flex">
+              <Button
+                size="lg"
+                className={cn(
+                  "h-12 w-full gap-2 rounded-full px-7 text-[15px] sm:w-auto",
+                  touchPress,
+                )}
+                onClick={onGetStarted}
+              >
                 Get started free
                 <ArrowRight className="size-4" aria-hidden />
               </Button>
@@ -826,23 +867,23 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
           <div>
             <div className="flex items-center gap-2">
               <AndroidAgentMark className="size-5 text-foreground/70" />
-              <span className="font-serif-display text-[15px] font-semibold tracking-tight">PhysiX Cloud</span>
+              <span className="font-serif-display text-[15px] font-semibold tracking-tight">K K Cloud</span>
             </div>
             <p className="mt-2.5 text-[12.5px] text-muted-foreground">
-              Physix is own by Chauhan Muzammil
+              K K is own by Chauhan Muzammil
             </p>
             <p className="mt-1 text-[11.5px] text-faint">
-              Physix Cloud is Owned by Chauhan Muzammil a high school Student
+              K K Cloud is Owned by Chauhan Muzammil a high school Student
             </p>
           </div>
           <div className="flex flex-col items-start gap-2 md:items-end">
             <nav className="flex items-center gap-4 text-[12px] text-muted-foreground">
               <a href="#features" className="transition-colors hover:text-foreground">Features</a>
-              <a href="#physix-code" className="transition-colors hover:text-foreground">Physix Code</a>
+              <a href="#kk-code" className="transition-colors hover:text-foreground">K K Code</a>
               <a href="#plans" className="transition-colors hover:text-foreground">Plans</a>
             </nav>
             <p className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-faint">
-              © {new Date().getFullYear()} PhysiX · Android Agent
+              © {new Date().getFullYear()} K K · Android Agent
             </p>
           </div>
         </div>

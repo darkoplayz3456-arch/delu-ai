@@ -25,16 +25,16 @@ const sourceSerifDisplay = Source_Serif_4({
 });
 
 export const metadata: Metadata = {
-  title: "PhysiX — Android Agent",
+  title: "K K — Android Agent",
   description:
     "Your personal autonomous agent. Free cloud models, a persistent VM workspace, live web access.",
   manifest: "/manifest.webmanifest",
-  applicationName: "PhysiX",
+  applicationName: "K K",
   authors: [{ name: "Chauhan Muzammil" }],
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "PhysiX",
+    title: "K K",
   },
   icons: {
     icon: [

@@ -152,13 +152,13 @@ const SECTIONS: DocSection[] = [
       <div className="space-y-3">
         <H>What is Android Agent?</H>
         <P>
-          Android Agent is a personal autonomous agent on <span className="font-semibold text-[var(--foreground)]">PhysiX Cloud</span> —
+          Android Agent is a personal autonomous agent on <span className="font-semibold text-[var(--foreground)]">K K Cloud</span> —
           a JARVIS-class AI that does not just talk: it runs a real Linux VM, executes real code, browses the
           live internet, writes real files, builds real projects (websites, APKs, EXEs, JARs), publishes live
           sites and commands a fleet of sub-agents.
         </P>
         <P>
-          PhysiX Cloud is owned by <span className="font-semibold text-[var(--foreground)]">Chauhan Muzammil</span>, a high
+          K K Cloud is owned by <span className="font-semibold text-[var(--foreground)]">Chauhan Muzammil</span>, a high
           school student who built the platform end to end — the agent, the cloud gateway and the models.
         </P>
         <div className="grid grid-cols-2 gap-2 pt-1">
@@ -184,7 +184,7 @@ const SECTIONS: DocSection[] = [
           ))}
         </div>
         <Row k="Owner" v="Chauhan Muzammil (high school student)" />
-        <Row k="Platform" v="PhysiX Cloud — personal, non-public deployment" />
+        <Row k="Platform" v="K K Cloud — personal, non-public deployment" />
       </div>
     ),
   },
@@ -221,9 +221,9 @@ const SECTIONS: DocSection[] = [
     icon: Bot,
     body: (
       <div className="space-y-3">
-        <H>PhysiX Cloud — the built-in engine</H>
+        <H>K K Cloud — the built-in engine</H>
         <P>
-          Every model below runs on PhysiX Cloud&apos;s managed gateway — free, no key needed, switchable
+          Every model below runs on K K Cloud&apos;s managed gateway — free, no key needed, switchable
           mid-chat from the composer&apos;s model picker. Each ships its own tuned system prompt so
           personalities switch cleanly.
         </P>
@@ -296,7 +296,7 @@ verified at save time, stored for this deployment only.`}</Code>
         />
         <H>Connecting your own</H>
         <P>
-          The toolbelt is keyless — everything above works out of the box on PhysiX Cloud. To extend it:
+          The toolbelt is keyless — everything above works out of the box on K K Cloud. To extend it:
         </P>
         <Bullets
           items={[
@@ -425,13 +425,13 @@ verified at save time, stored for this deployment only.`}</Code>
         <H>Your data</H>
         <P>
           Everything — conversations, files, memories, VM workspace — stays inside the owner&apos;s own
-          PhysiX Cloud infrastructure. There is no third-party analytics and no advertising. Device sessions
+          K K Cloud infrastructure. There is no third-party analytics and no advertising. Device sessions
           are private to the browser that created them; email accounts are protected by a password and are
           never sold or shared.
         </P>
         <Row k="Session tokens" v="HttpOnly cookies with a localStorage mirror for preview iframes" />
         <Row k="IP addresses" v="Only ever stored as salted hashes (ipHash) in security telemetry" />
-        <Row k="Ownership" v="PhysiX Cloud is owned by Chauhan Muzammil" />
+        <Row k="Ownership" v="K K Cloud is owned by Chauhan Muzammil" />
       </div>
     ),
   },

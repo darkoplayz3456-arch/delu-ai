@@ -68,7 +68,7 @@ async function netlifyApiOnce<T>(
 ): Promise<{ status: number; data: T | null; error?: string }> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${netlifyToken()}`,
-    'User-Agent': 'PhysixCloud/1.0',
+    'User-Agent': 'KKCloud/1.0',
   };
   let body = init.rawBody as BodyInit | undefined;
   if (init.rawBody) {
@@ -197,7 +197,7 @@ function sha1(buf: Buffer): string {
 function siteNameFor(slug: string): string {
   const base = slug.replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 28) || 'app';
   const rand = Math.random().toString(36).slice(2, 8);
-  return `physix-${base}-${rand}`;
+  return `kk-${base}-${rand}`;
 }
 
 async function pollDeploy(deployId: string, maxMs = 90_000): Promise<{ state: string; error?: string }> {

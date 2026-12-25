@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowDown,
@@ -260,8 +260,11 @@ const VERB_BY_CATEGORY: Record<ToolCategory, string> = {
  * One quiet status line — the exact thing the user asked for:
  *   [terminal logo] ran 'apt-get install gh' · successfully
  * Click a line (when it has output) to peek at the raw result underneath.
+ *
+ * memo'd: during streaming every delta re-renders the last message only —
+ * stable `call` objects let past tool lines skip re-rendering entirely.
  */
-function ToolLine({
+const ToolLine = memo(function ToolLine({
   call,
   streaming,
   index,
@@ -372,10 +375,10 @@ function ToolLine({
       </AnimatePresence>
     </motion.div>
   );
-}
+});
 
 /** One activity group: small groups show every line openly; big ones collapse. */
-function ActivityRow({
+const ActivityRow = memo(function ActivityRow({
   group,
   streaming,
 }: {
@@ -444,7 +447,7 @@ function ActivityRow({
       </AnimatePresence>
     </div>
   );
-}
+});
 
 // ---------------------------------------------------------------------------
 // Thought Process — collapsible reasoning with a shimmering header while live.
@@ -627,7 +630,11 @@ function AttachmentChip({ attachment }: { attachment: import("@/lib/types").Atta
   );
 }
 
-function UserMessage({ message }: { message: StoredMessage }) {
+/**
+ * memo'd message bubble — streaming deltas must only re-render the LAST
+ * message, never the whole history (Markdown + tool cards are expensive).
+ */
+const UserMessage = memo(function UserMessage({ message }: { message: StoredMessage }) {
   const [copied, setCopied] = useState(false);
   const hasAttachments = !!message.attachments?.length;
 
@@ -643,7 +650,9 @@ function UserMessage({ message }: { message: StoredMessage }) {
 
   return (
     <motion.div
-      layout="position"
+      // NOTE: no `layout` prop here — framer's projection runs on every stream
+      // delta across ALL messages and thrashes paint on phones. The enter
+      // animation below keeps the same pop-in feel.
       initial={{ opacity: 0, y: 16, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={springPop}
@@ -664,7 +673,7 @@ function UserMessage({ message }: { message: StoredMessage }) {
       <button
         type="button"
         onClick={copyMessage}
-        className="mt-1 flex size-7 items-center justify-center rounded-md text-muted-foreground/45 transition-all hover:bg-accent hover:text-foreground active:scale-95 sm:opacity-0 sm:group-hover:opacity-100"
+        className="mt-1 flex size-8 items-center justify-center rounded-md text-muted-foreground/45 transition-all hover:bg-accent hover:text-foreground active:scale-95 sm:size-7 sm:opacity-0 sm:group-hover:opacity-100"
         aria-label="Copy message"
       >
         {copied ? (
@@ -675,9 +684,14 @@ function UserMessage({ message }: { message: StoredMessage }) {
       </button>
     </motion.div>
   );
-}
+});
 
-function AssistantMessage({
+/**
+ * memo'd assistant bubble — see UserMessage. Props stay stable for every
+ * message except the one currently streaming, so history rows never re-render
+ * on stream deltas. `layout="position"` was removed for the same reason.
+ */
+const AssistantMessage = memo(function AssistantMessage({
   message,
   streaming,
   thinkingLive,
@@ -705,7 +719,6 @@ function AssistantMessage({
 
   return (
     <motion.div
-      layout="position"
       initial={{ opacity: 0, y: 16, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={springPop}
@@ -740,7 +753,7 @@ function AssistantMessage({
         <Button
           variant="ghost"
           size="icon"
-          className="size-7 shrink-0 self-start rounded-md text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+          className="size-8 shrink-0 self-start rounded-md text-muted-foreground transition-opacity focus-visible:opacity-100 group-hover:opacity-100 sm:size-7"
           onClick={copyMessage}
           aria-label="Copy message"
         >
@@ -753,7 +766,7 @@ function AssistantMessage({
       )}
     </motion.div>
   );
-}
+});
 
 function LoadingState() {
   return (
@@ -918,7 +931,7 @@ export function ChatMessages({
             >
               <Button
                 size="icon"
-                className="size-9 rounded-full border bg-card shadow-lg"
+                className="size-10 rounded-full border bg-card shadow-lg sm:size-9"
                 onClick={() => scrollToTop(true)}
                 aria-label="Scroll to top"
               >
@@ -938,7 +951,7 @@ export function ChatMessages({
             >
               <Button
                 size="icon"
-                className="size-9 rounded-full border bg-card shadow-lg"
+                className="size-10 rounded-full border bg-card shadow-lg sm:size-9"
                 onClick={() => {
                   setStickToBottom(true);
                   setShowJumpDown(false);
