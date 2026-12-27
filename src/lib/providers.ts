@@ -414,6 +414,13 @@ const MODEL_ALIASES: Record<string, string> = {
   'beast/kk-glm-5': 'z-ai/glm-5.3',
   'beast/kk-qwen3-235b': 'qwen/qwen3-235b-a22b-2507',
   'beast/kk-kimi-coder': 'moonshotai/kimi-k2.7-code',
+  // 2026-12-27 wave — probe-verified live (chat + real tool calls)
+  'beast/kk-intellect': 'prime-intellect/intellect-4:free',
+  'beast/kk-flash-3.7': 'qwen/qwen3.7-flash',
+  'beast/kk-nova-flash': 'deepseek/deepseek-v4.1-flash',
+  'beast/kk-hydra-4.1': 'tencent/hy4.1-flash',
+  'beast/kk-vision-30b': 'qwen/qwen3-vl-30b-a3b-instruct',
+  'beast/kk-seed-2': 'bytedance-seed/seed-2.0-mini',
 };
 
 function resolveModelAlias(model: string): string {
@@ -462,6 +469,13 @@ const BEAST_FAILOVER: Record<string, string> = {
   'beast/kk-glm-5': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'beast/kk-qwen3-235b': 'qwen/qwen4-35b-a3b',
   'beast/kk-kimi-coder': 'qwen/qwen4-35b-a3b',
+  // 2026-12-27 wave — fail over to healthy K K Cloud siblings
+  'beast/kk-intellect': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/kk-flash-3.7': 'z-ai/glm-5.3-flash',
+  'beast/kk-nova-flash': 'z-ai/glm-5.3-flash',
+  'beast/kk-hydra-4.1': 'z-ai/glm-5.3-flash',
+  'beast/kk-vision-30b': 'qwen/qwen4-35b-a3b',
+  'beast/kk-seed-2': 'z-ai/glm-5.3-flash',
 };
 
 export async function providerChat(

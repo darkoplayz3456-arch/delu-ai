@@ -71,3 +71,6 @@ mini-services/pglite-vm/bun.lock
 mini-services/neon-proxy/*.pem
 mini-services/neon-proxy/proxy.log
 mini-services/pglite-vm/pglite.log
+
+.env.neon
+.env*.local

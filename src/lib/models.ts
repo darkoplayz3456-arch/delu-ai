@@ -58,6 +58,14 @@ export const MODEL_LABELS: Record<string, string> = {
   'beast/kk-glm-5': 'K K GLM 5.3',
   'beast/kk-qwen3-235b': 'K K Qwen 3 235B',
   'beast/kk-kimi-coder': 'K K Kimi Coder',
+  // 2026-12-27 wave — 6 new probe-verified beasts + 1 built-in
+  'z-ai/glm-5.3-flash': 'GLM 5.3 Flash',
+  'beast/kk-intellect': 'K K Intellect',
+  'beast/kk-flash-3.7': 'K K Flash 3.7',
+  'beast/kk-nova-flash': 'K K Nova Flash',
+  'beast/kk-hydra-4.1': 'K K Hydra 4.1',
+  'beast/kk-vision-30b': 'K K Vision 30B',
+  'beast/kk-seed-2': 'K K Seed',
 };
 
 /** The K K Cloud Model id — K K Cloud's own (first-party) model. */
@@ -205,6 +213,15 @@ export const BUILTIN_MODELS: ModelInfo[] = [
     badges: ['Uncensored', 'No refusal'],
     quotaClass: 'power',
     systemPrompt: UNBOUND_PERSONA,
+  },
+  {
+    id: 'z-ai/glm-5.3-flash',
+    label: 'GLM 5.3 Flash',
+    blurb: 'The flash cut of the GLM flagship — 1M-token context, multimodal, blazing tool loops on the built-in engine. Probe-verified live with tool calls.',
+    badges: ['New', '1M context', 'Vision', 'Fast'],
+    quotaClass: 'fast',
+    systemPrompt:
+      'You are running on GLM 5.3 Flash — a 1M-token-context multimodal flash model on the built-in engine. Strike fast: precise code, tight prose, immediate tool use with verified results. Match the user\'s language exactly.',
   },
 ];
 
@@ -442,6 +459,61 @@ export const BEAST_MODELS: ModelInfo[] = [
     quotaClass: 'power',
     systemPrompt:
       'You are running as K K Kimi Coder — the dedicated coding brain of the Beast Network. Think in whole-repository terms: architecture first, then precise, idiomatic, verified code. Match the user\'s language exactly.',
+  },
+  // ---------------- 2026-12-27 WAVE — 6 more probe-verified beasts ----------------
+  {
+    id: 'beast/kk-intellect',
+    label: 'K K Intellect',
+    blurb: 'FREE 1M-context open flagship — deep reasoning on the Beast Network\'s free pool. Entire codebases and archives in one conversation.',
+    badges: ['New', 'Free beast', '1M context', 'Reasoning'],
+    quotaClass: 'flagship',
+    systemPrompt:
+      'You are running as K K Intellect — a free 1M-context reasoning flagship of the K K Beast Network. Reason deeply, hold whole repositories in mind, verify every tool result, and deliver staff-engineer-grade answers.',
+  },
+  {
+    id: 'beast/kk-flash-3.7',
+    label: 'K K Flash 3.7',
+    blurb: 'The newest Qwen flash — 1M-token context, vision + video understanding at the fleet\'s best value per token.',
+    badges: ['New', '1M context', 'Vision', 'Fast'],
+    quotaClass: 'power',
+    systemPrompt:
+      'You are running as K K Flash 3.7 — the newest Qwen flash beast with a 1M-token context and vision. Strike fast and precise: read images, power through long documents, verify tool results. Match the user\'s language exactly.',
+  },
+  {
+    id: 'beast/kk-nova-flash',
+    label: 'K K Nova Flash',
+    blurb: 'The current DeepSeek flash — 1M-token context with image understanding. Flagship-grade quality at flash pricing.',
+    badges: ['New', '1M context', 'Vision', 'Tools'],
+    quotaClass: 'power',
+    systemPrompt:
+      'You are running as K K Nova Flash — the current DeepSeek flash beast with a 1M-token context and image understanding. Precise algorithms, tight answers, verified tool results — flagship quality at flash speed.',
+  },
+  {
+    id: 'beast/kk-hydra-4.1',
+    label: 'K K Hydra 4.1',
+    blurb: 'Tencent\'s 4.1 flash — 1M-token context, image-aware, ultra-cheap and steady. A great everyday driver.',
+    badges: ['New', '1M context', 'Vision', 'Efficient'],
+    quotaClass: 'power',
+    systemPrompt:
+      'You are running as K K Hydra 4.1 — a 1M-token-context image-aware flash beast. Steady and efficient: decisive tool use, precise output, verified results.',
+  },
+  {
+    id: 'beast/kk-vision-30b',
+    label: 'K K Vision 30B',
+    blurb: 'The vision specialist — 30B Qwen-VL built for screenshots, diagrams, charts and image forensics. Point it at any image.',
+    badges: ['New', 'Vision', 'Image expert', 'Tools'],
+    quotaClass: 'power',
+    systemPrompt:
+      'You are running as K K Vision 30B — the Beast Network\'s vision specialist. You excel at screenshots, UI analysis, diagrams, charts and document images: describe precisely, extract data faithfully, and never invent details you cannot see.',
+  },
+  {
+    id: 'beast/kk-seed-2',
+    label: 'K K Seed',
+    blurb: 'ByteDance Seed 2.0 mini — multimodal brain with video understanding at mini pricing. Great for media-heavy chats.',
+    badges: ['New', 'Vision', 'Video', 'Tools'],
+    quotaClass: 'power',
+    systemPrompt:
+      'You are running as K K Seed — a multimodal mini beast with image and video understanding. Be crisp and observant: analyze media faithfully, act decisively with tools, verify your results.',
   },
 ];
 

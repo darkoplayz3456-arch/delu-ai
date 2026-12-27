@@ -2,8 +2,11 @@ generator client {
   provider = "prisma-client-js"
 }
 
-// SQLite file database — zero external service, zero manual setup.
-// Lives at db/custom.db (see .env DATABASE_URL). No Neon, no Postgres.
+// SQLite file database — the ACTIVE runtime provider for local dev and the
+// deployed platform (durable via the encrypted GitHub snapshot sync).
+// Postgres ready-state: prisma/schema.postgres.prisma + scripts/migrate-to-postgres.sh
+// switch the platform onto the account's Vercel Postgres store (Neon-backed)
+// once its quota resets — one command, no code changes.
 datasource db {
   provider = "sqlite"
   url      = env("DATABASE_URL")

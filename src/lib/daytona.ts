@@ -10,10 +10,13 @@ import { getSecret } from './secrets';
  *   Control plane   https://app.daytona.io/api          (org API key bearer)
  *   Toolbox proxy   https://proxy.app.daytona.io/toolbox/{id}  (exec + files)
  *
- * The sandbox snapshot is `daytona-medium` (2 vCPU / 8 GB RAM / large disk).
- * Commands run as user `daytona` with HOME /home/daytona; the agent workspace
- * is /home/daytona/workspace. Every failure degrades gracefully — callers
- * fall back to the built-in sandbox, so an outage can never break the app.
+ * The sandbox snapshot is `daytona-large` (4 vCPU / 8 GB RAM / 10 GB disk,
+ * verified live) — the org's 10 GiB budget fits exactly one powerful VM.
+ * Commands run as user `daytona` with HOME /home/daytona; every agent command
+ * escalates to FULL ROOT via passwordless `sudo -n bash` (apt/pip/npm install,
+ * system service control — verified live). The agent workspace is
+ * /home/daytona/workspace. Every failure degrades gracefully — callers fall
+ * back to the built-in sandbox, so an outage can never break the app.
  */
 
 const API_BASE = (process.env.DAYTONA_API_URL || 'https://app.daytona.io/api').replace(/\/$/, '');
@@ -39,7 +42,7 @@ export function noteProxyFailure(): void {
 export function noteProxySuccess(): void {
   breakerOpenUntil = 0;
 }
-const SNAPSHOT = process.env.DAYTONA_SNAPSHOT || 'daytona-medium';
+const SNAPSHOT = process.env.DAYTONA_SNAPSHOT || 'daytona-large';
 const SBX_USER = 'daytona';
 const WORKSPACE = `/home/${SBX_USER}/workspace`;
 const KEY_SETTING = 'daytona_api_key';

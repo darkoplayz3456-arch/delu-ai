@@ -18,8 +18,9 @@ import {
  * Guarantees (never throw out of the public API):
  *  - POOL never runs dry: stale/idle sandboxes are deleted and fresh ones are
  *    created automatically (ensureSandboxPool + recycleAll).
- *  - Concurrency is capped (POOL_MAX, default 4) so the org quota is never
- *    exhausted; POOL_MIN (default 2) pre-warmed reserve sandboxes stay ready.
+ *  - Concurrency is capped (POOL_MAX, default 1) so the org quota is never
+ *    exhausted (daytona-large VMs use 8 of the org's 10 GiB); POOL_MIN
+ *    (default 1) pre-warmed reserve sandboxes stay ready.
  *  - A user whose sandbox was recycled is re-assigned from the pool and their
  *    VmFile workspace is re-synced into the new sandbox (syncWorkspaceUp — the
  *    existing daytona.ts syncUp machinery, no shell coupling).
@@ -48,8 +49,10 @@ function envInt(name: string, fallback: number, min: number, max: number): numbe
   return Math.min(max, Math.max(min, raw));
 }
 
-export const POOL_MIN = envInt('DAYTONA_POOL_MIN', 2, 0, 8);
-const POOL_MAX_RAW = envInt('DAYTONA_POOL_MAX', 4, 1, 8);
+export const POOL_MIN = envInt('DAYTONA_POOL_MIN', 1, 0, 8);
+// daytona-large VMs are 8 GiB each and the org budget is 10 GiB — exactly one
+// powerful VM fits; a second concurrent create would exceed the quota.
+const POOL_MAX_RAW = envInt('DAYTONA_POOL_MAX', 1, 1, 8);
 export const POOL_MAX = Math.max(POOL_MAX_RAW, POOL_MIN);
 /** Released / user-silent sandboxes are recycled after this idle time. */
 export const IDLE_TTL_MS = 20 * 60_000;
@@ -685,8 +688,16 @@ async function recycleForAcquire(): Promise<string | null> {
   }
   const dto = await createPoolSandbox({ [LABEL_POOL]: 'true' }, 45_000);
   if (!dto?.id) {
-    s.lastError = 'recycle create failed (API error or org quota exhausted)';
-    logLine('create-failed', s.lastError);
+    // A create failure while a user's VM already holds the 8 GiB budget is
+    // EXPECTED on this org tier (one powerful VM fills it) — that is not an
+    // error, it's the single-VM tradeoff. Only flag it when nothing serves.
+    const serving = [...s.entries.values()].some((e) => e.userId && (e.state === 'started' || e.state === 'creating'));
+    if (serving) {
+      logLine('create-skipped', 'org budget is full serving an active user VM — no warm reserve (expected)');
+    } else {
+      s.lastError = 'recycle create failed (API error or org quota exhausted)';
+      logLine('create-failed', s.lastError);
+    }
     void persistTelemetry().catch(noop);
     return null;
   }
