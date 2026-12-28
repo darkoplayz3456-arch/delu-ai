@@ -37,6 +37,32 @@ if (!IS_PG) {
 }
 
 console.log('[pg-bootstrap] postgres detected — pushing schema...');
+
+// Neon endpoints publish AAAA records and build containers may lack working
+// IPv6 egress → Prisma engine fails with P1001. Pin the host to a real IPv4
+// (via DoH) in /etc/hosts first — TLS SNI stays correct, only DNS is pinned.
+async function pinNeonHost() {
+  const url = process.env.POSTGRES_URL_NON_POOLING || POOLED;
+  const m = url.match(/@([a-z0-9.\-]+):/i);
+  const host = m?.[1] ?? '';
+  if (!host || !host.includes('neon.tech')) return;
+  try {
+    const { appendFileSync, readFileSync } = await import('node:fs');
+    if (readFileSync('/etc/hosts', 'utf8').includes(` ${host}`)) return;
+    const res = await fetch(`https://dns.google/resolve?name=${host}&type=A`, {
+      signal: AbortSignal.timeout(15_000),
+    });
+    const json = (await res.json()) as { Answer?: { type: number; data: string }[] };
+    const ip = json.Answer?.find((a) => a.type === 1)?.data;
+    if (!ip) return;
+    appendFileSync('/etc/hosts', `${ip} ${host}\n`);
+    console.log(`[pg-bootstrap] pinned ${host} → ${ip} in /etc/hosts (IPv6 egress workaround)`);
+  } catch (e) {
+    console.log(`[pg-bootstrap] host pin skipped: ${String(e).slice(0, 80)}`);
+  }
+}
+await pinNeonHost();
+
 execSync('npx prisma db push --accept-data-loss --skip-generate', { stdio: 'inherit' });
 
 // ---------------------------------------------------------------------------
