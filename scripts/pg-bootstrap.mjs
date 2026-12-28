@@ -2,25 +2,24 @@
  * pg-bootstrap.mjs — build-time database bring-up on Vercel Postgres.
  *
  * Runs as part of `bun run build` (see package.json). Behavior:
- *  - No postgres DATABASE_URL (local dev)  → exit 0, nothing to do.
- *  - Postgres detected                      → `prisma db push` (create/patch
- *    tables via the unpooled direct URL), then seed the database ONE TIME:
- *
- *      1. Download the durable encrypted snapshot from the runtime-data
- *         branch (GitHub) and decrypt it with ENCRYPTION_SECRET — the same
- *         snapshot the serverless instances boot from, so NOTHING is lost
- *         in the sqlite→postgres cutover.
- *      2. Layer the bundled repo sqlite (db/custom.db) on top — rows that
- *         only exist locally fill gaps; the snapshot wins on conflicts.
- *      3. All inserts are `ON CONFLICT DO NOTHING` and column-filtered
- *         against information_schema, so the seed is idempotent and
- *         schema-drift tolerant.
- *
- *  A `_pg_seed` marker row makes the seed run exactly once — later deploys
- *  never resurrect rows the user deleted at runtime.
+ *  - No postgres DATABASE_URL (local dev) → exit 0, nothing to do.
+ *  - Postgres detected:
+ *      1. Pin the Neon host to a real IPv4 in /etc/hosts (build containers
+ *         can lack IPv6 egress; Prisma's engine fails P1001 on AAAA-only
+ *         paths — pure-JS node doesn't).
+ *      2. Create/patch the schema by executing scripts/pg-schema.sql
+ *         (generated offline from schema.prisma via `prisma migrate diff`,
+ *         IF NOT EXISTS-normalized) through the pure-JS `pg` client —
+ *         NO prisma engine, NO db push on the build runner.
+ *      3. Seed the database ONE TIME:
+ *           a. The durable encrypted snapshot from the runtime-data branch
+ *              (GitHub, ENCRYPTION_SECRET) — nothing lost in the cutover.
+ *           b. The bundled repo sqlite (db/custom.db) fills gaps.
+ *         All inserts are ON CONFLICT DO NOTHING and column-filtered against
+ *         information_schema. A `_pg_seed` marker row makes the seed run
+ *         exactly once — later deploys never resurrect deleted rows.
  */
-import { execSync } from 'node:child_process';
-import { writeFileSync, readFileSync, existsSync, unlinkSync, mkdtempSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -36,44 +35,87 @@ if (!IS_PG) {
   process.exit(0);
 }
 
-console.log('[pg-bootstrap] postgres detected — pushing schema...');
+console.log('[pg-bootstrap] postgres detected — bring-up starts');
 
-// Neon endpoints publish AAAA records and build containers may lack working
-// IPv6 egress → Prisma engine fails with P1001. Pin the host to a real IPv4
-// (via DoH) in /etc/hosts first — TLS SNI stays correct, only DNS is pinned.
-async function pinNeonHost() {
-  const url = process.env.POSTGRES_URL_NON_POOLING || POOLED;
+// ---------------------------------------------------------------------------
+// 1. IPv4 pin for the Neon endpoint (SNI stays correct; only DNS is pinned)
+// ---------------------------------------------------------------------------
+const DIRECT = (process.env.POSTGRES_URL_NON_POOLING || POOLED).trim();
+function hostOf(url) {
   const m = url.match(/@([a-z0-9.\-]+):/i);
-  const host = m?.[1] ?? '';
-  if (!host || !host.includes('neon.tech')) return;
+  return m?.[1] ?? '';
+}
+const pgHost = hostOf(DIRECT);
+if (pgHost && pgHost.includes('neon.tech')) {
   try {
-    const { appendFileSync, readFileSync } = await import('node:fs');
-    if (readFileSync('/etc/hosts', 'utf8').includes(` ${host}`)) return;
-    const res = await fetch(`https://dns.google/resolve?name=${host}&type=A`, {
-      signal: AbortSignal.timeout(15_000),
-    });
-    const json = await res.json();
-    const ip = (json.Answer ?? []).find((a) => a.type === 1)?.data;
-    if (!ip) return;
-    appendFileSync('/etc/hosts', `${ip} ${host}\n`);
-    console.log(`[pg-bootstrap] pinned ${host} → ${ip} in /etc/hosts (IPv6 egress workaround)`);
+    const hostsNow = readFileSync('/etc/hosts', 'utf8');
+    if (hostsNow.includes(` ${pgHost}`)) {
+      console.log(`[pg-bootstrap] ${pgHost} already pinned in /etc/hosts`);
+    } else {
+      const ips = [];
+      for (const resolver of ['https://dns.google/resolve', 'https://cloudflare-dns.com/dns-query']) {
+        try {
+          const res = await fetch(`${resolver}?name=${pgHost}&type=A`, {
+            headers: { accept: 'application/dns-json' },
+            signal: AbortSignal.timeout(15_000),
+          });
+          const json = await res.json();
+          for (const a of json.Answer ?? []) if (a.type === 1) ips.push(a.data);
+          if (ips.length) break;
+        } catch (e) {
+          console.log(`[pg-bootstrap] resolver failed (${resolver}): ${String(e).slice(0, 60)}`);
+        }
+      }
+      if (ips.length) {
+        appendFileSync('/etc/hosts', `${ips[0]} ${pgHost}\n`);
+        console.log(`[pg-bootstrap] pinned ${pgHost} -> ${ips[0]} (IPv6 egress workaround)`);
+      } else {
+        console.log('[pg-bootstrap] no A record found — continuing unpinned');
+      }
+    }
   } catch (e) {
     console.log(`[pg-bootstrap] host pin skipped: ${String(e).slice(0, 80)}`);
   }
 }
-await pinNeonHost();
-
-execSync('npx prisma db push --accept-data-loss --skip-generate', { stdio: 'inherit' });
 
 // ---------------------------------------------------------------------------
-// Seeding (once)
+// 2. Connect + schema DDL (pure JS, no Prisma engine)
 // ---------------------------------------------------------------------------
 const client = new pg.Client({
   connectionString: process.env.POSTGRES_URL_NON_POOLING || POOLED,
   ssl: { rejectUnauthorized: false },
+  connectionTimeoutMillis: 30_000,
 });
 await client.connect();
+console.log('[pg-bootstrap] connected to Postgres');
 
+const IGNORE_CODES = new Set(['42P07', '42710', '42701', '42P06', '42P16']);
+{
+  const ddl = readFileSync('scripts/pg-schema.sql', 'utf8');
+  const statements = ddl
+    .split('\n')
+    .filter((l) => !l.trim().startsWith('--'))
+    .join('\n')
+    .split(';')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  let applied = 0;
+  for (const stmt of statements) {
+    try {
+      await client.query(stmt);
+      applied++;
+    } catch (e) {
+      if (!IGNORE_CODES.has(e.code)) {
+        console.log(`[pg-bootstrap] ddl issue (${e.code}): ${String(e.message).slice(0, 110)}`);
+      }
+    }
+  }
+  console.log(`[pg-bootstrap] schema DDL applied (${applied}/${statements.length} statements)`);
+}
+
+// ---------------------------------------------------------------------------
+// 3. Seeding (once)
+// ---------------------------------------------------------------------------
 const marker = await client.query(
   `SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = '_pg_seed') AS ok`,
 );
@@ -141,7 +183,7 @@ async function seedRows(table, rows, label) {
       console.log(`  [pg-bootstrap] row skip ${table}(${label}): ${(e.message || '').slice(0, 100)}`);
     }
   }
-  console.log(`  [pg-bootstrap] ${table} ← ${label}: ${inserted}/${rows.length} rows`);
+  console.log(`  [pg-bootstrap] ${table} <- ${label}: ${inserted}/${rows.length} rows`);
   return inserted;
 }
 
@@ -191,7 +233,7 @@ try {
     } else {
       plain = blob;
     }
-    // PDG1 = gzip envelope; PDB1/legacy = raw sqlite.
+    // PDG1 = gzip envelope; legacy = raw sqlite.
     const isGz = !(plain.subarray(0, 6).toString('utf8').startsWith('SQLite'));
     const sqliteBuf = isGz ? gunzipSync(plain) : plain;
     const tmp = join(tmpdir(), `snap-${randomBytes(4).toString('hex')}.db`);
