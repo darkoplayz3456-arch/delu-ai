@@ -93,7 +93,7 @@ function CreateTaskForm({ onDone }: { onDone: () => void }) {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["scheduled-tasks"] });
-      toast.success("Task scheduled — Android Agent will run it autonomously");
+      toast.success("Task scheduled — K K Cloud will run it autonomously");
       onDone();
     },
     onError: (err) => toast.error(err.message),
@@ -128,7 +128,7 @@ function CreateTaskForm({ onDone }: { onDone: () => void }) {
       </motion.div>
 
       <motion.div variants={fadeIn} className="space-y-1.5">
-        <Label htmlFor="sched-prompt">What should Android Agent do?</Label>
+        <Label htmlFor="sched-prompt">What should K K Cloud build?</Label>
         <Textarea
           id="sched-prompt"
           value={prompt}
@@ -430,7 +430,7 @@ export function ScheduledView({
               Scheduled
             </DialogTitle>
             <DialogDescription>
-              Schedule autonomous runs — Android Agent executes them with its real tools and stores the
+              Schedule runs — K K Cloud executes them with its real tools and stores the
               results here. Runs fire while the app is open (or via external cron).
             </DialogDescription>
           </DialogHeader>

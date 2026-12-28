@@ -568,7 +568,7 @@ function ThinkingIndicator() {
       animate={{ opacity: 1, y: 0 }}
       transition={springPop}
       className="flex items-center gap-2.5 py-1"
-      aria-label="Android Agent is thinking"
+      aria-label="K K Cloud is thinking"
     >
       {/* Dot-matrix reasoning signal — the 3x3 ripple grid. */}
       <span className="dot-matrix" aria-hidden>

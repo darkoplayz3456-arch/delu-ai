@@ -1337,7 +1337,7 @@ async function execSimple(ctx: ShellCtx, pc: ParsedCommand): Promise<string> {
       return [
         `       .--.        root@${VM_HOSTNAME}`,
         '      |o_o |       ---------------',
-        '      |:_/ |       OS: Android Agent VM (Debian-based)',
+        '      |:_/ |       OS: K K Cloud VM (Debian-based)',
         '     //   \\ \\      Kernel: 6.8.0-agent',
         `    (|     | )     Uptime: 2h 14m`,
         `   /'\\_   _/\`\\    Packages: ${ctx.pkgs.apt.length + ctx.pkgs.pip.length + ctx.pkgs.npm.length} (registered)`,
@@ -1349,7 +1349,7 @@ async function execSimple(ctx: ShellCtx, pc: ParsedCommand): Promise<string> {
     }
     case 'help':
       return [
-        'Android Agent VM shell — you are root. Commands:',
+        'K K Cloud VM shell — you are root. Commands:',
         '  files    ls cd pwd cat tree touch mkdir rm mv cp head tail wc grep find stat file du',
         '  shell    echo env export which history clear date uname whoami id hostname ps free df nproc neofetch',
         '  code     node <file.js>  python <file.py>  python -c "..."  node -e "..." (npm packages really load)\n' +

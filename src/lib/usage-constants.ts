@@ -91,7 +91,7 @@ export const PLANS: PlanDef[] = [
       'ALL models unlocked — flagships included, nothing gated',
       'Daily quota: 60 flagship / 150 power / 400 fast messages',
       '40 agent turns per run',
-      'K K Cloud fleet: Kimi 3, DeepSeek Pro, GLM 5.3, Qwen 3 235B, Nemotron 120B and more',
+      'K K Cloud fleet: Kimi 3, DeepSeek Pro, Qwen 3 235B, Titan, Nemotron 120B and more',
       'Sandbox: JS + Python + npm/pip + shell',
       'Live web research + YouTube learning',
       '3 live hosted sites',

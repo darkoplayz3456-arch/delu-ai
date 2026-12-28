@@ -15,7 +15,7 @@ import { derivePreferredUserId, getSessionUser, hashPassword } from './auth';
 
 export const SUPER_ADMIN_EMAIL = 'darkoplayz3456@gmail.com';
 const SUPER_ADMIN_PASSWORD = 'DRCAT';
-const WELCOME_TITLE = 'Welcome to Android Agent';
+const WELCOME_TITLE = 'Welcome to K K Cloud';
 const WELCOME_BODY =
   'Welcome aboard. This banner is where platform-wide notices from the owner appear — info updates, warnings and critical alerts.';
 

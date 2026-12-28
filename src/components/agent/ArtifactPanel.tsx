@@ -352,7 +352,7 @@ function buildVmTree(entries: VmFileEntry[]): VmTreeNode[] {
 }
 
 // ---------------------------------------------------------------------------
-// Computer tab — the live "Android Agent Computer" agent screen
+// Computer tab — the live "K K Cloud Computer" screen
 // ---------------------------------------------------------------------------
 
 const COMPUTER_KIND_ICONS: Record<ComputerEvent["kind"], LucideIcon> = {
@@ -403,7 +403,7 @@ function ComputerTab() {
       {/* Header bar */}
       <div className="flex items-center gap-2 border-b px-3 py-2">
         <Monitor className="size-4 text-primary" aria-hidden />
-        <span className="font-semibold text-sm">Android Agent Computer</span>
+        <span className="font-semibold text-sm">K K Cloud Computer</span>
         <span className="flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5">
           <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" aria-hidden />
           <span className="text-[10px] tracking-widest text-emerald-500">LIVE</span>
@@ -471,7 +471,7 @@ function ComputerTab() {
           {!events.length && (
             <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
               <Monitor className="size-10 text-muted-foreground" aria-hidden />
-              <p className="font-medium text-sm">Android Agent Computer</p>
+              <p className="font-medium text-sm">K K Cloud Computer</p>
               <p className="max-w-80 text-xs text-muted-foreground">
                 Watch the agent work live — every command, website, file and plugin call streams
                 here.
@@ -3186,7 +3186,7 @@ export function ArtifactPanel({ attachments }: { attachments: AttachmentRef[] })
       >
         <div className="shrink-0 border-b border-[var(--border)] px-1.5">
           <TabsList className="h-10 w-full justify-start gap-0.5 rounded-none border-0 bg-transparent p-0">
-            <TabsTrigger value="computer" className={TAB_TRIGGER_CLASSES} title="Android Agent Computer">
+            <TabsTrigger value="computer" className={TAB_TRIGGER_CLASSES} title="K K Cloud Computer">
               <Monitor className="size-3.5 shrink-0" aria-hidden />
               <span className="truncate">Screen</span>
             </TabsTrigger>

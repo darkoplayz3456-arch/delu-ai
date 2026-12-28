@@ -25,16 +25,16 @@ const sourceSerifDisplay = Source_Serif_4({
 });
 
 export const metadata: Metadata = {
-  title: "K K — Android Agent",
+  title: "K K Cloud — AI Website Builder",
   description:
-    "Your personal autonomous agent. Free cloud models, a persistent VM workspace, live web access.",
+    "The AI website builder: describe a site, watch it get built, publish it live. Free models, instant hosting, real code.",
   manifest: "/manifest.webmanifest",
-  applicationName: "K K",
+  applicationName: "K K Cloud",
   authors: [{ name: "Chauhan Muzammil" }],
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "K K",
+    title: "K K Cloud",
   },
   icons: {
     icon: [

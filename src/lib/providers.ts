@@ -331,7 +331,7 @@ async function openaiFamilyChat(
     // attribution headers — optional but polite + enables leaderboards).
     body.max_tokens = 16_384;
     headers['HTTP-Referer'] = 'https://android-agent.vercel.app';
-    headers['X-Title'] = 'Android Agent';
+    headers['X-Title'] = 'K K Cloud';
   }
 
   const sendRequest = () =>
@@ -376,51 +376,50 @@ async function openaiFamilyChat(
  * Aliases ride a persona on top of a real upstream model — resolve before
  * dispatching:
  *  - Unbound X1: uncensored no-refusal persona on a fast built-in model.
- *  - K K Cloud Model: K K Cloud's "own" first-party model — the alias
- *    maps to the most capable healthy built-in engine. The persona keeps the
- *    identity as K K; the alias never surfaces to the user.
- *  - Beast Network models: K K-branded heavyweights riding the
- *    deployment's OpenRouter key. Verified live (chat + tools) before listing.
+ *  - Cloud One: K K Cloud's own first-party model — the alias maps to the
+ *    most capable healthy built-in engine. The persona keeps the identity as
+ *    Cloud One; the alias never surfaces to the user.
+ *  - Beast Network models: heavyweights riding the deployment's OpenRouter
+ *    key. Verified live (chat + tools) before listing.
  */
 const MODEL_ALIASES: Record<string, string> = {
   'unbound/unbound-x1': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'kk/kk-cloud-1': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'core/cloud-one': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   // Beast Network → upstream ids (all verified with real calls)
-  'beast/kk-flash-1m': 'deepseek/deepseek-v4-flash-0731',
-  'beast/kk-coder-1m': 'qwen/qwen4-35b-a3b',
-  'beast/kk-leviathan-120b': 'openai/gpt-oss-120b',
-  'beast/kk-omni-1m': 'deepseek/deepseek-v4.1-flash-1214',
+  'beast/flash-1m': 'deepseek/deepseek-v4-flash-0731',
+  'beast/coder-1m': 'qwen/qwen4-35b-a3b',
+  'beast/leviathan-120b': 'openai/gpt-oss-120b',
+  'beast/omni-1m': 'deepseek/deepseek-v4.1-flash-1214',
   // Free-tier beasts (verified live: chat + tools, 2026-02 reprobe)
-  'beast/kk-beast-1m': 'nvidia/nemotron-3.5-super-vl:free',
-  'beast/kk-agent-x': 'scaledown/toolcall:free',
-  'beast/kk-flint': 'recursive/flint-v1.1:free',
-  'beast/kk-volt': 'nvidia/nemotron-3.5-lightning:free',
+  'beast/beast-1m': 'nvidia/nemotron-3.5-super-vl:free',
+  'beast/agent-x': 'scaledown/toolcall:free',
+  'beast/flint': 'recursive/flint-v1.1:free',
+  'beast/volt': 'nvidia/nemotron-3.5-lightning:free',
   // 2026-12 fleet expansion — 13 cheap strong beasts, all probe-verified (chat + tools)
-  'beast/kk-savant': 'subquadratic/subq-savant-1.5',
-  'beast/kk-drift': 'deepseek/deepseek-v4.1-flash-1214',
-  'beast/kk-zephyr': 'deepseek/deepseek-v4.1-flash-1017',
-  'beast/kk-storm': 'mistralai/mistral-5-flash',
-  'beast/kk-nano': 'mistralai/mistral-5-nano',
-  'beast/kk-wave': 'tencent/hy4-flash',
-  'beast/kk-tide': 'tencent/hy4',
-  'beast/kk-prism': 'minimax/minimax-m3.1-flash',
-  'beast/kk-spark': 'inclusionai/ling-3.1-flash',
-  'beast/kk-swift': 'xiaomi/mimo-v2.6-flash',
-  'beast/kk-quantum': 'particle-ai/particle-1',
-  'beast/kk-titan': 'reflection/beam-1.0-501b-a23b',
+  'beast/savant': 'subquadratic/subq-savant-1.5',
+  'beast/drift': 'deepseek/deepseek-v4.1-flash-1214',
+  'beast/zephyr': 'deepseek/deepseek-v4.1-flash-1017',
+  'beast/storm': 'mistralai/mistral-5-flash',
+  'beast/nano': 'mistralai/mistral-5-nano',
+  'beast/wave': 'tencent/hy4-flash',
+  'beast/tide': 'tencent/hy4',
+  'beast/prism': 'minimax/minimax-m3.1-flash',
+  'beast/spark': 'inclusionai/ling-3.1-flash',
+  'beast/swift': 'xiaomi/mimo-v2.6-flash',
+  'beast/quantum': 'particle-ai/particle-1',
+  'beast/titan': 'reflection/beam-1.0-501b-a23b',
   // HEAVY FLAGSHIP EXPANSION — probe-verified live (chat + real tool calls)
-  'beast/kk-kimi-3': 'moonshotai/kimi-k3',
-  'beast/kk-deepseek-pro': 'deepseek/deepseek-v4-pro',
-  'beast/kk-glm-5': 'z-ai/glm-5.3',
-  'beast/kk-qwen3-235b': 'qwen/qwen3-235b-a22b-2507',
-  'beast/kk-kimi-coder': 'moonshotai/kimi-k2.7-code',
+  'beast/kimi-3': 'moonshotai/kimi-k3',
+  'beast/deepseek-pro': 'deepseek/deepseek-v4-pro',
+  'beast/qwen3-235b': 'qwen/qwen3-235b-a22b-2507',
+  'beast/kimi-coder': 'moonshotai/kimi-k2.7-code',
   // 2026-12-27 wave — probe-verified live (chat + real tool calls)
-  'beast/kk-intellect': 'prime-intellect/intellect-4:free',
-  'beast/kk-flash-3.7': 'qwen/qwen3.7-flash',
-  'beast/kk-nova-flash': 'deepseek/deepseek-v4.1-flash',
-  'beast/kk-hydra-4.1': 'tencent/hy4.1-flash',
-  'beast/kk-vision-30b': 'qwen/qwen3-vl-30b-a3b-instruct',
-  'beast/kk-seed-2': 'bytedance-seed/seed-2.0-mini',
+  'beast/intellect': 'prime-intellect/intellect-4:free',
+  'beast/flash-3.7': 'qwen/qwen3.7-flash',
+  'beast/nova-flash': 'deepseek/deepseek-v4.1-flash',
+  'beast/hydra-4.1': 'tencent/hy4.1-flash',
+  'beast/vision-30b': 'qwen/qwen3-vl-30b-a3b-instruct',
+  'beast/seed-2': 'bytedance-seed/seed-2.0-mini',
 };
 
 function resolveModelAlias(model: string): string {
@@ -430,7 +429,7 @@ function resolveModelAlias(model: string): string {
 /** Healthy built-in fallback chain for upstream DEGRADED flags (flagship first). */
 const FAILOVER_CHAIN: Record<string, string> = {
   // Aliases fail over too — the persona travels with the request either way.
-  'kk/kk-cloud-1': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'core/cloud-one': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   'nvidia/nemotron-3.5-super-vl-120b-a12b': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   'nvidia/nemotron-3.5-lightning-30b-a3b': 'qwen/qwen4-35b-a3b',
   'qwen/qwen4-35b-a3b': 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
@@ -439,43 +438,42 @@ const FAILOVER_CHAIN: Record<string, string> = {
 /**
  * Beast Network upstream ids fail over ACROSS providers: if OpenRouter's
  * shared pool rate-limits (429 is common on :free ids), the request lands on
- * a healthy K K Cloud sibling so paid users never see an error wall.
+ * a healthy Cloud Engine sibling so users never see an error wall.
  */
 const BEAST_FAILOVER: Record<string, string> = {
-  'beast/kk-flash-1m': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/kk-coder-1m': 'qwen/qwen4-35b-a3b',
-  'beast/kk-leviathan-120b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/kk-omni-1m': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/kk-beast-1m': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/kk-agent-x': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/kk-flint': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/kk-volt': 'qwen/qwen4-35b-a3b',
-  // 2026-12 fleet — cheap beasts fail over to healthy K K Cloud siblings
-  'beast/kk-savant': 'qwen/qwen4-35b-a3b',
-  'beast/kk-drift': 'qwen/qwen4-35b-a3b',
-  'beast/kk-zephyr': 'qwen/qwen4-35b-a3b',
-  'beast/kk-storm': 'qwen/qwen4-35b-a3b',
-  'beast/kk-nano': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/kk-wave': 'qwen/qwen4-35b-a3b',
-  'beast/kk-tide': 'qwen/qwen4-35b-a3b',
-  'beast/kk-prism': 'qwen/qwen4-35b-a3b',
-  'beast/kk-spark': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/kk-swift': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/kk-quantum': 'qwen/qwen4-35b-a3b',
-  'beast/kk-titan': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  // HEAVY FLAGSHIP EXPANSION — fail over to healthy K K Cloud siblings
-  'beast/kk-kimi-3': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/kk-deepseek-pro': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/kk-glm-5': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/kk-qwen3-235b': 'qwen/qwen4-35b-a3b',
-  'beast/kk-kimi-coder': 'qwen/qwen4-35b-a3b',
-  // 2026-12-27 wave — fail over to healthy K K Cloud siblings
-  'beast/kk-intellect': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/kk-flash-3.7': 'z-ai/glm-5.3-flash',
-  'beast/kk-nova-flash': 'z-ai/glm-5.3-flash',
-  'beast/kk-hydra-4.1': 'z-ai/glm-5.3-flash',
-  'beast/kk-vision-30b': 'qwen/qwen4-35b-a3b',
-  'beast/kk-seed-2': 'z-ai/glm-5.3-flash',
+  'beast/flash-1m': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/coder-1m': 'qwen/qwen4-35b-a3b',
+  'beast/leviathan-120b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/omni-1m': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/beast-1m': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/agent-x': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/flint': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/volt': 'qwen/qwen4-35b-a3b',
+  // 2026-12 fleet — cheap beasts fail over to healthy Cloud Engine siblings
+  'beast/savant': 'qwen/qwen4-35b-a3b',
+  'beast/drift': 'qwen/qwen4-35b-a3b',
+  'beast/zephyr': 'qwen/qwen4-35b-a3b',
+  'beast/storm': 'qwen/qwen4-35b-a3b',
+  'beast/nano': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/wave': 'qwen/qwen4-35b-a3b',
+  'beast/tide': 'qwen/qwen4-35b-a3b',
+  'beast/prism': 'qwen/qwen4-35b-a3b',
+  'beast/spark': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/swift': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/quantum': 'qwen/qwen4-35b-a3b',
+  'beast/titan': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  // HEAVY FLAGSHIP EXPANSION — fail over to healthy Cloud Engine siblings
+  'beast/kimi-3': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/deepseek-pro': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/qwen3-235b': 'qwen/qwen4-35b-a3b',
+  'beast/kimi-coder': 'qwen/qwen4-35b-a3b',
+  // 2026-12-27 wave — fail over to healthy Cloud Engine siblings
+  'beast/intellect': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/flash-3.7': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/nova-flash': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/hydra-4.1': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/vision-30b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/seed-2': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
 };
 
 export async function providerChat(

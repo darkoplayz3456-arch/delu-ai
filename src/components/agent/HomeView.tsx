@@ -1,25 +1,24 @@
 "use client";
 
 /**
- * HomeView — the Z.ai-style landing for a new chat.
- * Quiet light hero: dithered dot-matrix art, a serif headline, a feature-card
- * grid driven by the REAL toolchain registry, and the same composer ChatInput
- * (variant="home") used in chat — so the send contract stays identical:
+ * HomeView — the landing for a new build.
+ * Quiet light hero: dithered dot-matrix art, a serif headline, a builder-preset
+ * card grid, and the same composer ChatInput (variant="home") used in chat —
+ * so the send contract stays identical:
  * { draft, onDraftChange, isStreaming, onSend, onStop } from ChatApp.
  */
 
 import { motion, useReducedMotion, type Variants } from "framer-motion";
-import { Blocks, Code2, Globe, Image as ImageIcon, Search } from "lucide-react";
+import { Blocks, Code2, Globe, Image as ImageIcon, Wand2 } from "lucide-react";
 import ChatInput from "@/components/agent/ChatInput";
 import type { AttachmentRef } from "@/lib/types";
 import { EASE, LiveDot, springSnappy, staggerContainer, touchPress, useIsTouchLike } from "@/lib/motion";
 import { useUiStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-/* ----------------------------- Feature cards ----------------------------- */
-/* Z.ai grid (Writing / Data Insight / PPT / Sites / Scheduled) mapped onto
-   our real toolchains. Clicking fills the composer; the Toolchains card
-   opens the full gallery. */
+/* ------------------------------ Builder presets -------------------------- */
+/* Five starter cards: four fill the composer with a ready-to-run website
+   brief, and the Toolchains card opens the full gallery. */
 
 const CARDS: {
   id: string;
@@ -29,32 +28,32 @@ const CARDS: {
   openToolchains?: boolean;
 }[] = [
   {
-    id: "kk-code",
-    label: "K K Code",
-    icon: Code2,
-    prompt:
-      "Use K K Code: plan the build, write the real project files in the workspace, run and verify them in the VM, then hand me the result.",
-  },
-  {
-    id: "sites",
-    label: "Sites",
+    id: "website",
+    label: "Website",
     icon: Globe,
     prompt:
-      "Build a polished landing page, publish it with publish_website, and give me the live /s/ link.",
+      "Build a polished landing page for my business and publish it live so I get a real URL.",
   },
   {
-    id: "research",
-    label: "Live Research",
-    icon: Search,
-    prompt:
-      "Research a topic for me on the live web: run several searches, read the best sources, and deliver a sharp report with citations.",
-  },
-  {
-    id: "media",
-    label: "Image Studio",
+    id: "portfolio",
+    label: "Portfolio",
     icon: ImageIcon,
     prompt:
-      "Generate a set of on-brand images for my project and save them into the workspace.",
+      "Build me a portfolio site with a project gallery, about section and contact form, then publish it.",
+  },
+  {
+    id: "landing-page",
+    label: "Landing page",
+    icon: Code2,
+    prompt:
+      "Build a SaaS landing page with hero, features, pricing and FAQ — then publish it.",
+  },
+  {
+    id: "redesign",
+    label: "Redesign",
+    icon: Wand2,
+    prompt:
+      "Redesign my existing site in the workspace with a modern layout and cleaner typography.",
   },
   {
     id: "toolchains",
@@ -66,11 +65,13 @@ const CARDS: {
 
 /* --------------------------------- Motion ----------------------------------- */
 
-const HERO_WORDS = ["Create", "anything", "you", "can", "imagine"];
+const HERO_WORDS = ["What", "should", "we", "build", "today?"];
 
+// Opacity + transform only — animated blur filters repaint the whole hero per
+// frame and are the single worst offender for mobile scroll jank.
 const heroWord: Variants = {
-  hidden: { opacity: 0, y: 18, filter: "blur(7px)" },
-  show: { opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: 0.55, ease: EASE } },
+  hidden: { opacity: 0, y: 18 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.55, ease: EASE } },
 };
 
 const cardItem: Variants = {
@@ -116,20 +117,9 @@ export function HomeView({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
       {/* -------- Ambient backdrop: dithered dot-matrix cloud + dot grid -------- */}
-      <motion.div
-        className="dither-art"
-        aria-hidden
-        initial={{ opacity: 0, scale: 1.04 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 1.1, ease: "easeOut" }}
-      />
-      <motion.div
-        className="dot-grid"
-        aria-hidden
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 1, ease: "easeOut" }}
-      />
+      {/* Static CSS layers only — zero JS animation on these full-screen paints. */}
+      <div className="dither-art" aria-hidden />
+      <div className="dot-grid" aria-hidden />
 
       {/* ------------------------------- Hero -------------------------------- */}
       <div className="relative mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center gap-7 px-4 pb-4 pt-10 sm:gap-8 sm:pt-14">
@@ -140,7 +130,7 @@ export function HomeView({
           className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground sm:text-[11px]"
         >
           <LiveDot tone="green" />
-          Your personal autonomous agent
+          AI Website Builder
         </motion.p>
 
         {/* Serif headline — word-by-word rise, one shimmer sweep */}
@@ -153,7 +143,7 @@ export function HomeView({
           >
             {HERO_WORDS.map((word, i) => (
               <motion.span key={word} className="inline-block" variants={heroWord}>
-                {word === "anything" ? (
+                {word === "build" ? (
                   <span className="relative text-brand">
                     {word}
                     <motion.span
@@ -187,7 +177,7 @@ export function HomeView({
               animate={{ backgroundPositionX: "120%" }}
               transition={{ duration: 1.6, delay: 1.0, ease: "easeInOut" }}
             >
-              {"Create\u00A0anything\u00A0you\u00A0can\u00A0imagine"}
+              {"What\u00A0should\u00A0we\u00A0build\u00A0today?"}
             </motion.span>
           )}
         </div>
@@ -198,15 +188,17 @@ export function HomeView({
           transition={{ duration: 0.5, delay: 0.35, ease: "easeOut" }}
           className="text-center text-sm text-muted-foreground sm:text-[15px]"
         >
-          Research the live web. Build real projects. Host them instantly.
+          Describe a website — K K Cloud writes the code, previews it live and
+          publishes it to the web.
         </motion.p>
 
-        {/* ------------------- Feature cards (3 + 2, Z.ai grid) ------------------ */}
+        {/* --------------------- Builder preset cards (3 + 2) -------------------- */}
+        {/* Stagger capped: last card starts ≤0.45s in, whole run stays under ~1s. */}
         <motion.div
           className="grid w-full grid-cols-2 gap-2.5 sm:grid-cols-3"
           initial="hidden"
           animate="show"
-          variants={staggerContainer(0.07, 0.5)}
+          variants={staggerContainer(0.05, 0.25)}
         >
           {CARDS.map((card) => {
             const Icon = card.icon;

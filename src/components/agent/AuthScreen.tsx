@@ -20,7 +20,7 @@ import { useAuthStore } from "@/lib/store";
 import { TermsDialog } from "@/components/agent/TermsDialog";
 
 /** The K K mark — a minimal robot glyph drawn in code (no image, no runtime cost). */
-export function AndroidAgentMark({ className }: { className?: string }) {
+export function BrandMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden>
       {/* antennae */}
@@ -46,7 +46,7 @@ export function AuthSplash() {
         animate={{ scale: 1, opacity: 1 }}
         transition={{ duration: 0.3 }}
       >
-        <AndroidAgentMark className="size-14 text-foreground/80" />
+        <BrandMark className="size-14 text-foreground/80" />
       </motion.div>
       <motion.p
         initial={{ opacity: 0 }}

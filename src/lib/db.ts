@@ -6,16 +6,20 @@ import { downloadDbTo, isServerless, startDbSync, maybeRefresh, flushDbNow as fl
 /**
  * Database + shared writable data root.
  *
- * Local dev / sandbox: everything lives under <project>/db — DATABASE_URL is a
- * plain sqlite file (db/custom.db). No Neon, no external service, no manual
- * setup: `bun run db:push` and go.
+ * Production: a REAL Postgres database (the account's Vercel Postgres store,
+ * injected as DATABASE_URL). The schema is pushed at build time and the
+ * one-time data seed runs in scripts/pg-bootstrap.mjs during the build —
+ * no snapshot hacks, no /tmp, no sync loops.
  *
- * Serverless (Vercel): the only writable dir is /tmp, so on cold start we
- * seed the bundled repo snapshot db/custom.db into DELU_DATA_DIR
- * (=/tmp/delu-data) if it is not already there, then pull the LATEST durable
- * snapshot from the Vercel Blob store (encrypted) before the first query, and
- * start the write-behind sync loop that flushes changes back. Warm instances
- * keep their data; the blob store is the durable source of truth.
+ * Local dev / sandbox: everything lives under <project>/db — DATABASE_URL is a
+ * plain sqlite file (db/custom.db). No external service, no manual setup:
+ * `bun run db:push` and go.
+ *
+ * Legacy serverless (no postgres injected): the only writable dir is /tmp, so
+ * on cold start we seed the bundled repo snapshot db/custom.db into
+ * DELU_DATA_DIR (=/tmp/delu-data) if it is not already there, then pull the
+ * LATEST durable snapshot (encrypted) before the first query, and start the
+ * write-behind sync loop that flushes changes back.
  */
 export const DATA_ROOT = process.env.DELU_DATA_DIR || path.join(process.cwd(), 'db')
 
@@ -64,7 +68,14 @@ function resolveServerlessSqlite(): string | undefined {
 }
 
 function resolveDatabaseUrl(): string {
-  // Serverless: writable seeded sqlite copy wins (never touches Neon).
+  // Real Postgres (the account's Vercel Postgres store) wins over EVERYTHING:
+  // no snapshot seeding, no blob/github sync — this IS the durable database.
+  const envUrl = (process.env.DATABASE_URL ?? '').trim();
+  if (envUrl.startsWith('postgres://') || envUrl.startsWith('postgresql://')) {
+    return envUrl;
+  }
+
+  // Serverless without postgres: writable seeded sqlite copy wins (never touches Neon).
   const serverless = resolveServerlessSqlite();
   if (serverless) return serverless;
 

@@ -195,7 +195,7 @@ export function PluginsView() {
         const data = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(data?.error ?? "Could not connect plugin");
       }
-      toast.success(`${plugin.name} connected — Android Agent can use it now`);
+      toast.success(`${plugin.name} connected — K K Cloud can use it now`);
       await load();
       backToList();
     } catch (err) {
@@ -283,7 +283,7 @@ export function PluginsView() {
               </Badge>
             </DialogTitle>
             <DialogDescription>
-              Connect the tools Android Agent operates for you. Your keys stay on your account.
+              Connect the tools K K Cloud operates for you. Your keys stay on your account.
             </DialogDescription>
           </DialogHeader>
         </motion.div>
@@ -356,7 +356,7 @@ export function PluginsView() {
                 {plugin.actions.length > 0 && (
                   <div>
                     <p className="text-[11px] font-medium text-muted-foreground">
-                      What Android Agent can do with it
+                      What K K Cloud can do with it
                     </p>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       {plugin.actions.map((a, i) => (

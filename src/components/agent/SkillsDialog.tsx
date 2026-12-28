@@ -120,7 +120,7 @@ export function SkillsDialog({ open, onOpenChange }: { open: boolean; onOpenChan
               )}
             </DialogTitle>
             <DialogDescription>
-              Expert playbooks Android Agent loads on demand — coding, video production, research, design and 21 more categories.
+              Expert playbooks K K Cloud loads on demand — coding, video production, research, design and 21 more categories.
             </DialogDescription>
           </DialogHeader>
         </motion.div>
@@ -209,7 +209,7 @@ export function SkillsDialog({ open, onOpenChange }: { open: boolean; onOpenChan
               animate="show"
               className="py-10 text-center text-sm text-muted-foreground"
             >
-              No skills match. Try different keywords — or just ask Android Agent in chat; it searches this library itself.
+              No skills match. Try different keywords — or just ask K K Cloud in chat; it searches this library itself.
             </motion.div>
           )}
           {!loading && (
@@ -245,7 +245,7 @@ export function SkillsDialog({ open, onOpenChange }: { open: boolean; onOpenChan
           transition={{ duration: 0.4, delay: 0.12, ease: EASE }}
           className="flex items-center justify-between border-t pt-3 text-[11px] text-muted-foreground"
         >
-          <span>Android Agent picks and loads these automatically while it works.</span>
+          <span>K K Cloud picks and loads these automatically while it works.</span>
           <Button variant="ghost" size="sm" className="h-7 px-2" onClick={resetFilters}>
             Reset
           </Button>

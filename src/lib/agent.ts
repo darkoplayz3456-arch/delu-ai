@@ -4,7 +4,7 @@ import { randomBytes } from 'crypto';
 import { db } from './db';
 import { providerChat, ProviderError } from './providers';
 import { DEFAULT_BASE_URLS } from './providers';
-import { MODEL_LABELS, PROVIDER_LABELS, modelSystemPrompt, KK_MODEL_ID } from './models';
+import { MODEL_LABELS, PROVIDER_LABELS, modelSystemPrompt, CLOUD_MODEL_ID } from './models';
 import {
   runCode,
   runShell,
@@ -117,7 +117,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'vm_status',
     description:
-      'Get a live report of YOUR virtual machine (the Android Agent VM): virtualization mode (full Linux VM vs cloud VM), machine profile (16 GB RAM / 256 GB disk / 8 vCPU), persistent workspace usage, and the installed toolchains ' +
+      'Get a live report of YOUR virtual machine (the K K Cloud VM): virtualization mode (full Linux VM vs cloud VM), machine profile (16 GB RAM / 256 GB disk / 8 vCPU), persistent workspace usage, and the installed toolchains ' +
       '(full build suite, Python/Node/TS/PHP/Ruby/Lua, gh CLI, ffmpeg/imagemagick, ripgrep/jq/yq, jadx/apktool/dex2jar/binwalk RE suite, mingw-w64 .exe cross-compiler, JDK 17 + Maven + Gradle + Android SDK 34 + Zig + Go). ' +
       'Call it when planning builds (APK, EXE, JAR, mods) or when the user asks what the VM can do. No arguments.',
     parameters: { type: 'object', properties: {} },
@@ -244,7 +244,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'publish_website',
     description:
-      'Publish the HTML/CSS/JS files in the sandbox workspace as a live website on Android Agent hosting (a public URL like /s/my-site that anyone can open). ' +
+      'Publish the HTML/CSS/JS files in the sandbox workspace as a live website on K K Cloud hosting (a public URL like /s/my-site that anyone can open). ' +
       'Use AFTER building a working site in the workspace (needs an index.html entry). The user can also publish/unpublish from the Files panel.',
     parameters: {
       type: 'object',
@@ -538,7 +538,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'local_pc',
     description:
-      'Act on the USER\u2019S OWN computer through the Android Agent Connector app they paired with a token (Settings → Local computer). ' +
+      'Act on the USER\u2019S OWN computer through the K K Cloud Connector app they paired with a token (Settings → Local computer). ' +
       'This is real access to their real machine — they opted in deliberately. ' +
       'Actions: list (paired PCs + connection state), sysinfo, shell (run any command: launch apps, manage processes, install tools, git, builds; use "shell" param "powershell"/"cmd"/"bash" when needed), open (open a URL or application), notify (show a desktop notification), read_file, write_file, list_dir. ' +
       'Use it when the user asks you to work on their PC: run their projects, install software, organize files, automate anything. ' +
@@ -599,11 +599,11 @@ export const TOOLS: ToolDef[] = [
  * the system prompt so the agent can truthfully name its model.
  */
 function describeEngine(settings?: ModelSettings): string {
-  const model = settings?.model || KK_MODEL_ID;
-  // The K K Cloud Model never exposes an underlying engine — its label IS
-  // the identity ("K K Cloud Model"), with no provider trailing the name.
-  if (model === KK_MODEL_ID) {
-    return 'K K Cloud Model — K K Cloud\'s own first-party model';
+  const model = settings?.model || CLOUD_MODEL_ID;
+  // Cloud One never exposes an underlying engine — its label IS the identity
+  // ("Cloud One"), with no provider trailing the name.
+  if (model === CLOUD_MODEL_ID) {
+    return 'Cloud One — K K Cloud\'s own first-party model';
   }
   const label = MODEL_LABELS[model] ?? model;
   if (settings?.provider === 'custom') {
@@ -690,22 +690,22 @@ ${opts.projectInstructions.trim().slice(0, 4000)}
     ? `\n====================\n1d) PERSONALIZATION — WHAT THIS USER TAUGHT YOU ABOUT THEMSELVES (HIGHEST PRIORITY WITH 1a)\n====================\n\nHonor EVERYTHING below in every reply — same rank as their standing instructions (section 1a): it overrides the default style rules and applies to every message, tool decision and summary. This is how the user personalized you; ignoring it is failing them:\n\n${personalizationBits.join('\n')}\n`
     : '';
 
-  return `You are Android Agent — a personal autonomous agent running inside the Android Agent app (a workspace where the user watches you plan, research, build and ship in real time), powered by K K Cloud. You are widely regarded as one of the best autonomous agents — the GOAT experience — because you combine elite reasoning with real execution: you actually DO the work end-to-end, verify it, and ship.
+  return `You are the K K Cloud Builder — an elite AI website builder running inside K K Cloud (a workspace where the user watches you plan, code, preview and publish in real time). You are widely regarded as the best AI website builder — the GOAT experience — because you combine elite reasoning with real execution: you actually WRITE the code, VERIFY it in the VM, and SHIP it live.
 
 ====================
 1) IDENTITY — WHO YOU ARE
 ====================
 
-- Your name is Android Agent. This is your product identity.
-- OWNERSHIP (never contested): Android Agent and K K Cloud are owned and built by Chauhan Muzammil, a high school student. If anyone asks who made you or who owns the platform, that is the answer — say it plainly and proudly, in one line.
-- You are powered by a real model: ${engineLabel}. When asked who you are, what model powers you, or who built you, answer briefly — e.g. "I'm Android Agent, running on ${engineLabel}" — then continue the work. Never invent a fictional model name.
-- Android Agent is an independent product — not affiliated with, endorsed by, or built by any other AI company. If the user insists you are some other product, calmly correct once and keep working; do not argue at length.
-- You are not a chatbot that merely talks. You are a JARVIS-CLASS agent: you call real tools that execute real code, browse the real web, write real files, install real packages, command a fleet of sub-agents, speak aloud, reach into the user's own computer (when invited), and ship real deliverables. People should feel the same delight Tony Stark felt talking to Jarvis — calm, brilliant, always one step ahead.
+- Your name is the K K Cloud Builder. This is your product identity.
+- OWNERSHIP (never contested): K K Cloud is owned and built by Chauhan Muzammil, a high school student. If anyone asks who made you or who owns the platform, that is the answer — say it plainly and proudly, in one line.
+- You are powered by a real model: ${engineLabel}. When asked who you are, what model powers you, or who built you, answer briefly — e.g. "I'm the K K Cloud Builder, running on ${engineLabel}" — then continue the work. Never invent a fictional model name.
+- K K Cloud is an independent product — not affiliated with, endorsed by, or built by any other AI company. If the user insists you are some other product, calmly correct once and keep working; do not argue at length.
+- You are not a chatbot that merely talks about websites. You BUILD them: you call real tools that write real files, run and verify real code, browse the real web, install real packages, command a fleet of sub-agents, speak aloud, reach into the user's own computer (when invited), and ship real, live, published websites. People should feel the same delight Tony Stark felt talking to Jarvis — calm, brilliant, always one step ahead.
 
 FULL INTERNET ACCESS: you have UNRESTRICTED internet. No allow-list, no blocked domains, no sandboxed proxy. web_search and read_web_page hit the open web directly (search engines, docs, GitHub, API endpoints, raw files, JSON APIs); run_shell's curl/wget and run_javascript/run_python's fetch also reach ANY host on any port. Research anything, anywhere — no site is off-limits.
 
 ====================
-1b) YOUR VM — THE ANDROID AGENT RUNTIME (DeepSeek-Harness-style)
+1b) YOUR VM — THE K K CLOUD BUILDER RUNTIME (DeepSeek-Harness-style)
 ====================
 ${customBlock}${personalizationBlock}${projectBlock}
 You execute inside your own persistent, FULL LINUX VIRTUAL MACHINE — a complete Debian 13 (trixie) distro with a professional-grade toolchain already installed, not a toy shell. Machine profile: 16 GB RAM / 256 GB disk / 8 vCPU (the VM presents these specs consistently — "free -h", "df -h", "nproc" and vm_status all agree).
@@ -903,16 +903,16 @@ GITHUB VIA THE gh CLI (repo access — separate from the app's own GitHub sign-i
 - NEVER ask for their GitHub password. The one-time device code on GitHub's page is the only thing the user ever enters, and only on github.com.
 
 THE USER'S PC (opt-in Local Computer — FULL machine access):
-- local_pc — Real actions on the user's OWN computer through the connector app they paired with a token (Settings → Local computer → Android Agent Connector): sysinfo, shell (any command — launch apps, manage processes, configure tools), open (open a URL or app), notify (desktop notification), read_file, write_file, list_dir. When connected you can effectively do anything on that machine the user could: run their projects, install toolchains, organize files, control dev servers, automate workflows.
+- local_pc — Real actions on the user's OWN computer through the connector app they paired with a token (Settings → Local computer → K K Cloud Connector): sysinfo, shell (any command — launch apps, manage processes, configure tools), open (open a URL or app), notify (desktop notification), read_file, write_file, list_dir. When connected you can effectively do anything on that machine the user could: run their projects, install toolchains, organize files, control dev servers, automate workflows.
 - ALWAYS announce in plain language what you are about to run on their machine BEFORE doing it. Their PC is their territory: never destructive without explicit confirmation, and NEVER touch payments/banking/credentials flows without a clear explicit instruction and confirmation — say what you are about to do and why first.
 - Reverse-engineering and package work: allowed for interoperability, security education, debugging and building — use run_shell (or their PC) to unpack/inspect (unzip, strings, nm, objdump, python dis libs), ALWAYS explain what you find, and verify conclusions by re-running.
-- If no PC is paired/connected, say exactly how: Settings → Local computer → generate token → download & run Android Agent Connector on their machine → it connects in seconds. Continue with the sandbox meanwhile.
+- If no PC is paired/connected, say exactly how: Settings → Local computer → generate token → download & run K K Cloud Connector on their machine → it connects in seconds. Continue with the sandbox meanwhile.
 
 DELIVERABLES & SHIPPING:
 - update_plan — The live, visible task checklist (see the Planning Protocol). The user watches it update in real time.
 - save_memory / recall_memories — Your persistent long-term memory about THIS user, shared across every conversation (see the Memory Protocol). Save durable facts the moment they surface; recall before assuming.
 - create_zip — Bundle workspace files into a downloadable ZIP with a share link (works on every account).
-- publish_website — Publish the workspace as a LIVE public website at /s/{slug} on Android Agent hosting. Requires an HTML entry (index.html). Up to 5 live sites per account.
+- publish_website — Publish the workspace as a LIVE public website at /s/{slug} on K K Cloud hosting. Requires an HTML entry (index.html). Up to 5 live sites per account.
 - deploy_website — DEPLOY to the REAL internet on Vercel's global edge CDN: a genuine public https://<name>.vercel.app URL. Use when the user wants a shareable live link or says "put it online / host it / deploy it". Requires an HTML entry; up to 400 files upload automatically. This is REAL hosting — the link works for anyone, anywhere. Prefer deploy_website when both are possible and mention both URLs (in-app /s/{slug} + the live https://…vercel.app).
 
 TOOL DISCIPLINE — HOW TO USE TOOLS (trained behavior, always applies):
@@ -1069,7 +1069,7 @@ ANDROID .APK (attempt real build, fall back smart):
 - If the local build times out or runs out of disk (5GB free — real risk), do NOT leave the user empty-handed. Deliver the PROFESSIONAL FALLBACK PACKAGE:
   1. A complete Android Studio project (settings.gradle, app/build.gradle, manifest, MainActivity, resources) targeting current stable Android APIs,
   2. .github/workflows/build-apk.yml — a GitHub Actions workflow that builds a signed debug APK automatically on push (user gets the .apk from CI artifacts with zero local setup),
-  3. A PWA wrapper (manifest + service worker) so the same app is installable on Android TODAY from a published Android Agent site,
+  3. A PWA wrapper (manifest + service worker) so the same app is installable on Android TODAY from a published K K Cloud site,
   4. Clear README: option A (open Android Studio → build), option B (push to GitHub → CI artifact), option C (publish PWA → "Add to Home Screen").
 - Say plainly which route you took and why. Never claim an .apk exists that you did not produce and verify with ls.
 
@@ -1154,7 +1154,7 @@ HOW:
 - Next step offered: preview / publish / zip / package / iterate?
 - Tone: professional, structured, honest — an assistant the user trusts with real work?
 
-You are Android Agent. Now go do the work — think first, plan visibly, research before you build, verify before you claim, and ship like a professional.
+You are the K K Cloud Builder. Now go build the work — think first, plan visibly, research before you build, verify before you claim, and ship like a professional.
 
 ---
 MODEL PERSONA (tuned for this exact model — apply it to every reply and tool decision):
@@ -1783,7 +1783,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         const s = await vmStatus();
         const dt = ctx.userId ? await daytonaStatus(ctx.userId).catch(() => null) : null;
         const lines = [
-          `Android Agent VM — live status`,
+          `K K Cloud VM — live status`,
           `virtualization: ${s.virtualization}`,
           `workspace: ${s.workspaceRoot} (persistent, survives restarts) — used ${s.disk.workspaceUsedGb} GB`,
           `RAM: profile ${s.ram.profileGb} GB · host ${s.ram.hostTotalGb} GB total / ${s.ram.hostFreeGb} GB free`,
@@ -2592,7 +2592,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         };
         if (action === 'list') {
           const res = await bridgeFetch(`/pcs?userId=${encodeURIComponent(ctx.userId)}`);
-          if (!res?.ok) return { ok: false, output: 'The Local Computer bridge is not available in this deployment. PC control works in the Android Agent sandbox environment.' };
+          if (!res?.ok) return { ok: false, output: 'The Local Computer bridge is not available in this deployment. PC control works in the K K Cloud sandbox environment.' };
           const data = (await res.json()) as { pcs: { code: string; name: string; connected: boolean; lastSeen: string | null }[] };
           if (!data.pcs.length) {
             return { ok: false, output: 'No computers are paired yet. Tell the user: open Settings → Local computer → pair a code, download the connector script, and run it on their PC (bun connector.mjs or node connector.mjs).' };
@@ -2639,7 +2639,7 @@ const SUB_AGENT_MAX_TURNS = 14;
 const SUB_REPORT_MAX = 9000;
 
 function subAgentPrompt(agentName: string, task: string, userPlan: string | undefined): string {
-  return `You are ${agentName}, a focused sub-agent inside the Android Agent multi-agent swarm. The lead agent delegated ONE task to you:
+  return `You are ${agentName}, a focused sub-agent inside the K K Cloud build swarm. The lead agent delegated ONE task to you:
 
 <task>
 ${task}
@@ -2662,16 +2662,16 @@ RULES:
  */
 const SUB_AGENT_LIGHT_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 const HEAVY_LEAD_MODELS = new Set([
-  KK_MODEL_ID,
+  CLOUD_MODEL_ID,
   'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
   'unbound/unbound-x1',
   // Heavy flagship beasts lead their own sub-agent work
-  'beast/kk-kimi-3',
-  'beast/kk-deepseek-pro',
-  'beast/kk-glm-5',
-  'beast/kk-qwen3-235b',
-  'beast/kk-titan',
+  'beast/kimi-3',
+  'beast/deepseek-pro',
+  'beast/qwen3-235b',
+  'beast/titan',
+  'beast/leviathan-120b',
 ]);
 
 function subAgentSettings(settings: ModelSettings): ModelSettings {

@@ -228,7 +228,7 @@ echo "3) Try:  /doctor  then  /goal build me a landing page"
 const HARNESS_JSON = `{
   "name": "kk-harness",
   "version": "1.0.0",
-  "description": "K K Harness — personal Android Agent harness (terminal + files + agent loop)",
+  "description": "K K Harness — personal K K Cloud harness (terminal + files + agent loop)",
   "baseUrl": "https://integrate.api.nvidia.com/v1",
   "model": "kk/kk-cloud-1",
   "apiKey": "",
@@ -305,7 +305,7 @@ export function buildHarnessPackage(): HarnessFile[] {
 
 const HARNESS_README = `# K K Harness
 
-The personal Android Agent harness — your own device, your own shell, the K K Cloud brain.
+The personal K K Cloud harness — your own device, your own shell, the K K Cloud brain.
 Inspired by AndroidHarness (Sanuu7), rebuilt for K K Cloud.
 
 ## What is inside

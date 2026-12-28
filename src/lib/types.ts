@@ -121,7 +121,7 @@ export type ChatStreamEvent =
   | { type: 'thinking'; text: string }
   | { type: 'thinking_end' }
   | { type: 'tool_start'; id: string; name: string; args: string }
-  /** Streaming activity while a tool runs (live terminal chunks, URLs browsed, files written) — powers the Android Agent Computer screen. */
+  /** Streaming activity while a tool runs (live terminal chunks, URLs browsed, files written) — powers the K K Cloud Computer screen. */
   | { type: 'tool_delta'; id: string; chunk: string }
   | { type: 'tool_end'; id: string; ok: boolean; output: string }
   | { type: 'error'; message: string }

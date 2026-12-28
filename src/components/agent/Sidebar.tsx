@@ -335,7 +335,7 @@ export function Sidebar({
           </span>
           <span className="block text-[11px] leading-tight text-muted-foreground">
             <LiveDot tone="green" className="mr-1.5" />
-            Android Agent
+            K K Cloud
           </span>
         </span>
       </motion.div>
@@ -421,7 +421,9 @@ export function Sidebar({
         <ScrollArea className="h-full oc-scroll scroll-fade-y">
           <motion.div
             className="flex flex-col gap-0.5 px-2 pb-3"
-            variants={staggerContainer(0.04)}
+            // Stagger capped: up to 40 rows × 0.015s keeps the whole reveal
+            // under ~1s instead of a 1.6s tail that blocked interaction feel.
+            variants={staggerContainer(0.015)}
             initial="hidden"
             animate="show"
           >

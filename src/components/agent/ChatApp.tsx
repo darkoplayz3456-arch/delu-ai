@@ -632,7 +632,7 @@ function ChatAppInner() {
         <SheetContent side="right" className="w-[88vw] max-w-md gap-0 border-r-0 p-0">
           <SheetHeader className="sr-only">
             <SheetTitle>Files, console and workspace</SheetTitle>
-            <SheetDescription>Agent artifacts panel</SheetDescription>
+            <SheetDescription>Site files and preview panel</SheetDescription>
           </SheetHeader>
           <motion.div className="h-full" variants={slideInRight} initial="hidden" animate="show">
             <ArtifactPanel attachments={attachments} />
@@ -730,7 +730,7 @@ export function ChatApp() {
           exit={{ opacity: 0, transition: { duration: 0.2, ease: EASE } }}
           className="flex h-dvh w-full flex-col items-center justify-center gap-3 bg-background"
           role="status"
-          aria-label="Android Agent is starting"
+          aria-label="K K Cloud is starting"
         >
           <motion.span
             className="size-2 rounded-full bg-muted-foreground"
@@ -739,8 +739,9 @@ export function ChatApp() {
             aria-hidden
           />
           <span className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted-foreground">
-            Android Agent
+            K K Cloud
           </span>
+          <span className="text-xs text-muted-foreground/80">Starting your builder…</span>
         </motion.div>
       ) : view === "landing" ? (
         <motion.div

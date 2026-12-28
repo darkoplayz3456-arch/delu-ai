@@ -396,7 +396,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
 }
 
 // ---------------------------------------------------------------------------
-// Plugins popover — the agent's built-in toolbelt (all keyless)
+// Plugins popover — the builder's built-in toolbelt (all keyless)
 // ---------------------------------------------------------------------------
 
 const PLUGINS: { icon: typeof Globe; name: string; desc: string }[] = [
@@ -451,7 +451,7 @@ function PluginsButton() {
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <ComposerPill ariaLabel="Agent plugins and tools">
+        <ComposerPill ariaLabel="Built-in tools and plugins">
           <Puzzle className="size-4" aria-hidden />
           {/* Icon-only on phones — keeps the action row inside 360px. */}
           <span className="hidden sm:inline">Plugins</span>
@@ -464,7 +464,7 @@ function PluginsButton() {
         className={cn("w-[min(20rem,calc(100vw-2rem))] rounded-2xl border p-2 shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)]", BORDER_SUBTLE, SURFACE_ELEVATED)}
       >
         <p className={cn("px-2 pb-1.5 pt-1 text-xs font-medium", TEXT_SECONDARY)}>
-          Built-in tools — Android Agent uses these automatically
+          Built-in tools — K K Cloud uses these automatically
         </p>
         <motion.div
           className="grid gap-0.5"
@@ -1011,7 +1011,7 @@ export function ChatInput({
       /* storage unavailable */
     }
     if (!next) stopSpeaking();
-    toast(next ? "Android Agent will speak replies aloud" : "Voice replies muted");
+    toast(next ? "K K Cloud will speak replies aloud" : "Voice replies muted");
   };
 
   const adjustHeight = useCallback(() => {
@@ -1140,7 +1140,7 @@ export function ChatInput({
         <GlowRing active={isStreaming} className="rounded-[24px]">
         <div
           className={cn(
-            "group relative rounded-[24px] border bg-card shadow-[0_8px_32px_-12px_rgba(0,0,0,0.1)] transition-all duration-200 dark:shadow-[0_8px_32px_-12px_rgba(0,0,0,0.6)]",
+            "group relative rounded-[24px] border bg-card shadow-[0_8px_32px_-12px_rgba(0,0,0,0.1)] transition-colors duration-200 dark:shadow-[0_8px_32px_-12px_rgba(0,0,0,0.6)]",
             BORDER_SUBTLE,
             "hover:border-ring focus-within:border-ring",
             dragging && "border-ring bg-accent",
@@ -1201,8 +1201,8 @@ export function ChatInput({
                 )}
                 aria-label={
                   autoSpeak
-                    ? "Mute Android Agent voice replies"
-                    : "Speak Android Agent replies aloud"
+                    ? "Mute K K Cloud voice replies"
+                    : "Speak K K Cloud replies aloud"
                 }
                 aria-pressed={autoSpeak}
               >
@@ -1345,8 +1345,8 @@ export function ChatInput({
             onKeyDown={onKeyDown}
             onPaste={onPaste}
             rows={1}
-            placeholder="Send a Message"
-            aria-label="Send a message"
+            placeholder="Describe the website you want to build…"
+            aria-label="Describe the website you want to build"
             className="max-h-[40dvh] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] leading-relaxed text-[var(--foreground)] placeholder:text-[var(--faint)] focus-visible:outline-none sm:max-h-48"
             onClick={adjustHeight}
           />
@@ -1439,7 +1439,7 @@ export function ChatInput({
                   "after:absolute after:-inset-1 after:content-['']",
                   touchPress,
                 )}
-                aria-label={transcribing ? "Transcribing voice" : "Speak to Android Agent"}
+                aria-label={transcribing ? "Transcribing voice" : "Speak to K K Cloud"}
               >
                 {transcribing ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden />

@@ -150,9 +150,9 @@ const SECTIONS: DocSection[] = [
     icon: Sparkles,
     body: (
       <div className="space-y-3">
-        <H>What is Android Agent?</H>
+        <H>What is K K Cloud?</H>
         <P>
-          Android Agent is a personal autonomous agent on <span className="font-semibold text-[var(--foreground)]">K K Cloud</span> —
+          K K Cloud is an AI website builder — describe a website and it plans, codes, verifies and publishes it for you. It runs on <span className="font-semibold text-[var(--foreground)]">K K Cloud</span> —
           a JARVIS-class AI that does not just talk: it runs a real Linux VM, executes real code, browses the
           live internet, writes real files, builds real projects (websites, APKs, EXEs, JARs), publishes live
           sites and commands a fleet of sub-agents.
@@ -234,7 +234,7 @@ const SECTIONS: DocSection[] = [
             "Only verified, keyless built-in models are listed in the picker — no unverified ids ship.",
             "Deep Think toggle — stream the model's reasoning live before the answer.",
             "Your own OpenAI-compatible endpoints still work: connect them under Settings → Your providers.",
-            "Cold-start models (GLM Flash, Inkling Mini) can take 30-90s for the first token — the gateway raises patience automatically.",
+            "Cold-start models (Inkling Mini and similar) can take 30-90s for the first token — the gateway raises patience automatically.",
           ]}
         />
       </div>
@@ -301,7 +301,7 @@ verified at save time, stored for this deployment only.`}</Code>
         <Bullets
           items={[
             "Settings → Plugins: enable community plugins (each declares its tools; no keys required).",
-            "Settings → Local computer: run the Android Agent Connector on your PC and the agent gains real control of your machine — with your permission, revocable per token.",
+            "Settings → Local computer: run the K K Cloud Connector on your PC and the builder gains real control of your machine — with your permission, revocable per token.",
             "Settings → Your providers: connect any chat-completions-compatible API and its models appear in the picker.",
           ]}
         />
@@ -470,7 +470,7 @@ export function DocsDialog() {
                   <BookOpen className="size-4" aria-hidden />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <h2 className={cn("text-sm font-semibold", TEXT)}>Android Agent Documentation</h2>
+                  <h2 className={cn("text-sm font-semibold", TEXT)}>K K Cloud Documentation</h2>
                   <p className={cn("text-xs", TEXT_MUTED)}>
                     Everything the agent can do — and how to drive it.
                   </p>
@@ -522,7 +522,7 @@ export function DocsDialog() {
                 >
                   <span className="flex items-center gap-1">
                     <FileText className="size-3" aria-hidden />
-                    Docs v2 · Android Agent
+                    Docs v2 · K K Cloud
                   </span>
                 </motion.div>
               </nav>

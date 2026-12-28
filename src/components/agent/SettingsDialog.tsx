@@ -180,7 +180,7 @@ function ModelSection({
     <Section
       icon={SlidersHorizontal}
       title="Model"
-      description="Which engine powers Android Agent — the free K K Cloud, or a custom endpoint you connect yourself."
+      description="Which engine powers the K K Cloud Builder — the free Cloud fleet, or a custom endpoint you connect yourself."
       delay={0}
     >
       {/* Provider pills */}
@@ -1509,7 +1509,7 @@ function LocalComputerCard() {
         <div className="min-w-0 flex-1">
           <p className={cn("text-[13px] font-medium", TEXT)}>Local computer</p>
           <p className={cn("text-xs leading-relaxed", TEXT_MUTED)}>
-            Run the Android Agent Connector on your PC and the agent can run commands, manage
+            Run the K K Cloud Connector on your PC and it can run commands, manage
             files, open apps — anything you can do, with your permission.
           </p>
         </div>
@@ -1680,7 +1680,7 @@ function LocalComputerCard() {
       {/* Downloads + instructions */}
       <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--muted)] p-2.5">
         <p className={cn("text-xs font-medium", TEXT)}>
-          1. Download the Android Agent Connector script (universal — Windows / macOS / Linux)
+          1. Download the K K Cloud Connector script (universal — Windows / macOS / Linux)
         </p>
         <div className="flex flex-wrap gap-1.5">
           <a
@@ -1871,7 +1871,7 @@ function SettingsForm() {
         <DialogHeader>
           <DialogTitle className={cn("text-lg", TEXT)}>Settings</DialogTitle>
           <DialogDescription className={cn("text-[13px]", TEXT_MUTED)}>
-            Model, instructions, projects and connected devices for Android Agent.
+            Model, instructions, projects and connected devices for K K Cloud.
           </DialogDescription>
         </DialogHeader>
       </motion.div>

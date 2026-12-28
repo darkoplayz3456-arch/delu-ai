@@ -48,7 +48,7 @@ export async function GET(
   });
 }
 
-/** Injects a small "hosted by Android Agent VM" ribbon + base tag into HTML previews. */
+/** Injects a small "hosted by K K Cloud" ribbon + base tag into HTML previews. */
 function injectPreviewBanner(html: string): string {
   if (/<base\s/i.test(html)) return html;
   const base = '<base href="/api/vm/serve/">\n';

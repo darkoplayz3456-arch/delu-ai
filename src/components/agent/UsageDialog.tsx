@@ -170,7 +170,7 @@ export function UsageDialog() {
             Usage
           </DialogTitle>
           <DialogDescription>
-            Android Agent is free to use — this dashboard shows exactly how much you have
+            K K Cloud is free to use — this dashboard shows exactly how much you have
             used, like a local agent&apos;s token meter. No credits, no gating.
           </DialogDescription>
         </DialogHeader>
