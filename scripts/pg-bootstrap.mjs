@@ -52,8 +52,8 @@ async function pinNeonHost() {
     const res = await fetch(`https://dns.google/resolve?name=${host}&type=A`, {
       signal: AbortSignal.timeout(15_000),
     });
-    const json = (await res.json()) as { Answer?: { type: number; data: string }[] };
-    const ip = json.Answer?.find((a) => a.type === 1)?.data;
+    const json = await res.json();
+    const ip = (json.Answer ?? []).find((a) => a.type === 1)?.data;
     if (!ip) return;
     appendFileSync('/etc/hosts', `${ip} ${host}\n`);
     console.log(`[pg-bootstrap] pinned ${host} → ${ip} in /etc/hosts (IPv6 egress workaround)`);
