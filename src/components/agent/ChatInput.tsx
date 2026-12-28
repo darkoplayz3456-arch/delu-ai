@@ -1493,8 +1493,8 @@ export function ChatInput({
           animate={{ opacity: 1 }}
           transition={{ duration: 0.5, delay: 0.35, ease: "easeOut" }}
           className={cn("mt-2 hidden text-center text-[11px] sm:block", TEXT_MUTED)}>
-          K K plans, researches the live web, visits and reads sites, runs
-          commands in its VM and builds APK · EXE · JAR — then hosts the result.
+          K K Cloud plans the site, writes real code, verifies it in the VM and
+          publishes it live — describe what you want and watch it build.
         </motion.p>
       </div>
     </div>
