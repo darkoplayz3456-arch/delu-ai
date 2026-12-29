@@ -392,7 +392,6 @@ const MODEL_ALIASES: Record<string, string> = {
   'beast/omni-1m': 'deepseek/deepseek-v4.1-flash-1214',
   // Free-tier beasts (verified live: chat + tools, 2026-02 reprobe)
   'beast/beast-1m': 'nvidia/nemotron-3.5-super-vl:free',
-  'beast/agent-x': 'scaledown/toolcall:free',
   'beast/flint': 'recursive/flint-v1.1:free',
   'beast/volt': 'nvidia/nemotron-3.5-lightning:free',
   // 2026-12 fleet expansion — 13 cheap strong beasts, all probe-verified (chat + tools)
@@ -414,12 +413,17 @@ const MODEL_ALIASES: Record<string, string> = {
   'beast/qwen3-235b': 'qwen/qwen3-235b-a22b-2507',
   'beast/kimi-coder': 'moonshotai/kimi-k2.7-code',
   // 2026-12-27 wave — probe-verified live (chat + real tool calls)
-  'beast/intellect': 'prime-intellect/intellect-4:free',
+  'beast/intellect': 'prime-intellect/intellect-4',
   'beast/flash-3.7': 'qwen/qwen3.7-flash',
   'beast/nova-flash': 'deepseek/deepseek-v4.1-flash',
   'beast/hydra-4.1': 'tencent/hy4.1-flash',
   'beast/vision-30b': 'qwen/qwen3-vl-30b-a3b-instruct',
   'beast/seed-2': 'bytedance-seed/seed-2.0-mini',
+  // 2026-12-29 wave — expansion fleet, probe-verified live (chat + tools)
+  'beast/kimi-3.2-flash': 'moonshotai/kimi-k3.2-flash',
+  'beast/muse': 'meta/muse-glimmer-1.5',
+  'beast/flint-2': '~recursive/flint-latest:free',
+  'beast/pico': 'liquid/lfm-3-1.7b:free',
 };
 
 function resolveModelAlias(model: string): string {
@@ -446,7 +450,6 @@ const BEAST_FAILOVER: Record<string, string> = {
   'beast/leviathan-120b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'beast/omni-1m': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'beast/beast-1m': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/agent-x': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   'beast/flint': 'nvidia/nemotron-3.5-lightning-30b-a3b',
   'beast/volt': 'qwen/qwen4-35b-a3b',
   // 2026-12 fleet — cheap beasts fail over to healthy Cloud Engine siblings
@@ -474,6 +477,11 @@ const BEAST_FAILOVER: Record<string, string> = {
   'beast/hydra-4.1': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'beast/vision-30b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'beast/seed-2': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  // 2026-12-29 wave — expansion fleet fails over to healthy siblings
+  'beast/kimi-3.2-flash': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/muse': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'beast/flint-2': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'beast/pico': 'qwen/qwen4-35b-a3b',
 };
 
 export async function providerChat(

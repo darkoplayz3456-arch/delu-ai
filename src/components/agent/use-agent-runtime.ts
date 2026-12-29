@@ -196,14 +196,46 @@ export function useAgentRuntime() {
   }, [setIsStreaming]);
 
   /**
+   * Union-merges a fetched server thread with the local optimistic one.
+   * After a reply finishes, the refetch can hit a serverless instance whose
+   * durable snapshot still LAGS the stream — a blind replace used to delete
+   * the just-written reply off-screen ("I said hi, it replied, then it all
+   * reset"). Server rows are authoritative for shared ids EXCEPT when the
+   * local copy is visibly richer (longer content / more tool calls), and
+   * local-only rows are always kept.
+   */
+  function mergeServerMessages(local: StoredMessage[], server: StoredMessage[]): StoredMessage[] {
+    const byId = new Map<string, StoredMessage>();
+    for (const m of server) byId.set(m.id, m);
+    for (const m of local) {
+      const s = byId.get(m.id);
+      if (!s) {
+        byId.set(m.id, m);
+        continue;
+      }
+      const localRicher =
+        m.content.length > s.content.length ||
+        (m.toolCalls?.length ?? 0) > (s.toolCalls?.length ?? 0) ||
+        (!s.thinking && !!m.thinking);
+      byId.set(m.id, localRicher ? { ...s, ...m } : s);
+    }
+    return [...byId.values()].sort((a, b) =>
+      a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0,
+    );
+  }
+
+  /**
    * Fetches the authoritative conversation detail and applies it if still active.
    * `resetOnFail` (boot-restore path): a dead/foreign conversation id (e.g. a
    * localStorage id left by a DIFFERENT account that signed in on this browser)
    * must reset the runtime to a fresh new-chat instead of leaving a poisoned
    * conversationIdRef that makes POST /api/chat 404 forever.
+   * `merge` (post-run refresh): union with the local thread instead of
+   * replacing it, so a lagging server snapshot can never wipe the reply the
+   * user just watched stream in.
    */
   const refetchDetail = useCallback(
-    async (id: string, opts?: { resetOnFail?: boolean }) => {
+    async (id: string, opts?: { resetOnFail?: boolean; merge?: boolean }) => {
       try {
         const detail = await queryClient.fetchQuery({
           queryKey: ["conversation", id],
@@ -219,7 +251,9 @@ export function useAgentRuntime() {
           },
         });
         if (conversationIdRef.current === id) {
-          setMessages(detail.messages ?? []);
+          setMessages((prev) =>
+            opts?.merge ? mergeServerMessages(prev, detail.messages ?? []) : (detail.messages ?? []),
+          );
           setTitle(detail.title);
         }
         return detail;
@@ -554,7 +588,9 @@ export function useAgentRuntime() {
                 void useUsageStore.getState().load();
                 if (convId) {
                   void queryClient.invalidateQueries({ queryKey: ["conversations"] });
-                  void refetchDetail(convId);
+                  // Merge-mode refresh: the server copy may lag the stream on a
+                  // cold multi-instance deploy — never let it wipe the reply.
+                  void refetchDetail(convId, { merge: true });
                 }
               },
           };

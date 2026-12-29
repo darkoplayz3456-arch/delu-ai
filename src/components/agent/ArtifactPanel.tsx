@@ -25,6 +25,7 @@ import {
   FileText,
   Film,
   Folder,
+  FolderInput,
   FolderOpen,
   FolderPlus,
   Globe,
@@ -611,19 +612,20 @@ function ZipNodeRow({
   }
 
   const loading = loadingPath === node.path;
+  const previewable = node.isText || IMAGE_ENTRY_EXTS.has(entryExt(node.path)) || MEDIA_ENTRY_EXTS.has(entryExt(node.path));
   return (
     <button
       type="button"
-      disabled={!node.isText || loading}
+      disabled={loading}
       onClick={() => onOpenEntry(node.path)}
       className={cn(
         "flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors",
-        node.isText
+        previewable
           ? "hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           : "cursor-default text-muted-foreground",
       )}
       style={{ paddingLeft: `${depth * 14 + 22}px` }}
-      aria-label={node.isText ? `Preview ${node.name}` : `${node.name} (no preview)`}
+      aria-label={previewable ? `Preview ${node.name}` : node.name}
     >
       {loading ? (
         <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" aria-hidden />
@@ -640,19 +642,235 @@ function ZipNodeRow({
 
 type UploadPreviewState =
   | { type: "none" }
-  | { type: "image"; attachment: AttachmentRef }
-  | { type: "text"; title: string; content: string; truncated: boolean };
+  | { type: "image"; src: string; name: string }
+  | { type: "text"; title: string; content: string; truncated: boolean; fileId?: string; isEntry?: boolean }
+  | { type: "binary"; title: string; meta: string; fileId: string; isEntry?: boolean };
+
+const IMAGE_ENTRY_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico"]);
+const MEDIA_ENTRY_EXTS = new Set(["mp4", "webm", "mov", "mkv", "mp3", "wav", "ogg", "m4a", "flac", "aac"]);
+
+function entryExt(path: string): string {
+  const base = path.split("/").pop() ?? path;
+  const parts = base.split(".");
+  return parts.length > 1 ? parts.pop()!.toLowerCase() : "";
+}
+
+// ---------------------------------------------------------------------------
+// Lazy archive browser — big zips/tarballs are NEVER extracted at upload.
+// The listing comes from /api/files/<id>/zip-list (central directory only for
+// zips, streaming header walk for tar.gz — no extraction, ms-fast on 200MB
+// archives). Text entries preview via the server-capped endpoint, binary
+// entries download through the raw route. The listing is fetched once and
+// cached in component state; long pages render with "Load more" paging.
+// ---------------------------------------------------------------------------
+
+interface ZipListingEntry {
+  path: string;
+  sizeBytes: number;
+  compressedSize: number;
+  isDir: boolean;
+}
+
+interface ZipListing {
+  ok?: boolean;
+  format?: string;
+  entries: ZipListingEntry[];
+  entryCount?: number;
+  fileCount?: number;
+  dirCount?: number;
+  totalUncompressedBytes?: number;
+  totalCompressedBytes?: number;
+  archiveBytes?: number;
+  maxEntries?: number;
+  truncated?: boolean;
+  error?: string;
+}
+
+const ZIP_BROWSER_PAGE_SIZE = 300;
+
+function ZipBrowser({
+  fileId,
+  archiveBytes,
+  onOpenEntry,
+  loadingEntry,
+}: {
+  fileId: string;
+  archiveBytes: number;
+  onOpenEntry: (path: string) => void;
+  loadingEntry: string | null;
+}) {
+  const [listing, setListing] = useState<ZipListing | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState("");
+  const [visible, setVisible] = useState(ZIP_BROWSER_PAGE_SIZE);
+
+  // Fetch the listing ONCE per archive — cached in state while mounted.
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/files/${fileId}/zip-list`);
+      const data = (await res.json().catch(() => null)) as (ZipListing & { error?: string }) | null;
+      if (!res.ok || !data) throw new Error(data?.error || "Could not list the archive");
+      setListing(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not list the archive");
+    } finally {
+      setLoading(false);
+    }
+  }, [fileId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const q = query.trim().toLowerCase();
+  const filtered = useMemo(() => {
+    const all = listing?.entries ?? [];
+    if (!q) return all;
+    return all.filter((e) => e.path.toLowerCase().includes(q));
+  }, [listing, q]);
+
+  const shown = filtered.slice(0, visible);
+  const remaining = filtered.length - shown.length;
+  const totalFiles = listing?.fileCount ?? listing?.entryCount;
+  const uncompressed = listing?.totalUncompressedBytes;
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+        <label className="relative min-w-[160px] flex-1">
+          <span className="sr-only">Search archive entries</span>
+          <Search
+            className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
+          <Input
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setVisible(ZIP_BROWSER_PAGE_SIZE);
+            }}
+            placeholder="Search entries…"
+            className="h-8 pl-7 text-xs"
+            aria-label="Search archive entries"
+          />
+        </label>
+        <span className="text-[11px] text-muted-foreground">
+          {listing
+            ? `${filtered.length === listing.entries.length ? "" : `${filtered.length} of `}${listing.entryCount ?? listing.entries.length} entr${(listing.entryCount ?? listing.entries.length) === 1 ? "y" : "ies"}${typeof totalFiles === "number" ? ` · ${totalFiles} files` : ""}${typeof uncompressed === "number" ? ` · ${formatBytes(uncompressed)} uncompressed` : ""} · archive ${formatBytes(archiveBytes)}`
+            : "…"}
+        </span>
+      </div>
+
+      {loading && (
+        <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
+          <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
+          Reading archive index…
+        </div>
+      )}
+
+      {!loading && error && (
+        <div className="flex flex-col items-center gap-2 py-6 text-center">
+          <p className="text-xs text-muted-foreground">{error}</p>
+          <Button size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => void load()}>
+            <RefreshCw className="size-3" aria-hidden />
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {!loading && !error && (
+        <>
+          {listing?.truncated && (
+            <p className="border-b bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground">
+              Showing the first {(listing.maxEntries ?? 2000).toLocaleString()} of{" "}
+              {(listing.entryCount ?? 0).toLocaleString()} entries — use search to find a file.
+            </p>
+          )}
+          <div className="max-h-96 overflow-y-auto py-1" role="list" aria-label="Archive entries">
+            {shown.map((e) => {
+              if (e.isDir) {
+                return (
+                  <div
+                    key={`d:${e.path}`}
+                    role="listitem"
+                    className="flex items-center gap-1.5 px-3 py-1 text-sm text-muted-foreground"
+                  >
+                    <Folder className="size-3.5 shrink-0 text-primary/70" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate">{e.path}</span>
+                    <span className="shrink-0 text-[11px]">folder</span>
+                  </div>
+                );
+              }
+              const isLoading = loadingEntry === e.path;
+              return (
+                <button
+                  key={e.path}
+                  type="button"
+                  role="listitem"
+                  disabled={isLoading}
+                  onClick={() => onOpenEntry(e.path)}
+                  className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label={`Open ${e.path}`}
+                >
+                  {isLoading ? (
+                    <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" aria-hidden />
+                  ) : (
+                    <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                  )}
+                  <span className="min-w-0 flex-1 truncate">{e.path}</span>
+                  <span className="shrink-0 text-[11px] text-muted-foreground">
+                    {formatBytes(e.sizeBytes)}
+                  </span>
+                </button>
+              );
+            })}
+            {!shown.length && (
+              <p className="px-3 py-6 text-center text-xs text-muted-foreground">
+                No entries match “{query}”.
+              </p>
+            )}
+          </div>
+          {remaining > 0 && (
+            <div className="border-t px-3 py-2">
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 w-full text-[11px]"
+                onClick={() => setVisible((v) => v + ZIP_BROWSER_PAGE_SIZE)}
+                aria-label={`Load ${Math.min(remaining, ZIP_BROWSER_PAGE_SIZE)} more entries`}
+              >
+                Load more ({remaining.toLocaleString()} remaining)
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 function ZipArchiveCard({
   attachment,
   loadingEntry,
   onOpenEntry,
+  onImport,
+  importing,
 }: {
   attachment: AttachmentRef;
   loadingEntry: string | null;
   onOpenEntry: (path: string) => void;
+  onImport?: () => void;
+  importing?: boolean;
 }) {
-  const tree = useMemo(() => buildZipTree(attachment.entries ?? []), [attachment]);
+  // Legacy small archives carry a pre-built entry tree; large lazy archives
+  // (uploads ≥ this fix) keep entries empty and browse via /zip-list instead.
+  const storedEntries = useMemo(() => attachment.entries ?? [], [attachment]);
+  const tree = useMemo(() => buildZipTree(storedEntries), [storedEntries]);
+  const notes = (attachment as AttachmentRef & { notes?: string[] }).notes ?? [];
+  const countLabel = storedEntries.length || attachment.entryCount;
   return (
     <div className="rounded-lg border">
       <div className="flex items-center gap-2 border-b bg-muted/50 px-3 py-2">
@@ -661,39 +879,91 @@ function ZipArchiveCard({
           {attachment.name}
         </span>
         <Badge variant="secondary" className="text-[11px]">
-          {attachment.entries?.length ?? 0} entries
+          {typeof countLabel === "number" ? `${countLabel} entries` : "archive"}
         </Badge>
+        {onImport && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 gap-1.5 px-2 text-[11px]"
+            disabled={importing}
+            onClick={onImport}
+            aria-label="Import archive into the workspace"
+          >
+            {importing ? (
+              <Loader2 className="size-3 animate-spin" aria-hidden />
+            ) : (
+              <FolderInput className="size-3" aria-hidden />
+            )}
+            {importing ? "Importing…" : "Import to workspace"}
+          </Button>
+        )}
       </div>
-      <div className="py-1">
-        {tree.map((node) => (
-          <ZipNodeRow
-            key={node.path}
-            node={node}
-            depth={0}
-            fileId={attachment.fileId}
-            onOpenEntry={onOpenEntry}
-            loadingPath={loadingEntry}
-          />
-        ))}
-      </div>
+      {notes.length > 0 && (
+        <div className="border-b bg-muted/30 px-3 py-1.5">
+          {notes.map((n, i) => (
+            <p key={i} className="truncate text-[11px] text-muted-foreground">{n}</p>
+          ))}
+        </div>
+      )}
+      {storedEntries.length > 0 ? (
+        <div className="max-h-72 overflow-y-auto py-1">
+          {tree.map((node) => (
+            <ZipNodeRow
+              key={node.path}
+              node={node}
+              depth={0}
+              fileId={attachment.fileId}
+              onOpenEntry={onOpenEntry}
+              loadingPath={loadingEntry}
+            />
+          ))}
+        </div>
+      ) : (
+        <ZipBrowser
+          fileId={attachment.fileId}
+          archiveBytes={attachment.size}
+          onOpenEntry={onOpenEntry}
+          loadingEntry={loadingEntry}
+        />
+      )}
     </div>
   );
 }
 
-function SessionUploads({ uploads }: { uploads: AttachmentRef[] }) {
+function SessionUploads({ uploads, onImported }: { uploads: AttachmentRef[]; onImported?: () => void }) {
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<UploadPreviewState>({ type: "none" });
   const [loadingEntry, setLoadingEntry] = useState<string | null>(null);
+  const [importingId, setImportingId] = useState<string | null>(null);
 
+  // Zip entry preview — images open inline, text uses the server-truncated
+  // preview endpoint, anything else offers a download. A big entry (up to
+  // 128MB) never floods the browser tab.
   const openEntry = useCallback(async (fileId: string, entry: string, name: string) => {
     setLoadingEntry(entry);
+    const e = entryExt(entry);
     try {
+      if (IMAGE_ENTRY_EXTS.has(e)) {
+        const res = await fetch(`/api/files/${fileId}/raw?entry=${encodeURIComponent(entry)}`);
+        if (!res.ok) throw new Error(`Could not read ${name}`);
+        const blob = await res.blob();
+        const src = URL.createObjectURL(blob);
+        setPreview({ type: "image", src, name });
+        return;
+      }
       const res = await fetch(
-        `/api/files/${fileId}/raw?entry=${encodeURIComponent(entry)}`,
+        `/api/files/${fileId}/raw?entry=${encodeURIComponent(entry)}&preview=1`,
       );
-      if (!res.ok) throw new Error(`Could not read ${name}`);
-      const text = await res.text();
-      setPreview({ type: "text", title: name, content: text, truncated: false });
+      const data = (await res.json().catch(() => null)) as
+        | { ok?: boolean; text?: string; truncated?: boolean; binary?: boolean; meta?: string; size?: number }
+        | null;
+      if (!res.ok || !data) throw new Error(`Could not read ${name}`);
+      if (data.binary) {
+        setPreview({ type: "binary", title: name, meta: data.meta ?? "Binary file", fileId, isEntry: true });
+      } else {
+        setPreview({ type: "text", title: name, content: data.text ?? "", truncated: Boolean(data.truncated), fileId, isEntry: true });
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Preview failed");
     } finally {
@@ -712,6 +982,7 @@ function SessionUploads({ uploads }: { uploads: AttachmentRef[] }) {
         title: att.name,
         content: text,
         truncated: text.length > 200_000,
+        fileId: att.fileId,
       });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Preview failed");
@@ -719,6 +990,31 @@ function SessionUploads({ uploads }: { uploads: AttachmentRef[] }) {
       setLoadingEntry(null);
     }
   }, []);
+
+  // ZIP → workspace import: extracts the whole archive into the VM so the
+  // builder can edit and host it.
+  const importZip = useCallback(async (att: AttachmentRef) => {
+    setImportingId(att.fileId);
+    try {
+      const res = await fetch("/api/vm/files", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ importZip: att.fileId, targetDir: "" }),
+      });
+      const data = (await res.json().catch(() => null)) as
+        | { ok?: boolean; imported?: number; skipped?: number; bytes?: number; error?: string; notes?: string[] }
+        | null;
+      if (!res.ok || !data?.ok) throw new Error(data?.error ?? "Import failed");
+      toast.success(
+        `Imported ${data.imported ?? 0} file${(data.imported ?? 0) === 1 ? "" : "s"} into the workspace${data.skipped ? ` · ${data.skipped} skipped` : ""}`,
+      );
+      onImported?.();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Import failed");
+    } finally {
+      setImportingId(null);
+    }
+  }, [onImported]);
 
   if (!uploads.length) return null;
 
@@ -730,19 +1026,22 @@ function SessionUploads({ uploads }: { uploads: AttachmentRef[] }) {
             variant="ghost"
             size="icon"
             className="size-7"
-            onClick={() => setPreview({ type: "none" })}
+            onClick={() => {
+              if (preview.src.startsWith("blob:")) URL.revokeObjectURL(preview.src);
+              setPreview({ type: "none" });
+            }}
             aria-label="Back to files"
           >
             <ArrowLeft className="size-4" aria-hidden />
           </Button>
           <p className="min-w-0 truncate text-sm font-medium">
-            {preview.attachment.name}
+            {preview.name}
           </p>
         </div>
         <div className="flex justify-center p-3">
           <img
-            src={`/api/files/${preview.attachment.fileId}/raw`}
-            alt={preview.attachment.name}
+            src={preview.src}
+            alt={preview.name}
             className="max-h-[50dvh] w-auto max-w-full rounded-lg object-contain"
           />
         </div>
@@ -764,10 +1063,56 @@ function SessionUploads({ uploads }: { uploads: AttachmentRef[] }) {
             <ArrowLeft className="size-4" aria-hidden />
           </Button>
           <p className="min-w-0 truncate font-mono text-sm">{preview.title}</p>
+          {preview.fileId && (
+            <a
+              href={`/api/files/${preview.fileId}/raw${preview.isEntry ? `?entry=${encodeURIComponent(preview.title)}` : ""}&download=1`}
+              className="ml-auto flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              download={preview.title}
+              aria-label="Download this file"
+            >
+              <Download className="size-3.5" aria-hidden />
+            </a>
+          )}
         </div>
+        {preview.truncated && (
+          <p className="border-b bg-muted/40 px-3 py-1 text-[11px] text-muted-foreground">
+            Preview truncated — showing the first 400KB. Download for the full file.
+          </p>
+        )}
         <pre className="max-h-80 overflow-auto p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
           {preview.content || "(empty file)"}
         </pre>
+      </div>
+    );
+  }
+
+  if (preview.type === "binary") {
+    return (
+      <div className="flex min-h-[300px] flex-col rounded-lg border">
+        <div className="flex items-center gap-2 border-b px-2 py-1.5">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            onClick={() => setPreview({ type: "none" })}
+            aria-label="Back to files"
+          >
+            <ArrowLeft className="size-4" aria-hidden />
+          </Button>
+          <p className="min-w-0 truncate font-mono text-sm">{preview.title}</p>
+        </div>
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+          <Archive className="size-8 text-muted-foreground" aria-hidden />
+          <p className="text-sm text-muted-foreground">{preview.meta}</p>
+          <a
+            href={`/api/files/${preview.fileId}/raw${preview.isEntry ? `?entry=${encodeURIComponent(preview.title)}` : ""}&download=1`}
+            download={preview.title}
+            className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-accent"
+          >
+            <Download className="size-3.5" aria-hidden />
+            Download file
+          </a>
+        </div>
       </div>
     );
   }
@@ -794,7 +1139,7 @@ function SessionUploads({ uploads }: { uploads: AttachmentRef[] }) {
                   <button
                     key={att.fileId}
                     type="button"
-                    onClick={() => setPreview({ type: "image", attachment: att })}
+                    onClick={() => setPreview({ type: "image", src: `/api/files/${att.fileId}/raw`, name: att.name })}
                     className="group block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     aria-label={`Preview image ${att.name}`}
                   >
@@ -817,6 +1162,8 @@ function SessionUploads({ uploads }: { uploads: AttachmentRef[] }) {
                     attachment={att}
                     loadingEntry={loadingEntry}
                     onOpenEntry={(path) => void openEntry(att.fileId, path, path)}
+                    onImport={() => void importZip(att)}
+                    importing={importingId === att.fileId}
                   />
                 );
               }
@@ -1830,6 +2177,43 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
         for (const file of Array.from(files).slice(0, 20)) {
           const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
           const target = rel.replace(/^\/+/, "").replace(/\.\.\//g, "");
+
+          // .zip uploads go through the archive pipeline: stored + streamed to
+          // disk server-side, then extracted straight into the workspace.
+          if (/\.zip$/i.test(file.name)) {
+            try {
+              const form = new FormData();
+              form.append("file", file);
+              const up = await fetch("/api/files/upload", {
+                method: "POST",
+                headers: authHeaders(),
+                body: form,
+              });
+              const upData = (await up.json().catch(() => null)) as
+                | { attachment?: { fileId?: string }; error?: string }
+                | null;
+              if (!up.ok || !upData?.attachment?.fileId) {
+                throw new Error(upData?.error ?? "Upload failed");
+              }
+              const imp = await fetch("/api/vm/files", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...authHeaders() },
+                body: JSON.stringify({ importZip: upData.attachment.fileId, targetDir: "" }),
+              });
+              const impData = (await imp.json().catch(() => null)) as
+                | { ok?: boolean; imported?: number; skipped?: number; error?: string }
+                | null;
+              if (!imp.ok || !impData?.ok) throw new Error(impData?.error ?? "Import failed");
+              okCount += impData.imported ?? 0;
+              toast.success(
+                `Extracted ${impData.imported ?? 0} file${(impData.imported ?? 0) === 1 ? "" : "s"} from ${file.name} into the workspace`,
+              );
+            } catch (zipErr) {
+              toast.error(zipErr instanceof Error ? zipErr.message : `${file.name}: import failed`);
+            }
+            continue;
+          }
+
           const isText =
             file.size <= 200 * 1024 &&
             (/^text\//.test(file.type) || /\.(txt|md|json|js|jsx|ts|tsx|css|html|xml|yml|yaml|csv|sh|py|c|h|cpp|java|kt|rs|go|toml|ini|env|cfg|log|sql|svg)$/i.test(file.name));
@@ -2069,7 +2453,7 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
             <ScrollArea className="min-h-0 flex-1">
               <div className="p-1.5">
                 {loadingState ?? (search.trim() ? searchResultsList : treeList)}
-                <SessionUploads uploads={attachments} />
+                <SessionUploads uploads={attachments} onImported={() => { bumpWorkspaceVersion(); void loadTree(); }} />
               </div>
             </ScrollArea>
           </div>
@@ -2163,7 +2547,7 @@ function FilesTab({ attachments }: { attachments: AttachmentRef[] }) {
         <ScrollArea className="min-h-0 flex-1">
           <div className="p-1.5">
             {loadingState ?? emptyState ?? (search.trim() ? searchResultsList : treeList)}
-            <SessionUploads uploads={attachments} />
+            <SessionUploads uploads={attachments} onImported={() => { bumpWorkspaceVersion(); void loadTree(); }} />
           </div>
         </ScrollArea>
       )}

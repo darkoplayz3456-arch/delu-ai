@@ -8,10 +8,14 @@ import {
   Check,
   CheckCircle2,
   ExternalLink,
+  Github,
+  Link2,
   Loader2,
+  Mail,
   Plug,
   RefreshCw,
   Search,
+  Unplug,
   icons,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -40,6 +44,7 @@ interface PluginField {
   label: string;
   placeholder?: string;
   secret?: boolean;
+  connector?: "google" | "github";
 }
 
 interface PluginAction {
@@ -56,6 +61,7 @@ interface PluginCatalogItem {
   icon: string;
   docsUrl: string;
   keyless: boolean;
+  connector?: "google" | "github";
   fields: PluginField[];
   actions: PluginAction[];
 }
@@ -66,6 +72,58 @@ interface PluginConfiguredEntry {
 }
 
 type BusyAction = "save" | "disable" | "remove" | null;
+
+// ---------------------------------------------------------------------------
+// Connected accounts (one-click OAuth — zero secrets to paste)
+// ---------------------------------------------------------------------------
+
+type ConnectorProviderId = "google" | "github";
+
+interface ConnectorAccount {
+  provider: string;
+  connected: boolean;
+  label?: string | null;
+  scopes?: string | null;
+  createdAt?: string;
+}
+
+/** The deployment's OAuth apps hold the secrets; these are the user-facing cards. */
+const CONNECTOR_PROVIDER_META: Record<
+  ConnectorProviderId,
+  { name: string; blurb: string; scopeNote: string }
+> = {
+  google: {
+    name: "Google / Gmail",
+    blurb: "Gmail, Calendar, Drive & Sheets for the agent",
+    scopeNote: "gmail.readonly · gmail.send · calendar.readonly · userinfo.email",
+  },
+  github: {
+    name: "GitHub",
+    blurb: "Repos, issues, PRs and gists via the GitHub plugin",
+    scopeNote: "repo · read:user",
+  },
+};
+
+/** Plugin ids the executor can power from a connected account (mirrors connectorProviderForPlugin). */
+const CONNECTOR_BY_PLUGIN: Record<string, ConnectorProviderId> = {
+  github: "github",
+  gmail: "google",
+  google_calendar: "google",
+  google_drive: "google",
+  google_sheets: "google",
+};
+
+function connectorForPlugin(
+  plugin: { id: string; connector?: "google" | "github" },
+): ConnectorProviderId | null {
+  return plugin.connector ?? CONNECTOR_BY_PLUGIN[plugin.id] ?? null;
+}
+
+/** Provider card icon (lucide) for a connector provider. */
+function ConnectorIcon({ provider, className }: { provider: ConnectorProviderId; className?: string }) {
+  const Icon = provider === "github" ? Github : Mail;
+  return <Icon className={className} aria-hidden />;
+}
 
 /** Resolve a catalog icon name ("Github", "Slack"…) to a lucide icon with a safe fallback. */
 function PluginIcon({ name, className }: { name: string; className?: string }) {
@@ -84,6 +142,11 @@ export function PluginsView() {
 
   const [catalog, setCatalog] = useState<PluginCatalogItem[] | null>(null);
   const [configured, setConfigured] = useState<Record<string, PluginConfiguredEntry>>({});
+  const [connectors, setConnectors] = useState<{
+    accounts: ConnectorAccount[];
+    configured: Record<ConnectorProviderId, boolean>;
+  } | null>(null);
+  const [connectorBusy, setConnectorBusy] = useState<ConnectorProviderId | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -98,14 +161,26 @@ export function PluginsView() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/plugins", { cache: "no-store" });
-      if (!res.ok) throw new Error(`Could not load plugins (HTTP ${res.status})`);
-      const data = (await res.json()) as {
+      const [pluginsRes, connectorsRes] = await Promise.all([
+        fetch("/api/plugins", { cache: "no-store" }),
+        fetch("/api/connectors", { cache: "no-store" }).catch(() => null),
+      ]);
+      if (!pluginsRes.ok) throw new Error(`Could not load plugins (HTTP ${pluginsRes.status})`);
+      const data = (await pluginsRes.json()) as {
         catalog: PluginCatalogItem[];
         configured: Record<string, PluginConfiguredEntry>;
       };
       setCatalog(data.catalog ?? []);
       setConfigured(data.configured ?? {});
+      if (connectorsRes && connectorsRes.ok) {
+        const cData = (await connectorsRes.json()) as {
+          accounts: ConnectorAccount[];
+          configured: Record<ConnectorProviderId, boolean>;
+        };
+        setConnectors({ accounts: cData.accounts ?? [], configured: cData.configured ?? { google: false, github: false } });
+      } else {
+        setConnectors({ accounts: [], configured: { google: false, github: false } });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load plugins");
     } finally {
@@ -154,6 +229,36 @@ export function PluginsView() {
 
   const configuredCount = useMemo(() => Object.keys(configured).length, [configured]);
 
+  const connectedByProvider = useMemo(() => {
+    const map = new Map<string, ConnectorAccount>();
+    for (const acc of connectors?.accounts ?? []) {
+      if (acc.connected) map.set(acc.provider, acc);
+    }
+    return map;
+  }, [connectors]);
+
+  const connectedProviderForPlugin = (p: PluginCatalogItem): ConnectorProviderId | null => {
+    const provider = connectorForPlugin(p);
+    return provider && connectedByProvider.has(provider) ? provider : null;
+  };
+
+  const disconnectProvider = async (provider: ConnectorProviderId) => {
+    setConnectorBusy(provider);
+    try {
+      const res = await fetch(`/api/connectors/${provider}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(data?.error ?? "Could not disconnect account");
+      }
+      toast.success(`${CONNECTOR_PROVIDER_META[provider].name} disconnected — tokens removed`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not disconnect account");
+    } finally {
+      setConnectorBusy(null);
+    }
+  };
+
   const openDetail = (p: PluginCatalogItem) => {
     setSelectedId(p.id);
     setDraft({});
@@ -182,8 +287,8 @@ export function PluginsView() {
               .map((f) => [f.name, (draft[f.name] ?? "").trim()] as const)
               .filter(([, v]) => v !== ""),
           );
-      if (!plugin.keyless && Object.keys(keys).length === 0) {
-        toast.error(`${plugin.name} needs at least one key — paste it and try again`);
+      if (!plugin.keyless && Object.keys(keys).length === 0 && !connectedProviderForPlugin(plugin)) {
+        toast.error(`${plugin.name} needs at least one key — paste it, or connect the account above and skip keys entirely`);
         return;
       }
       const res = await fetch("/api/plugins", {
@@ -338,6 +443,19 @@ export function PluginsView() {
                           API key
                         </Badge>
                       )}
+                      {connectorForPlugin(plugin) && (
+                        <Badge
+                          variant="outline"
+                          className={cn(
+                            "px-1.5 py-0 text-[10px]",
+                            connectedProviderForPlugin(plugin)
+                              ? "border-emerald-500/40 text-emerald-500"
+                              : "text-muted-foreground",
+                          )}
+                        >
+                          {connectedProviderForPlugin(plugin) ? "Use connected account" : "OAuth"}
+                        </Badge>
+                      )}
                       {connectionBadge(plugin.id)}
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">{plugin.description}</p>
@@ -383,6 +501,25 @@ export function PluginsView() {
                   className="rounded-xl border bg-card p-3"
                 >
                   <p className="text-xs font-medium">Authentication</p>
+                  {connectorForPlugin(plugin) && (
+                    <p className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground">
+                      <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-emerald-500" aria-hidden />
+                      {connectedProviderForPlugin(plugin) ? (
+                        <span>
+                          Using your connected{" "}
+                          {CONNECTOR_PROVIDER_META[connectorForPlugin(plugin)!].name} account — no token
+                          needed. A pasted key below would override it.
+                        </span>
+                      ) : (
+                        <span>
+                          Nothing to paste: connect your{" "}
+                          {CONNECTOR_PROVIDER_META[connectorForPlugin(plugin)!].name} account once in
+                          Connected accounts above (OAuth) and this plugin works instantly. A pasted
+                          key is optional.
+                        </span>
+                      )}
+                    </p>
+                  )}
                   {plugin.keyless ? (
                     <p className="mt-2 flex items-center gap-1.5 text-xs text-emerald-500">
                       <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
@@ -444,6 +581,94 @@ export function PluginsView() {
         ) : (
           // ------------------------ Catalog / list view ------------------------
           <>
+            {/* -------- Connected accounts: one-click OAuth, zero secrets -------- */}
+            <motion.section
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ ...springSnappy, delay: 0.02 }}
+              aria-label="Connected accounts"
+              className="rounded-xl border bg-muted/30 p-3"
+            >
+              <p className="text-xs font-semibold">Connected accounts</p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                One-click OAuth — K K Cloud holds the app secrets, you never paste a token.
+              </p>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                {(Object.keys(CONNECTOR_PROVIDER_META) as ConnectorProviderId[]).map((pid) => {
+                  const meta = CONNECTOR_PROVIDER_META[pid];
+                  const acc = connectedByProvider.get(pid);
+                  const isConfigured = connectors?.configured?.[pid] ?? false;
+                  return (
+                    <div
+                      key={pid}
+                      className="rounded-lg border bg-card p-3"
+                    >
+                      <div className="flex items-start gap-3">
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+                          <ConnectorIcon provider={pid} className="size-4.5 text-primary" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="flex items-center gap-1.5 text-sm font-medium">
+                            {meta.name}
+                            {acc && (
+                              <Badge
+                                variant="outline"
+                                className="border-emerald-500/40 px-1.5 py-0 text-[10px] text-emerald-500"
+                              >
+                                <Check className="size-3" aria-hidden />
+                                Connected
+                              </Badge>
+                            )}
+                          </p>
+                          <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                            {acc ? `Connected as ${acc.label ?? "your account"}` : meta.blurb}
+                          </p>
+                          <p className="mt-0.5 truncate text-[10px] text-muted-foreground/70">
+                            {meta.scopeNote}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-2.5">
+                        {acc ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8"
+                            onClick={() => void disconnectProvider(pid)}
+                            disabled={connectorBusy !== null}
+                          >
+                            {connectorBusy === pid ? (
+                              <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                            ) : (
+                              <Unplug className="size-3.5" aria-hidden />
+                            )}
+                            Disconnect
+                          </Button>
+                        ) : isConfigured ? (
+                          <Button asChild size="sm" className="h-8">
+                            <a href={`/api/connectors/${pid}/start`}>
+                              <Link2 className="size-3.5" aria-hidden />
+                              Connect {meta.name}
+                            </a>
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8"
+                            disabled
+                            title="This deployment has no OAuth app for this provider yet"
+                          >
+                            Not configured on this deployment
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </motion.section>
+
             <GlowRing active={searchFocused}>
               <div className="relative">
                 <Search
@@ -615,6 +840,19 @@ export function PluginsView() {
                               ) : (
                                 <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
                                   API key
+                                </Badge>
+                              )}
+                              {connectorForPlugin(p) && (
+                                <Badge
+                                  variant="outline"
+                                  className={cn(
+                                    "shrink-0 px-1.5 py-0 text-[10px]",
+                                    connectedProviderForPlugin(p)
+                                      ? "border-emerald-500/40 text-emerald-500"
+                                      : "text-muted-foreground",
+                                  )}
+                                >
+                                  {connectedProviderForPlugin(p) ? "Use connected account" : "OAuth"}
                                 </Badge>
                               )}
                             </span>

@@ -5,33 +5,58 @@
  *
  * AI Website Builder positioning: "Describe it. Watch it build. Publish it live."
  * Design language: quiet monochrome, product-grade register — 1px borders,
- * generous whitespace, serif hero, CSS-first motion.
+ * generous whitespace, serif hero, choreographed enter.
  *
  * Performance contract:
- *  - framer-motion is used ONLY for one-shot mount reveals and whileInView
- *    section reveals with `once: true`; everything else is CSS.
+ *  - framer-motion drives the one-shot hero choreography (variant stagger)
+ *    and whileInView section reveals with `once: true`; everything else is CSS.
+ *  - Ambient field = 3 blurred orbs whose blur is a STATIC raster (never
+ *    animated) drifting via transform-only keyframes, plus a desktop-only
+ *    mouse spotlight moved purely via transform (useSpotlight). No
+ *    backdrop-blur, no animated filters, no moving box-shadows.
  *  - The model marquee is pure CSS (transform-only keyframes), pauses on
  *    hover, and is static on touch devices / reduced-motion.
- *  - No blur filters, no moving box-shadows, no backdrop-blur anywhere.
+ *  - Hover lifts (kk-lift) and press squish (kk-press) are CSS, gated to
+ *    fine pointers / reduced-motion respectively — touch scrolling stays
+ *    untouched.
  */
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
 import {
   ArrowRight,
+  Brain,
   Check,
+  Code2,
   Cpu,
   Globe,
+  Github,
+  Image as ImageIcon,
   MonitorSmartphone,
   ShieldCheck,
   Smartphone,
   TerminalSquare,
+  Video,
   Wand2,
   Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { EASE, LiveDot, touchPress, useMotionAllowed } from "@/lib/motion";
+import {
+  choreo,
+  EASE,
+  fadeUp,
+  fadeIn,
+  heroLine,
+  heroSurface,
+  LiveDot,
+  MouseSpotlight,
+  popIn,
+  staggerContainer,
+  touchPress,
+  useMotionAllowed,
+  usePressGestures,
+} from "@/lib/motion";
 import { PLANS } from "@/lib/usage-constants";
 
 /* ------------------------------------------------------------------ */
@@ -42,21 +67,6 @@ import { PLANS } from "@/lib/usage-constants";
 const FOCUS =
   "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:border-ring";
 
-/** One-shot mount reveal (hero). Skipped entirely under reduced motion. */
-function Rise({ children, delay = 0, className }: { children: ReactNode; delay?: number; className?: string }) {
-  const allowed = useMotionAllowed();
-  return (
-    <motion.div
-      className={className}
-      initial={allowed ? { opacity: 0, y: 16 } : false}
-      animate={allowed ? { opacity: 1, y: 0 } : undefined}
-      transition={{ duration: 0.55, ease: EASE, delay }}
-    >
-      {children}
-    </motion.div>
-  );
-}
-
 /** Scroll-triggered section reveal. `once: true`, static under reduced motion. */
 function Reveal({ children, delay = 0, className }: { children: ReactNode; delay?: number; className?: string }) {
   const allowed = useMotionAllowed();
@@ -66,7 +76,7 @@ function Reveal({ children, delay = 0, className }: { children: ReactNode; delay
       className={className}
       initial={{ opacity: 0, y: 20 }}
       whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-40px" }}
+      viewport={{ once: true, margin: "-80px" }}
       transition={{ duration: 0.55, ease: EASE, delay }}
     >
       {children}
@@ -83,6 +93,49 @@ const PROMPT_IDEAS = [
   "A bakery site with online orders…",
   "A SaaS landing page with pricing…",
   "A gym landing page with class schedule…",
+];
+
+/** Hero headline — three lines, each revealed through an overflow mask. */
+const HERO_LINES = ["Describe it.", "Watch it build.", "Publish it live."];
+
+/** Quick-start chips under the composer (spring-staggered). */
+const CHIP_IDEAS = ["Portfolio", "Bakery site", "SaaS landing", "Gym schedule"];
+
+/** Trust row closing the hero cascade. */
+const SOCIAL_PROOF = ["Free million-token models", "No credit card", "Live URL in seconds"];
+
+/** Compact capabilities strip — the "and so much more" of the builder. */
+const CAPABILITIES: { icon: typeof Globe; title: string; body: string }[] = [
+  {
+    icon: ImageIcon,
+    title: "AI image generation",
+    body: "Hero art and product shots generated inside the build.",
+  },
+  {
+    icon: Video,
+    title: "Video tools",
+    body: "Embed, trim and caption footage right on the page.",
+  },
+  {
+    icon: Globe,
+    title: "Live web hosting",
+    body: "Every build ships with a real .vercel.app URL.",
+  },
+  {
+    icon: Github,
+    title: "GitHub + Gmail connectors",
+    body: "Pull content straight from your repos and inbox.",
+  },
+  {
+    icon: Code2,
+    title: "Code sandbox",
+    body: "Run real snippets in an isolated playground as you build.",
+  },
+  {
+    icon: Brain,
+    title: "Memory",
+    body: "Your stack and preferences carried across sessions.",
+  },
 ];
 
 const MODELS = [
@@ -239,6 +292,8 @@ function TopNav({ onEnter, onNav }: { onEnter: () => void; onNav: (id: string) =
 
 function PromptTeaser({ onEnter }: { onEnter: () => void }) {
   const allowed = useMotionAllowed();
+  // Spring hover/tap on the submit affordance — pointer devices only.
+  const press = usePressGestures();
   const [idx, setIdx] = useState(0);
   const [len, setLen] = useState(0);
 
@@ -265,7 +320,8 @@ function PromptTeaser({ onEnter }: { onEnter: () => void }) {
       onClick={onEnter}
       aria-label="Open the builder — describe your website"
       className={cn(
-        "group mx-auto mt-8 flex w-full max-w-xl items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:border-foreground/30 sm:px-5",
+        // kk-composer: quiet hover lift + one-shot focus ring bloom (CSS).
+        "kk-composer mx-auto mt-8 flex w-full max-w-xl items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left sm:px-5",
         FOCUS,
         touchPress,
       )}
@@ -277,66 +333,136 @@ function PromptTeaser({ onEnter }: { onEnter: () => void }) {
         {text}
         <span className="oc-caret ml-0.5" />
       </span>
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-transform group-hover:scale-105">
+      <motion.span
+        {...press({ scale: 1.08 }, { scale: 0.92 })}
+        className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground"
+      >
         <ArrowRight className="size-4" aria-hidden />
-      </span>
+      </motion.span>
     </button>
   );
 }
 
 function Hero({ onEnter, onNav }: { onEnter: () => void; onNav: (id: string) => void }) {
+  const allowed = useMotionAllowed();
+
   return (
     <section className="relative overflow-hidden px-4 pb-16 pt-12 text-center sm:px-6 sm:pb-24 sm:pt-20">
+      {/* -------- Ambient field: drifting orbs (static blur), dot grid, desktop spotlight -------- */}
+      <div className="kk-orb kk-orb-a" aria-hidden />
+      <div className="kk-orb kk-orb-b" aria-hidden />
+      <div className="kk-orb kk-orb-c" aria-hidden />
       <div className="dot-grid" aria-hidden />
-      <div className="relative z-10 mx-auto w-full max-w-6xl">
-        <Rise delay={0}>
+      <MouseSpotlight />
+
+      {/* -------- Enter choreography: badge → headline → subcopy → composer → chips → CTA → proof -------- */}
+      <motion.div
+        className="relative z-10 mx-auto w-full max-w-6xl"
+        variants={choreo(0.08, 0.04)}
+        initial={allowed ? "hidden" : false}
+        animate={allowed ? "show" : undefined}
+      >
+        <motion.div variants={popIn} className="flex justify-center">
           <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.18em] text-muted-foreground">
             <LiveDot tone="green" />
             AI Website Builder
           </span>
-        </Rise>
+        </motion.div>
 
-        <Rise delay={0.08}>
-          <h1 className="mx-auto mt-6 max-w-3xl text-balance font-serif-display text-[clamp(2.4rem,6.5vw,4.6rem)] font-semibold leading-[1.04] tracking-[-0.02em]">
-            Describe it. Watch it build. Publish it live.
-          </h1>
-        </Rise>
+        {/* Serif headline — line-mask reveal, full run < 0.9s. */}
+        <motion.h1
+          variants={staggerContainer(0.08, 0.05)}
+          className="mx-auto mt-6 max-w-3xl font-serif-display text-[clamp(2.4rem,6.5vw,4.6rem)] font-semibold leading-[1.04] tracking-[-0.02em]"
+        >
+          {HERO_LINES.map((line) => (
+            <span key={line} className="-mb-[0.1em] block overflow-hidden pb-[0.1em]">
+              <motion.span className="block" variants={heroLine}>
+                {line}
+              </motion.span>
+            </span>
+          ))}
+        </motion.h1>
 
-        <Rise delay={0.2}>
-          <p className="mx-auto mt-5 max-w-xl text-balance text-[15px] leading-relaxed text-muted-foreground sm:text-base">
-            K K Cloud turns one prompt into a real, working website — clean code,
-            live preview and instant hosting included. Free models, zero setup.
-          </p>
-        </Rise>
+        <motion.p
+          variants={fadeUp}
+          className="mx-auto mt-5 max-w-xl text-balance text-[15px] leading-relaxed text-muted-foreground sm:text-base"
+        >
+          K K Cloud turns one prompt into a real, working website — clean code,
+          live preview and instant hosting included. Free models, zero setup.
+        </motion.p>
 
-        <Rise delay={0.3}>
+        <motion.div variants={heroSurface}>
           <PromptTeaser onEnter={onEnter} />
-        </Rise>
+        </motion.div>
 
-        <Rise delay={0.4} className="mt-8">
-          <div className="flex w-full max-w-sm flex-wrap items-center justify-center gap-3 sm:max-w-none">
-            <Button
-              size="lg"
-              className={cn("h-12 w-full rounded-full px-7 text-[15px] sm:w-auto", touchPress)}
-              onClick={onEnter}
-            >
-              Start building — it’s free
-              <ArrowRight className="size-4" aria-hidden />
-            </Button>
-            <button
-              type="button"
-              onClick={() => onNav("templates")}
-              className={cn(
-                "inline-flex h-12 w-full items-center justify-center rounded-full border border-border bg-card px-6 text-[14px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground sm:w-auto",
-                FOCUS,
-                touchPress,
+        {/* Suggestion chips — spring-staggered quick starts. */}
+        <motion.div
+          variants={staggerContainer(0.05, 0.08)}
+          className="mt-6 flex flex-wrap items-center justify-center gap-2"
+        >
+          {CHIP_IDEAS.map((idea) => (
+            <motion.span key={idea} variants={popIn} className="inline-flex">
+              {/* Plain button inside the motion wrapper so kk-press / touchPress
+                  (CSS transforms) aren't overridden by framer's inline transform. */}
+              <button
+                type="button"
+                onClick={onEnter}
+                aria-label={`Start from a ${idea} idea`}
+                className={cn(
+                  "kk-press rounded-full border border-border bg-card px-3.5 py-1.5 text-[12.5px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground",
+                  FOCUS,
+                  touchPress,
+                )}
+              >
+                {idea}
+              </button>
+            </motion.span>
+          ))}
+        </motion.div>
+
+        <motion.div
+          variants={fadeUp}
+          className="mt-8 flex w-full max-w-sm flex-wrap items-center justify-center gap-3 sm:max-w-none"
+        >
+          <Button
+            size="lg"
+            className={cn("kk-press h-12 w-full rounded-full px-7 text-[15px] sm:w-auto", touchPress)}
+            onClick={onEnter}
+          >
+            Start building — it’s free
+            <ArrowRight className="size-4" aria-hidden />
+          </Button>
+          <button
+            type="button"
+            onClick={() => onNav("templates")}
+            className={cn(
+              "kk-press inline-flex h-12 w-full items-center justify-center rounded-full border border-border bg-card px-6 text-[14px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground sm:w-auto",
+              FOCUS,
+              touchPress,
+            )}
+          >
+            Browse templates
+          </button>
+        </motion.div>
+
+        {/* Social proof — the quiet trust line that closes the cascade. */}
+        <motion.p
+          variants={fadeIn}
+          className="mt-7 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 font-mono text-[10.5px] uppercase tracking-[0.18em] text-muted-foreground"
+        >
+          <LiveDot tone="green" className="mr-1" />
+          {SOCIAL_PROOF.map((item, i) => (
+            <span key={item} className="flex items-center gap-3">
+              {i > 0 && (
+                <span aria-hidden className="text-faint">
+                  ·
+                </span>
               )}
-            >
-              Browse templates
-            </button>
-          </div>
-        </Rise>
-      </div>
+              {item}
+            </span>
+          ))}
+        </motion.p>
+      </motion.div>
     </section>
   );
 }
@@ -506,7 +632,7 @@ function TemplatesSection({ onEnter }: { onEnter: () => void }) {
               type="button"
               onClick={onEnter}
               aria-label={`Start building from the ${t.name} template`}
-              className={cn("group flex w-full flex-col text-left", FOCUS, touchPress)}
+              className={cn("kk-lift group flex w-full flex-col rounded-2xl text-left", FOCUS, touchPress)}
             >
               <BrowserFrame
                 url={t.slug}
@@ -531,6 +657,40 @@ function TemplatesSection({ onEnter }: { onEnter: () => void }) {
 }
 
 /* ------------------------------------------------------------------ */
+/* capabilities strip — the “and so much more” compact grid            */
+/* ------------------------------------------------------------------ */
+
+function CapabilitiesStrip() {
+  return (
+    <section aria-label="Capabilities" className="mx-auto w-full max-w-6xl px-4 sm:px-6">
+      <Reveal>
+        <h2 className="sr-only">Capabilities</h2>
+        <div className="flex items-center gap-4">
+          <p className="shrink-0 font-mono text-[11px] uppercase tracking-[0.22em] text-muted-foreground">
+            And much more
+          </p>
+          <span aria-hidden className="h-px flex-1 bg-border" />
+        </div>
+        <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+          {CAPABILITIES.map((c) => (
+            <div
+              key={c.title}
+              className="kk-lift flex h-full flex-col gap-2.5 rounded-2xl border border-border bg-card p-4 sm:p-5"
+            >
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-secondary">
+                <c.icon className="size-[18px] text-foreground/75" aria-hidden />
+              </span>
+              <h3 className="text-[13.5px] font-semibold sm:text-[14px]">{c.title}</h3>
+              <p className="text-[12.5px] leading-relaxed text-muted-foreground">{c.body}</p>
+            </div>
+          ))}
+        </div>
+      </Reveal>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* how it works                                                        */
 /* ------------------------------------------------------------------ */
 
@@ -548,7 +708,7 @@ function HowSection() {
         <div className="mt-10 grid gap-4 sm:grid-cols-3">
           {STEPS.map((s, i) => (
             <Reveal key={s.title} delay={0.08 * i}>
-              <div className="relative h-full rounded-2xl border border-border bg-card p-6">
+              <div className="kk-lift relative h-full rounded-2xl border border-border bg-card p-6">
                 <span aria-hidden className="font-serif-display text-5xl font-semibold leading-none text-faint/50">
                   {i + 1}
                 </span>
@@ -583,7 +743,7 @@ function FeaturesSection() {
       <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {FEATURES.map((f, i) => (
           <Reveal key={f.title} delay={0.05 * i}>
-            <div className="h-full rounded-2xl border border-border bg-card p-5 transition-colors hover:border-foreground/25">
+            <div className="kk-lift h-full rounded-2xl border border-border bg-card p-5 hover:border-foreground/25">
               <span className="flex size-10 items-center justify-center rounded-xl border border-border bg-secondary">
                 <f.icon className="size-5 text-foreground/75" aria-hidden />
               </span>
@@ -676,7 +836,7 @@ function PricingSection({ onEnter }: { onEnter: () => void }) {
           <Reveal key={p.id} delay={0.06 * i}>
             <div
               className={cn(
-                "relative flex h-full flex-col rounded-2xl border bg-card p-5 transition-colors hover:border-foreground/30",
+                "kk-lift relative flex h-full flex-col rounded-2xl border bg-card p-5 hover:border-foreground/30",
                 i === 1 ? "border-foreground/40" : "border-border",
               )}
             >
@@ -713,7 +873,7 @@ function PricingSection({ onEnter }: { onEnter: () => void }) {
       <Reveal className="mt-10 text-center">
         <Button
           size="lg"
-          className={cn("h-12 gap-2 rounded-full px-7 text-[15px]", touchPress)}
+          className={cn("kk-press h-12 gap-2 rounded-full px-7 text-[15px]", touchPress)}
           onClick={onEnter}
         >
           <Zap className="size-4" aria-hidden />
@@ -787,6 +947,7 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
       <TopNav onEnter={onGetStarted} onNav={scrollToId} />
       <main className="flex-1">
         <Hero onEnter={onGetStarted} onNav={scrollToId} />
+        <CapabilitiesStrip />
         <TemplatesSection onEnter={onGetStarted} />
         <HowSection />
         <FeaturesSection />

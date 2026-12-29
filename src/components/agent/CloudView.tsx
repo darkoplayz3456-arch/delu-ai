@@ -21,6 +21,8 @@ interface HostedSiteView {
   url: string;
   entryPath: string;
   status: string;
+  vercelUrl?: string | null;
+  netlifyUrl?: string | null;
   createdAt: string;
 }
 
@@ -142,7 +144,7 @@ export function CloudView({
                       </span>
                       <div className="min-w-0 flex-1">
                         <a
-                          href={site.url}
+                          href={site.vercelUrl ?? site.netlifyUrl ?? site.url}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="block truncate text-sm font-medium hover:underline"
@@ -155,6 +157,16 @@ export function CloudView({
                             {site.status && site.status !== "live" ? site.status : "Live"} · since{" "}
                             {new Date(site.createdAt).toLocaleDateString()}
                           </span>
+                          {(site.vercelUrl || site.netlifyUrl) && (
+                            <a
+                              href={site.vercelUrl ?? site.netlifyUrl ?? site.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="truncate font-medium text-emerald-500 hover:underline"
+                            >
+                              · {(site.vercelUrl ?? site.netlifyUrl ?? "").replace(/^https:\/\//, "")}
+                            </a>
+                          )}
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-0.5">
@@ -164,7 +176,7 @@ export function CloudView({
                           className="size-8 text-muted-foreground hover:text-foreground"
                           onClick={() => {
                             void navigator.clipboard
-                              .writeText(`${window.location.origin}${site.url}`)
+                              .writeText(site.vercelUrl ?? site.netlifyUrl ?? `${window.location.origin}${site.url}`)
                               .then(() => toast.success("Link copied"))
                               .catch(() => toast.error("Could not copy the link"));
                           }}
@@ -176,7 +188,7 @@ export function CloudView({
                           variant="ghost"
                           size="icon"
                           className="size-8 text-muted-foreground hover:text-foreground"
-                          onClick={() => window.open(site.url, "_blank", "noopener")}
+                          onClick={() => window.open(site.vercelUrl ?? site.netlifyUrl ?? site.url, "_blank", "noopener")}
                           aria-label={`Open /s/${site.slug}`}
                         >
                           <ExternalLink className="size-4" aria-hidden />

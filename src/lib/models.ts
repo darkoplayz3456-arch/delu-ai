@@ -40,7 +40,6 @@ export const MODEL_LABELS: Record<string, string> = {
   'beast/omni-1m': 'Omni 1M',
   // Beast Network free beasts
   'beast/beast-1m': 'Beast 1M',
-  'beast/agent-x': 'Agent-X',
   'beast/flint': 'Flint',
   'beast/volt': 'Volt',
   // Beast Network — 2026-12 fleet expansion (13 probe-verified cheap beasts)
@@ -64,6 +63,11 @@ export const MODEL_LABELS: Record<string, string> = {
   // 2026-12-27 wave — new probe-verified beasts
   'beast/intellect': 'Intellect',
   'beast/flash-3.7': 'Flash 3.7',
+  // 2026-12-29 wave — expansion fleet (probe-verified chat + tool calls)
+  'beast/kimi-3.2-flash': 'Kimi 3.2 Flash',
+  'beast/muse': 'Muse 1.5',
+  'beast/flint-2': 'Flint 2',
+  'beast/pico': 'Pico',
   'beast/nova-flash': 'Nova Flash',
   'beast/hydra-4.1': 'Hydra 4.1',
   'beast/vision-30b': 'Vision 30B',
@@ -234,15 +238,6 @@ export const BEAST_MODELS: ModelInfo[] = [
     quotaClass: 'flagship',
     systemPrompt:
       'You are running as Beast 1M — a member of the Beast Network with a 1M-token context window. Hold whole repositories in mind, plan deeply, verify tool results, and keep answers tight.',
-  },
-  {
-    id: 'beast/agent-x',
-    label: 'Agent-X',
-    blurb: 'Tool-calling specialist — built for flawless function calling: precise arguments, disciplined tool loops, verified results.',
-    badges: ['Free beast', 'Tools', 'Agent'],
-    quotaClass: 'power',
-    systemPrompt:
-      'You are running as Agent-X — a tool-calling specialist of the Beast Network. Your calling is precision: exact tool arguments, minimal chatter between calls, and verified results before any claim. When a task needs many tools, batch independent ones.',
   },
   {
     id: 'beast/flint',
@@ -499,6 +494,43 @@ export const BEAST_MODELS: ModelInfo[] = [
     systemPrompt:
       'You are running as Seed — a multimodal mini beast with image and video understanding. Be crisp and observant: analyze media faithfully, act decisively with tools, verify your results.',
   },
+  // ---------------- 2026-12-29 WAVE — expansion fleet, probe-verified live ----------------
+  {
+    id: 'beast/kimi-3.2-flash',
+    label: 'Kimi 3.2 Flash',
+    blurb: 'The newest Kimi flash — flagship-class coding and reasoning at flash speed. Probe-verified: fastest full tool-caller on the network right now.',
+    badges: ['New', 'Fast', 'Code', 'Tools'],
+    quotaClass: 'power',
+    systemPrompt:
+      'You are running as Kimi 3.2 Flash — the newest flash beast of the Kimi line. Strike fast and precise: sharp code, tight plans, verified tool results. Match the user\'s language exactly.',
+  },
+  {
+    id: 'beast/muse',
+    label: 'Muse 1.5',
+    blurb: 'Meta\'s Muse glimmer — creative strength with steady tool discipline. Great for UI polish, copy and design-forward builds.',
+    badges: ['New', 'Creative', 'Tools'],
+    quotaClass: 'power',
+    systemPrompt:
+      'You are running as Muse 1.5 — a creative beast of the Beast Network. Bring taste to your output: elegant interfaces, clear copy, refined structure — always verified with tools when the task demands it.',
+  },
+  {
+    id: 'beast/flint-2',
+    label: 'Flint 2',
+    blurb: 'The next-generation free Flint — sharper reasoning, bigger 262k context, still zero cost on the free pool.',
+    badges: ['New', 'Free beast', 'Reasoning'],
+    quotaClass: 'fast',
+    systemPrompt:
+      'You are running as Flint 2 — the next generation of the free sharp reasoner. Strike fast: concise reasoning, decisive tool use, verified answers.',
+  },
+  {
+    id: 'beast/pico',
+    label: 'Pico',
+    blurb: 'Liquid AI\'s compact LFM — featherweight, snappy and free. Perfect for quick edits and rapid-fire questions.',
+    badges: ['New', 'Free beast', 'Featherweight'],
+    quotaClass: 'fast',
+    systemPrompt:
+      'You are running as Pico — a featherweight beast of the Beast Network. Be quick and minimal: answer directly, keep it short, act with the tools you need and nothing more.',
+  },
 ];
 
 /** Every selectable model (free fleet first, Beast Network after). */
@@ -574,6 +606,12 @@ export const PROVIDER_NEEDS_KEY: Record<ProviderId, boolean> = {
 export const DEFAULT_MODEL_ID = CLOUD_MODEL_ID;
 
 /**
+ * Legacy export kept for dead-code modules that still import it — the old
+ * self-hosted "Physix Edge" id now resolves onto the house model.
+ */
+export const PHYSIX_EDGE_MODEL_ID = CLOUD_MODEL_ID;
+
+/**
  * Legacy persisted selections land on their renamed successor (or Cloud One
  * for retired entries). Covers the Physix era, the K K-branded era, GLM-era
  * ids, old BYOK providers, and retired models.
@@ -585,7 +623,7 @@ export const MODEL_MIGRATIONS: Record<string, string> = {
   'physix/physix-edge-1': CLOUD_MODEL_ID,
   // ---- Physix → Beast era (every legacy id maps onto its current successor) ----
   'beast/physix-beast-1m': 'beast/beast-1m',
-  'beast/physix-agent-x': 'beast/agent-x',
+  'beast/physix-agent-x': 'beast/flint',
   'beast/physix-flint': 'beast/flint',
   'beast/physix-volt': 'beast/volt',
   'beast/physix-flash-1m': 'beast/flash-1m',
@@ -606,7 +644,7 @@ export const MODEL_MIGRATIONS: Record<string, string> = {
   'beast/physix-titan': 'beast/titan',
   // ---- K K-branded era → current fleet (rebrand without KK in model names) ----
   'beast/kk-beast-1m': 'beast/beast-1m',
-  'beast/kk-agent-x': 'beast/agent-x',
+  'beast/kk-agent-x': 'beast/flint',
   'beast/kk-flint': 'beast/flint',
   'beast/kk-volt': 'beast/volt',
   'beast/kk-flash-1m': 'beast/flash-1m',

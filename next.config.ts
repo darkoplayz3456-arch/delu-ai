@@ -39,10 +39,13 @@ const nextConfig: NextConfig = {
   // Ship the SQLite template DB inside serverless bundles so cold starts can
   // seed the writable data dir (DELU_DATA_DIR=/tmp/delu-data on Vercel), and
   // the pyodide runtime assets (wasm + stdlib) for real Python execution.
+  // server/secrets.enc MUST travel too: getSecret() falls back to the vault
+  // file when the env is empty — without it every model gateway returned
+  // "not configured on this deployment" (the all-models-dead bug).
   outputFileTracingIncludes: {
-    "/api/**": ["./db/custom.db", "./node_modules/pyodide/**"],
-    "/s/**": ["./db/custom.db"],
-    "/": ["./db/custom.db"],
+    "/api/**": ["./db/custom.db", "./node_modules/pyodide/**", "./server/secrets.enc"],
+    "/s/**": ["./db/custom.db", "./server/secrets.enc"],
+    "/": ["./db/custom.db", "./server/secrets.enc"],
   },
 };
 

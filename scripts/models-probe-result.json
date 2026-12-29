@@ -1,0 +1,393 @@
+[
+  {
+    "id": "core/cloud-one",
+    "upstream": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "provider": "nvidia",
+    "chatOk": true,
+    "chatMs": 8146,
+    "toolOk": true,
+    "toolMs": 993,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "upstream": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "provider": "nvidia",
+    "chatOk": true,
+    "chatMs": 7767,
+    "toolOk": true,
+    "toolMs": 1011,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "upstream": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "provider": "nvidia",
+    "chatOk": true,
+    "chatMs": 5598,
+    "toolOk": true,
+    "toolMs": 1553,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "upstream": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "provider": "nvidia",
+    "chatOk": true,
+    "chatMs": 966,
+    "toolOk": true,
+    "toolMs": 2249,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "qwen/qwen4-35b-a3b",
+    "upstream": "qwen/qwen4-35b-a3b",
+    "provider": "nvidia",
+    "chatOk": true,
+    "chatMs": 1223,
+    "toolOk": true,
+    "toolMs": 4229,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "poolside/laguna-xs-2.1",
+    "upstream": "poolside/laguna-xs-2.1",
+    "provider": "nvidia",
+    "chatOk": true,
+    "chatMs": 40381,
+    "toolOk": false,
+    "toolMs": 30002,
+    "replyHead": "PONG",
+    "toolError": "AbortError: The operation was aborted."
+  },
+  {
+    "id": "thinkingmachines/inkling-2-mini",
+    "upstream": "thinkingmachines/inkling-2-mini",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 755,
+    "toolOk": true,
+    "toolMs": 688,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "thinkingmachines/inkling-2-small",
+    "upstream": "thinkingmachines/inkling-2-small",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 1353,
+    "toolOk": true,
+    "toolMs": 551,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "unbound/unbound-x1",
+    "upstream": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "provider": "nvidia",
+    "chatOk": true,
+    "chatMs": 11635,
+    "toolOk": true,
+    "toolMs": 1485,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/flash-1m",
+    "upstream": "deepseek/deepseek-v4-flash-0731",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 1054,
+    "toolOk": true,
+    "toolMs": 530,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/coder-1m",
+    "upstream": "qwen/qwen4-35b-a3b",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 855,
+    "toolOk": true,
+    "toolMs": 1424,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/leviathan-120b",
+    "upstream": "openai/gpt-oss-120b",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 953,
+    "toolOk": true,
+    "toolMs": 715,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/omni-1m",
+    "upstream": "deepseek/deepseek-v4.1-flash-1214",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 699,
+    "toolOk": true,
+    "toolMs": 440,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/beast-1m",
+    "upstream": "nvidia/nemotron-3.5-super-vl:free",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 972,
+    "toolOk": true,
+    "toolMs": 901,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/agent-x",
+    "upstream": "scaledown/toolcall:free",
+    "provider": "openrouter",
+    "chatOk": false,
+    "chatMs": 0,
+    "toolOk": false,
+    "toolMs": 0,
+    "chatError": "400 {\"error\":{\"message\":\"The toolcall model requires a non-empty 'tools' array; it can only respond with a tool choice\",\"code\":400,\"metadata\":{\"provider_name\":\"ScaleDown\"}},\"user_id\":\""
+  },
+  {
+    "id": "beast/flint",
+    "upstream": "recursive/flint-v1.1:free",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 2736,
+    "toolOk": true,
+    "toolMs": 2323,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/volt",
+    "upstream": "nvidia/nemotron-3.5-lightning:free",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 4335,
+    "toolOk": true,
+    "toolMs": 6788,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/savant",
+    "upstream": "subquadratic/subq-savant-1.5",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 2182,
+    "toolOk": true,
+    "toolMs": 1663,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/drift",
+    "upstream": "deepseek/deepseek-v4.1-flash-1214",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 745,
+    "toolOk": true,
+    "toolMs": 729,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/zephyr",
+    "upstream": "deepseek/deepseek-v4.1-flash-1017",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 1260,
+    "toolOk": true,
+    "toolMs": 563,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/storm",
+    "upstream": "mistralai/mistral-5-flash",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 1067,
+    "toolOk": true,
+    "toolMs": 1153,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/nano",
+    "upstream": "mistralai/mistral-5-nano",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 868,
+    "toolOk": true,
+    "toolMs": 836,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/wave",
+    "upstream": "tencent/hy4-flash",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 1654,
+    "toolOk": true,
+    "toolMs": 794,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/tide",
+    "upstream": "tencent/hy4",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 1699,
+    "toolOk": true,
+    "toolMs": 1348,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/prism",
+    "upstream": "minimax/minimax-m3.1-flash",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 1303,
+    "toolOk": true,
+    "toolMs": 5361,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/spark",
+    "upstream": "inclusionai/ling-3.1-flash",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 1674,
+    "toolOk": true,
+    "toolMs": 1462,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/swift",
+    "upstream": "xiaomi/mimo-v2.6-flash",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 732,
+    "toolOk": true,
+    "toolMs": 788,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/quantum",
+    "upstream": "particle-ai/particle-1",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 374,
+    "toolOk": true,
+    "toolMs": 836,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/titan",
+    "upstream": "reflection/beam-1.0-501b-a23b",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 1028,
+    "toolOk": true,
+    "toolMs": 1313,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/kimi-3",
+    "upstream": "moonshotai/kimi-k3",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 988,
+    "toolOk": true,
+    "toolMs": 1007,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/deepseek-pro",
+    "upstream": "deepseek/deepseek-v4-pro",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 960,
+    "toolOk": true,
+    "toolMs": 1347,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/qwen3-235b",
+    "upstream": "qwen/qwen3-235b-a22b-2507",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 625,
+    "toolOk": true,
+    "toolMs": 1397,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/kimi-coder",
+    "upstream": "moonshotai/kimi-k2.7-code",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 876,
+    "toolOk": true,
+    "toolMs": 1591,
+    "replyHead": " PONG"
+  },
+  {
+    "id": "beast/intellect",
+    "upstream": "prime-intellect/intellect-4:free",
+    "provider": "openrouter",
+    "chatOk": false,
+    "chatMs": 0,
+    "toolOk": false,
+    "toolMs": 0,
+    "chatError": "429 {\"error\":{\"message\":\"Provider returned error\",\"code\":429,\"metadata\":{\"raw\":\"prime-intellect/intellect-4:free is temporarily rate-limited upstream. Please retry shortly, or add your"
+  },
+  {
+    "id": "beast/flash-3.7",
+    "upstream": "qwen/qwen3.7-flash",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 2322,
+    "toolOk": true,
+    "toolMs": 1746,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/nova-flash",
+    "upstream": "deepseek/deepseek-v4.1-flash",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 527,
+    "toolOk": true,
+    "toolMs": 743,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/hydra-4.1",
+    "upstream": "tencent/hy4.1-flash",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 1812,
+    "toolOk": true,
+    "toolMs": 1187,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/vision-30b",
+    "upstream": "qwen/qwen3-vl-30b-a3b-instruct",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 456,
+    "toolOk": true,
+    "toolMs": 1178,
+    "replyHead": "PONG"
+  },
+  {
+    "id": "beast/seed-2",
+    "upstream": "bytedance-seed/seed-2.0-mini",
+    "provider": "openrouter",
+    "chatOk": true,
+    "chatMs": 414,
+    "toolOk": true,
+    "toolMs": 1358,
+    "replyHead": "PONG"
+  }
+]

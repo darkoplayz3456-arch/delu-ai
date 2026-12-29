@@ -46,6 +46,7 @@ model User {
   connectorTokens    ConnectorToken[]
   hostedSites        HostedSite[]
   pluginKeys         PluginKey[]
+  connectedAccounts  ConnectedAccount[]
   scheduledTasks     ScheduledTask[]
   projects           Project[]
   vmFiles            VmFile[]
@@ -294,6 +295,26 @@ model PluginKey {
   createdAt DateTime @default(now())
 
   @@unique([userId, pluginId])
+}
+
+// OAuth connector accounts (Settings → Plugins → Connected accounts): the
+// user connects Google/GitHub with ONE CLICK — the platform's own OAuth apps
+// hold the client secrets server-side; only AES-encrypted tokens are stored.
+model ConnectedAccount {
+  id              String    @id @default(cuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider        String // google | github
+  label           String? // display identity (email / login) — safe to show
+  scopes          String? // space-separated granted scopes
+  accessTokenEnc  String // AES-256-GCM encrypted access token
+  refreshTokenEnc String? // AES-256-GCM encrypted refresh token (google)
+  expiresAt       DateTime? // access-token expiry (google ~1h; github null)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([userId, provider])
+  @@index([userId])
 }
 
 // Deployment-wide settings (key/value). Used for infra-level config such as

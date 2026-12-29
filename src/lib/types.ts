@@ -36,7 +36,10 @@ export interface AttachmentRef {
   kind: FileKind;
   mime: string;
   size: number;
+  /** Legacy: full entry tree (small archives). Large archives stay empty — the UI lazily fetches /api/files/<id>/zip-list. */
   entries?: ZipEntryInfo[];
+  /** Cheap metadata for lazy archives: number of file entries (set at upload, best-effort). */
+  entryCount?: number;
 }
 
 export interface ToolCallInfo {

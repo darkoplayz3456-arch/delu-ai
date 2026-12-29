@@ -19,7 +19,14 @@ import {
   type Transition,
   type Variants,
 } from "framer-motion";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 
 /* ---------------------------------- Presets --------------------------------- */
 
@@ -67,6 +74,36 @@ export const staggerContainer = (stagger = 0.05, delayChildren = 0.02): Variants
 export const staggerItem: Variants = {
   hidden: { opacity: 0, y: 14 },
   show: { opacity: 1, y: 0, transition: springSoft },
+};
+
+/* ------------------ Landing-enter choreography set ------------------ */
+/* The mount cascade used by the landing hero: badge → headline →
+   subcopy → composer → chips → CTA → social proof. Everything here is
+   opacity + transform only and finishes in ~1s on a normal load. */
+
+/**
+ * Parent container for a full landing-enter cascade. Slightly slower stagger
+ * than `staggerContainer` — the hero reads as one choreographed scene.
+ */
+export const choreo = (stagger = 0.08, delayChildren = 0.04): Variants => ({
+  hidden: {},
+  show: { transition: { staggerChildren: stagger, delayChildren } },
+});
+
+/**
+ * Line-mask reveal for display headlines. Wrap each line in an
+ * `overflow-hidden` span (with a touch of padding-bottom so descenders
+ * survive the mask) and put this variant on the inner block.
+ */
+export const heroLine: Variants = {
+  hidden: { y: "112%" },
+  show: { y: "0%", transition: { duration: 0.55, ease: EASE } },
+};
+
+/** Pop-surface entrance for composer-style blocks: fade + rise + scale settle. */
+export const heroSurface: Variants = {
+  hidden: { opacity: 0, y: 16, scale: 0.985 },
+  show: { opacity: 1, y: 0, scale: 1, transition: { duration: 0.55, ease: EASE } },
 };
 
 /* ---------------------- Touch-aware gesture helpers ------------------------- */
@@ -127,6 +164,67 @@ export function usePressGestures(): (
 
 /** Cheap press feedback applied ONLY where hover isn't available (touch). */
 export const touchPress = "[@media(hover:none)]:active:scale-95";
+
+/* --------------------------- Desktop mouse spotlight ------------------------ */
+
+/**
+ * Self-contained desktop mouse spotlight. Renders a small fixed-size
+ * radial-gradient circle and tracks the pointer over its PARENT element,
+ * repositioning purely via CSS vars on `transform` — composited every
+ * frame, zero repaints. Listeners are attached in an effect (never during
+ * render), rAF-throttled, and fade the light in/out on enter/leave.
+ * Render nothing on touch-first devices (CSS also `display:none`s it there)
+ * and under prefers-reduced-motion.
+ *
+ *   <section className="relative overflow-hidden …">
+ *     <MouseSpotlight />   {/* direct child of the tracked element *}
+ *     …
+ *   </section>
+ */
+export function MouseSpotlight() {
+  const ref = useRef<HTMLDivElement>(null);
+  const touch = useIsTouchLike();
+  const allowed = useMotionAllowed();
+  const active = !touch && allowed;
+
+  useEffect(() => {
+    const el = ref.current;
+    const host = el?.parentElement;
+    if (!el || !host || !active) return;
+
+    let frame = 0;
+    let x = 0;
+    let y = 0;
+
+    const onMove = (e: PointerEvent) => {
+      // Read layout + schedule the write inside one rAF — no thrash.
+      const rect = host.getBoundingClientRect();
+      x = e.clientX - rect.left;
+      y = e.clientY - rect.top;
+      if (el.style.opacity !== "1") el.style.opacity = "1";
+      if (!frame) {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          el.style.setProperty("--spot-x", `${x}px`);
+          el.style.setProperty("--spot-y", `${y}px`);
+        });
+      }
+    };
+    const onLeave = () => {
+      el.style.opacity = "0";
+    };
+
+    host.addEventListener("pointermove", onMove, { passive: true });
+    host.addEventListener("pointerleave", onLeave, { passive: true });
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      host.removeEventListener("pointermove", onMove);
+      host.removeEventListener("pointerleave", onLeave);
+    };
+  }, [active]);
+
+  return <div ref={ref} className="kk-spotlight" aria-hidden />;
+}
 
 /* ------------------------------- Core wrappers ------------------------------ */
 

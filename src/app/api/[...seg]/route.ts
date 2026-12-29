@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { zipSync, strToU8 } from 'fflate';
 import { randomBytes } from 'crypto';
 import { readFile, stat } from 'fs/promises';
 import { createReadStream } from 'fs';
@@ -17,9 +18,16 @@ import {
   validateCredentials,
   verifyPassword,
 } from '@/lib/auth';
-import { getStoredFile, resolveUploadPath, saveUploadedFile } from '@/lib/files';
-import { vmList, vmReadText, vmReadFile } from '@/lib/vmfs';
+import { getStoredFile, resolveUploadPath, saveUploadedFile, archiveSourcePath, storedFileVisibleToUser, type StoredFileData } from '@/lib/files';
+import {
+  archiveFormatForName,
+  guessArchiveEntryMime,
+  openArchiveEntryStream,
+  readArchiveEntry,
+} from '@/lib/zipfs';
+import { vmList, vmReadText, vmReadFile, vmAllRows } from '@/lib/vmfs';
 import { deployToVercel, deleteVercelProject } from '@/lib/vercel';
+import { collectDeployableFiles } from '@/lib/netlify';
 import { hasSecret } from '@/lib/secrets';
 import { wsWrite } from '@/lib/workspace';
 import { nativeExecAvailable } from '@/lib/workspace';
@@ -387,27 +395,30 @@ function conversationsUnauthorized() {
 async function conversationsDetailGET(req: NextRequest, id: string) {
   const user = await getSessionUser(req);
   if (!user) return conversationsUnauthorized();
-  let conversation = await db.conversation.findFirst({
-    where: { id, userId: user.id },
-    include: { messages: { orderBy: { createdAt: 'asc' } } },
-  });
-  if (!conversation) {
-    // Cross-instance race — merge the newest snapshot and retry once.
-    await forceRefreshDb();
-    conversation = await db.conversation.findFirst({
+  const findConv = () =>
+    db.conversation.findFirst({
       where: { id, userId: user.id },
       include: { messages: { orderBy: { createdAt: 'asc' } } },
     });
+  let conversation = await findConv().catch(() => null);
+  if (!conversation) {
+    // Cross-instance race — the durable snapshot merge (GitHub transport)
+    // takes a few seconds. ONE retry was not enough on cold deploys and the
+    // boot-restore treated the 404 as a dead conversation, wiping the chat
+    // back to the home screen ("it replied, then the app reset"). Retry the
+    // force-refresh loop up to 4 rounds like POST /api/chat does.
+    for (let attempt = 0; attempt < 4 && !conversation; attempt++) {
+      await forceRefreshDb();
+      await new Promise((r) => setTimeout(r, 600 + attempt * 800));
+      conversation = await findConv().catch(() => null);
+    }
   }
   if (conversation && conversation.messages.length === 0 && conversation.updatedAt.getTime() > conversation.createdAt.getTime() + 1500) {
     // The conversation shows activity (title/updatedAt bumped) but zero
     // messages locally — this instance's snapshot predates the message rows.
     // Force-merge once more before answering so the thread never renders empty.
     await forceRefreshDb();
-    conversation = await db.conversation.findFirst({
-      where: { id, userId: user.id },
-      include: { messages: { orderBy: { createdAt: 'asc' } } },
-    });
+    conversation = await findConv().catch(() => null);
   }
   if (!conversation) {
     return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
@@ -489,17 +500,53 @@ function filesRawGuessMime(name: string): string {
 }
 
 async function filesRawGET(req: NextRequest, id: string) {
+  const user = await getSessionUser(req);
+  if (!user) {
+    return new Response(JSON.stringify({ error: 'Not signed in' }), {
+      status: 401,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
   const entry = req.nextUrl.searchParams.get('entry') ?? undefined;
+  const previewMode = req.nextUrl.searchParams.get('preview') === '1';
 
-  const file = await getStoredFile(id);
+  const file = await getStoredFile(id, { hydrateEntries: false });
   if (!file) {
     return new Response(JSON.stringify({ error: 'File not found' }), {
       status: 404,
       headers: { 'content-type': 'application/json' },
     });
   }
+  if (!(await storedFileVisibleToUser(id, user.id))) {
+    return new Response(JSON.stringify({ error: 'Not allowed' }), {
+      status: 403,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
 
-  const abs = resolveUploadPath(file, entry || undefined);
+  // Lazy archive entries: big archives are never extracted at upload. If the
+  // entry is not on disk in __extracted/, stream it straight from the archive.
+  if (entry && file.kind === 'zip') {
+    let extractedExists = false;
+    const lazyAbs = resolveUploadPath(file, entry);
+    if (lazyAbs) {
+      try {
+        extractedExists = (await stat(lazyAbs)).isFile();
+      } catch {
+        extractedExists = false;
+      }
+    }
+    if (!extractedExists) {
+      const lazy = await lazyArchiveEntryResponse(file, entry, previewMode);
+      if (lazy) return lazy;
+    }
+  }
+
+  // Whole-archive (and legacy) resolution: candidates cover __source.zip,
+  // original-name tar payloads and agent-created zips stored under their name.
+  const abs = !entry && file.kind === 'zip'
+    ? await archiveSourcePath(file)
+    : resolveUploadPath(file, entry || undefined);
   if (!abs) {
     return new Response(JSON.stringify({ error: 'Invalid file path' }), {
       status: 400,
@@ -511,6 +558,29 @@ async function filesRawGET(req: NextRequest, id: string) {
     const buf = await readFile(abs);
     const mime = entry ? filesRawGuessMime(entry) : file.mime;
     const download = req.nextUrl.searchParams.get('download') === '1';
+
+    // Preview mode: truncated text payload for the zip viewer — big entries
+    // must never reach the browser whole. Returns JSON with a truncation flag
+    // so the UI can show an honest "showing first N KB" hint.
+    if (previewMode) {
+      const PREVIEW_BYTES = 400_000;
+      const isBinary = buf.subarray(0, 1024).some((b) => b === 0);
+      if (isBinary) {
+        return new Response(JSON.stringify({
+          ok: false, binary: true, size: buf.byteLength,
+          meta: `Binary file (${formatBytesShort(buf.byteLength)}) — download it instead`,
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      const slice = buf.subarray(0, PREVIEW_BYTES).toString('utf8');
+      return new Response(JSON.stringify({
+        ok: true,
+        text: slice,
+        truncated: buf.byteLength > PREVIEW_BYTES,
+        size: buf.byteLength,
+        shown: Math.min(buf.byteLength, PREVIEW_BYTES),
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+
     const headers: Record<string, string> = {
       'content-type': mime || 'application/octet-stream',
       'content-disposition': `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(entry ?? file.name)}`,
@@ -523,6 +593,54 @@ async function filesRawGET(req: NextRequest, id: string) {
       headers: { 'content-type': 'application/json' },
     });
   }
+}
+
+/**
+ * Streams a single entry straight out of an unextracted archive on disk.
+ * Returns null when the entry cannot be served (caller falls back / 404s).
+ */
+async function lazyArchiveEntryResponse(
+  file: StoredFileData,
+  entry: string,
+  previewMode: boolean,
+): Promise<Response | null> {
+  const src = await archiveSourcePath(file);
+  if (!src) return null;
+  const format = archiveFormatForName(file.name, file.mime) ?? 'zip';
+
+  if (previewMode) {
+    const PREVIEW_BYTES = 400_000;
+    const read = await readArchiveEntry(src, entry, { maxBytes: PREVIEW_BYTES, format });
+    if (!read.ok || !read.data) return null;
+    if (read.binary) {
+      return new Response(JSON.stringify({
+        ok: false, binary: true, size: read.size,
+        meta: `Binary file (${formatBytesShort(read.size)}) — download it instead`,
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({
+      ok: true,
+      text: read.data.toString('utf8'),
+      truncated: read.truncated,
+      size: read.size,
+      shown: read.data.byteLength,
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
+
+  const opened = await openArchiveEntryStream(src, entry, { format });
+  if (!opened.ok || !opened.stream) return null;
+  const headers: Record<string, string> = {
+    'content-type': guessArchiveEntryMime(entry) || 'application/octet-stream',
+    'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(entry)}`,
+    'cache-control': 'private, max-age=3600',
+  };
+  return new Response(Readable.toWeb(opened.stream) as unknown as ReadableStream, { headers });
+}
+
+function formatBytesShort(n: number): string {
+  if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)}MB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(1)}KB`;
+  return `${n}B`;
 }
 
 /* ---------------------------------------------------------------------------
@@ -602,6 +720,9 @@ async function hostGET(req: NextRequest) {
       netlifyUrl: s.netlifyUrl,
       netlifySiteId: s.netlifySiteId,
       netlifyDeployedAt: s.netlifyDeployedAt?.toISOString(),
+      // The site's REAL internet URL — the Vercel production deployment.
+      vercelUrl: s.vercelUrl,
+      vercelDeployedAt: s.vercelDeployedAt?.toISOString(),
       createdAt: s.createdAt.toISOString(),
     })),
   });
@@ -638,7 +759,7 @@ async function netlifyDeployPOST(req: NextRequest) {
     site = { id: row.id, slug: row.slug, userId: row.userId, entryPath: row.entryPath };
   }
   if (!site) {
-    const files = await listWorkspaceFiles();
+    const files = await listPublishableFiles(user.id);
     if (!files.length) return NextResponse.json({ error: 'Workspace is empty — nothing to deploy' }, { status: 400 });
     const entry = (body.entry ?? '').trim() || 'index.html';
     const entryExists = files.some((f) => f.path === entry);
@@ -671,6 +792,21 @@ async function netlifyDeployPOST(req: NextRequest) {
   });
 }
 
+/**
+ * Files eligible for publishing — the VM workspace (the store that /s/ and
+ * the cloud deploy both serve) FIRST, sandbox disk as fallback. The old check
+ * only looked at the sandbox disk, so zip-imported sites failed to publish.
+ */
+async function listPublishableFiles(userId: string, maxFiles = 400) {
+  const vfsRows = await vmAllRows(userId);
+  const vfsFiles = vfsRows
+    .filter((r) => !r.isDir)
+    .filter((r) => !r.path.split('/').some((p) => ['node_modules', '.git', '__pycache__', 'pylibs', '.cache'].includes(p)))
+    .map((r) => ({ path: r.path, size: r.size }));
+  if (vfsFiles.length) return vfsFiles.slice(0, maxFiles);
+  return listWorkspaceFiles(maxFiles);
+}
+
 /** Publishes the current sandbox workspace as a hosted site. */
 async function hostPOST(req: NextRequest) {
   const user = await getSessionUser(req);
@@ -691,7 +827,7 @@ async function hostPOST(req: NextRequest) {
     );
   }
 
-  const files = await listWorkspaceFiles();
+  const files = await listPublishableFiles(user.id);
   if (!files.length) return NextResponse.json({ error: 'Workspace is empty — nothing to publish' }, { status: 400 });
 
   const entry = (body.entry ?? '').trim() || 'index.html';
@@ -751,6 +887,90 @@ async function hostDetailDELETE(req: NextRequest, id: string) {
 
   await db.hostedSite.delete({ where: { id } });
   return NextResponse.json({ ok: true });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: PATCH /api/host/<id>  { slug?, entryPath? }
+ * ------------------------------------------------------------------------- */
+/** Renames a hosted site's /s/ slug (and optionally its entry file). */
+async function hostDetailPATCH(req: NextRequest, id: string) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  const site = await db.hostedSite.findUnique({ where: { id } });
+  if (!site || site.userId !== user.id) {
+    return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+  }
+
+  const body = (await req.json().catch(() => ({}))) as { slug?: string; entryPath?: string };
+  const data: { slug?: string; entryPath?: string; updatedAt: Date } = { updatedAt: new Date() };
+
+  if (body.slug !== undefined) {
+    const slug = body.slug.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+    if (!slug) return NextResponse.json({ error: 'Slug is empty' }, { status: 400 });
+    if (/^(api|s|_next)$/.test(slug)) {
+      return NextResponse.json({ error: 'That slug is reserved — pick another' }, { status: 400 });
+    }
+    const clash = await db.hostedSite.findUnique({ where: { slug } });
+    if (clash && clash.id !== site.id) {
+      return NextResponse.json({ error: 'That slug is already taken' }, { status: 409 });
+    }
+    data.slug = slug;
+  }
+
+  if (body.entryPath !== undefined) {
+    const entryPath = body.entryPath.trim();
+    const files = await listWorkspaceFiles();
+    if (!files.some((f) => f.path === entryPath)) {
+      return NextResponse.json({ error: 'Entry file not found in the workspace' }, { status: 400 });
+    }
+    data.entryPath = entryPath;
+  }
+
+  const updated = await db.hostedSite.update({ where: { id }, data });
+  return NextResponse.json({
+    ok: true,
+    site: { id: updated.id, slug: updated.slug, url: `/s/${updated.slug}`, entryPath: updated.entryPath },
+  });
+}
+
+/* ---------------------------------------------------------------------------
+ * Merged handler: GET /api/host/<id>/export — download the site as a ZIP
+ * ------------------------------------------------------------------------- */
+/**
+ * Zips every deployable file of the site's workspace (the same file set a
+ * deploy ships) and streams it to the browser — a portable backup the user
+ * can re-upload, share or import anywhere.
+ */
+async function hostExportGET(req: NextRequest, id: string) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  const site = await db.hostedSite.findUnique({ where: { id } });
+  if (!site || site.userId !== user.id) {
+    return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+  }
+
+  const { files, skipped, error } = await collectDeployableFiles(user.id);
+  if (error) return NextResponse.json({ error }, { status: 400 });
+  if (!files.length) {
+    return NextResponse.json({ error: 'Workspace is empty — nothing to export' }, { status: 400 });
+  }
+
+  const zipped: Record<string, Uint8Array> = {};
+  for (const f of files) {
+    zipped[f.path] = new Uint8Array(f.content);
+  }
+  const blob = zipSync(zipped, { level: 6 });
+  return new Response(new Uint8Array(blob), {
+    status: 200,
+    headers: {
+      'content-type': 'application/zip',
+      'content-disposition': `attachment; filename="${site.slug}-site.zip"`,
+      'cache-control': 'no-store',
+      'x-skipped-files': String(skipped.length),
+    },
+  });
 }
 
 /* ---------------------------------------------------------------------------
@@ -1786,6 +2006,7 @@ type RouteKey =
   | 'files/upload'
   | 'host'
   | 'host/detail'
+  | 'host/export'
   | 'netlify/deploy'
   | 'pc/connector'
   | 'pc/list'
@@ -1837,6 +2058,7 @@ function resolveRoute(seg: string[]): { key: RouteKey; id: string } | null {
     case 'host':
       if (seg.length === 1) return { key: 'host', id: '' };
       if (seg.length === 2) return { key: 'host/detail', id: p1 };
+      if (seg.length === 3 && seg[2] === 'export') return { key: 'host/export', id: p1 };
       return null;
     case 'harness':
       if (seg.length === 2 && p1 === 'zip') return { key: 'harness/zip', id: '' };
@@ -1894,6 +2116,7 @@ const GET_HANDLERS: Partial<Record<RouteKey, Handler>> = {
   'files/raw': filesRawGET,
   'harness/zip': harnessZipGET,
   'host': hostGET,
+  'host/export': hostExportGET,
   'pc/connector': pcConnectorGET,
   'pc/list': pcListGET,
   'pc/pair': () => pcPairGET(),
@@ -1937,6 +2160,7 @@ const PUT_HANDLERS: Partial<Record<RouteKey, Handler>> = {
 
 const PATCH_HANDLERS: Partial<Record<RouteKey, Handler>> = {
   'conversations/detail': conversationsDetailPATCH,
+  'host/detail': hostDetailPATCH,
   'schedule/detail': scheduleDetailPATCH,
 };
 

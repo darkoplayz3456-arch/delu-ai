@@ -267,31 +267,56 @@ function ChatAppInner() {
     role?: string;
   } | null>(null);
 
-  // Google OAuth round-trip errors: the callback redirects back to /?error=<code>.
-  // Surface one human toast and strip the param from the URL.
+  // Google/GitHub OAuth round-trips: callbacks redirect back to /?error=<code>
+  // or /?connected=<provider>. Surface one human toast per param and strip
+  // both from the URL.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const err = params.get("error");
-    if (!err) return;
-    const messages: Record<string, string> = {
-      google_state: "Google sign-in session expired — try again.",
-      google_exchange: "Google rejected the sign-in exchange — try again.",
-      google_profile: "Could not read your Google profile — try again.",
-      google_no_email: "Your Google account has no email we can use.",
-      google_email_unverified: "Verify your email with Google first, then retry.",
-      google_unconfigured: "Google login is not configured on this deployment yet.",
-      google_cancelled: "Google sign-in was cancelled.",
-      github_state: "GitHub sign-in session expired — try again.",
-      github_exchange: "GitHub rejected the sign-in exchange — try again.",
-      github_profile: "Could not read your GitHub profile — try again.",
-      github_no_email: "Your GitHub account has no verified email we can use.",
-      github_unconfigured: "GitHub login is not configured on this deployment yet.",
-      github_cancelled: "GitHub sign-in was cancelled.",
-      github_failed: "GitHub sign-in failed — try again.",
-      suspended: "This account is suspended — contact the administrator.",
-    };
-    toast.error(messages[err] ?? "Sign-in failed — try again.");
-    params.delete("error");
+    const connected = params.get("connected");
+    if (!err && !connected) return;
+    if (err) {
+      const messages: Record<string, string> = {
+        google_state: "Google sign-in session expired — try again.",
+        google_exchange: "Google rejected the sign-in exchange — try again.",
+        google_profile: "Could not read your Google profile — try again.",
+        google_no_email: "Your Google account has no email we can use.",
+        google_email_unverified: "Verify your email with Google first, then retry.",
+        google_unconfigured: "Google login is not configured on this deployment yet.",
+        google_cancelled: "Google sign-in was cancelled.",
+        github_state: "GitHub sign-in session expired — try again.",
+        github_exchange: "GitHub rejected the sign-in exchange — try again.",
+        github_profile: "Could not read your GitHub profile — try again.",
+        github_no_email: "Your GitHub account has no verified email we can use.",
+        github_unconfigured: "GitHub login is not configured on this deployment yet.",
+        github_cancelled: "GitHub sign-in was cancelled.",
+        github_failed: "GitHub sign-in failed — try again.",
+        suspended: "This account is suspended — contact the administrator.",
+        connector_auth_required: "Sign in first, then connect the account.",
+        connector_unknown: "Unknown connector provider.",
+        connector_unconfigured: "That connector is not configured on this deployment yet.",
+        google_connector_state: "Google connect session expired — try again.",
+        google_connector_exchange: "Google rejected the connect exchange — try again.",
+        google_connector_cancelled: "Google connect was cancelled.",
+        google_connector_failed: "Google connect failed — try again.",
+        github_connector_state: "GitHub connect session expired — try again.",
+        github_connector_exchange: "GitHub rejected the connect exchange — try again.",
+        github_connector_cancelled: "GitHub connect was cancelled.",
+        github_connector_failed: "GitHub connect failed — try again.",
+      };
+      toast.error(messages[err] ?? "Sign-in failed — try again.");
+      params.delete("error");
+    }
+    if (connected) {
+      const providerLabels: Record<string, string> = {
+        github: "GitHub",
+        google: "Google",
+      };
+      toast.success(
+        `${providerLabels[connected] ?? connected} connected — the agent can use it now.`,
+      );
+      params.delete("connected");
+    }
     const clean = params.toString();
     window.history.replaceState(
       null,

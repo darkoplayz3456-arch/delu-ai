@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/auth';
 import { wsWrite, wsDelete, wsRead } from '@/lib/workspace';
 import { vmList, vmMkdir, vmUsedBytes, vmFileCount, vmAllRows, vmMove, vmCopy } from '@/lib/vmfs';
+import { importZipToWorkspace } from '@/lib/files';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
 
 /**
  * The user's VM file system over HTTP — powers the Files panel and editor.
@@ -12,6 +14,7 @@ export const dynamic = 'force-dynamic';
  * GET  ?path=<file>           → read one file (text or base64 when binary)
  * GET  ?tree=1                → full recursive tree
  * POST { path, content, mkdir? } → write/create (text or { binaryBase64 })
+ * POST { importZip, targetDir? } → extract an uploaded zip into the workspace
  * DELETE ?path=<path>         → delete file or folder (recursive)
  */
 export async function GET(req: NextRequest) {
@@ -66,7 +69,21 @@ export async function POST(req: NextRequest) {
     content?: string;
     binaryBase64?: string;
     mkdir?: string;
+    importZip?: string;
+    targetDir?: string;
+    entryPoint?: string;
   };
+
+  // ZIP → workspace import: extracts an uploaded archive (chat attachment or
+  // Files-panel upload) into the VM so the builder can edit + host it.
+  if (body.importZip) {
+    const targetDir = (body.targetDir ?? '').trim().replace(/^\/+|\/+$/g, '');
+    if (targetDir.split('/').includes('..')) {
+      return NextResponse.json({ ok: false, error: 'targetDir cannot contain ".."' }, { status: 400 });
+    }
+    const res = await importZipToWorkspace(user.id, body.importZip, targetDir, wsWrite, body.entryPoint);
+    return NextResponse.json(res, { status: res.ok ? 200 : 400 });
+  }
 
   if (body.mkdir) {
     const res = await vmMkdir(user.id, body.mkdir);

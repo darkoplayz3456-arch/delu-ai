@@ -6,6 +6,7 @@
  * card grid, and the same composer ChatInput (variant="home") used in chat —
  * so the send contract stays identical:
  * { draft, onDraftChange, isStreaming, onSend, onStop } from ChatApp.
+ * Mount animations collapse to static under prefers-reduced-motion.
  */
 
 import { motion, useReducedMotion, type Variants } from "framer-motion";
@@ -77,7 +78,7 @@ const heroWord: Variants = {
 const cardItem: Variants = {
   hidden: { opacity: 0, y: 14 },
   show: { opacity: 1, y: 0, transition: { duration: 0.45, ease: EASE } },
-  hover: { y: -3, transition: springSnappy },
+  hover: { y: -4, transition: springSnappy },
 };
 
 const cardIcon: Variants = {
@@ -124,7 +125,7 @@ export function HomeView({
       {/* ------------------------------- Hero -------------------------------- */}
       <div className="relative mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center gap-7 px-4 pb-4 pt-10 sm:gap-8 sm:pt-14">
         <motion.p
-          initial={{ opacity: 0, y: -8 }}
+          initial={reduced ? false : { opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, ease: "easeOut" }}
           className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground sm:text-[11px]"
@@ -136,7 +137,7 @@ export function HomeView({
         {/* Serif headline — word-by-word rise, one shimmer sweep */}
         <div className="relative">
           <motion.h1
-            initial="hidden"
+            initial={reduced ? false : "hidden"}
             animate="show"
             variants={staggerContainer(0.08, 0.05)}
             className="font-serif-display text-center text-[clamp(2.2rem,6.2vw,3.5rem)] font-semibold leading-[1.12] tracking-[-0.02em] text-foreground"
@@ -148,7 +149,7 @@ export function HomeView({
                     {word}
                     <motion.span
                       className="absolute inset-x-0 -bottom-1.5 h-[3px] rounded-full bg-brand/80"
-                      initial={{ scaleX: 0 }}
+                      initial={reduced ? false : { scaleX: 0 }}
                       animate={{ scaleX: 1 }}
                       transition={{ duration: 0.55, delay: 0.85, ease: EASE }}
                       style={{ originX: 0 }}
@@ -183,7 +184,7 @@ export function HomeView({
         </div>
 
         <motion.p
-          initial={{ opacity: 0, y: 10 }}
+          initial={reduced ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.35, ease: "easeOut" }}
           className="text-center text-sm text-muted-foreground sm:text-[15px]"
@@ -196,7 +197,7 @@ export function HomeView({
         {/* Stagger capped: last card starts ≤0.45s in, whole run stays under ~1s. */}
         <motion.div
           className="grid w-full grid-cols-2 gap-2.5 sm:grid-cols-3"
-          initial="hidden"
+          initial={reduced ? false : "hidden"}
           animate="show"
           variants={staggerContainer(0.05, 0.25)}
         >
@@ -211,7 +212,8 @@ export function HomeView({
                 whileTap={isTouch ? undefined : { scale: 0.98 }}
                 onClick={() => activateCard(card)}
                 className={cn(
-                  "group flex flex-col items-start gap-3 rounded-2xl border border-transparent bg-secondary p-4 text-left transition-colors duration-200 hover:border-ring hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  // kk-shadow-hover: desktop-only hover shadow (framer owns the lift transform).
+                  "group flex flex-col items-start gap-3 rounded-2xl border border-transparent bg-secondary p-4 text-left transition-colors duration-200 hover:border-ring hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring kk-shadow-hover",
                   touchPress,
                 )}
                 aria-label={`${card.label} — start now`}
@@ -233,7 +235,7 @@ export function HomeView({
 
       {/* ------------------------------ Composer ------------------------------ */}
       <motion.div
-        initial={{ opacity: 0, y: 22, scale: 0.985 }}
+        initial={reduced ? false : { opacity: 0, y: 22, scale: 0.985 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.55, delay: 0.55, ease: EASE }}
         /* Bottom padding clears the iOS/Android gesture bar via safe-area. */

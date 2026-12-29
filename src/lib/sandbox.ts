@@ -918,6 +918,24 @@ export async function watchVideo(opts: {
   const url = (opts.url ?? '').trim();
   const isYoutube = /^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//i.test(url);
 
+  // Fail FAST with a helpful message when ffmpeg is missing (e.g. runtimes
+  // without the sandbox engine) instead of dying later on cryptic ffprobe
+  // or empty-frame errors the user can't act on.
+  const sourceHint: VideoWatchResult['source'] = opts.workspacePath && opts.workspaceUserId
+    ? 'workspace'
+    : opts.fileId
+      ? 'upload'
+      : isYoutube
+        ? 'youtube'
+        : 'url';
+  if (!(await hasBinary('ffmpeg', ['-version']))) {
+    return {
+      frames: [],
+      source: sourceHint,
+      error: 'ffmpeg is not available in this environment — video analysis needs the K K Cloud VM runtime (ffmpeg + ffprobe preinstalled). Retry from the app with the native engine or the cloud VM active; the same video will process fine there.',
+    };
+  }
+
   await mkdir(VIDEO_DIR, { recursive: true });
   const srcPath = path.join(VIDEO_DIR, 'src.mp4');
 
@@ -1043,19 +1061,44 @@ print('done')`;
     } catch { /* skip missing frame */ }
   }
 
+  // Second strategy when direct seeks produced NOTHING: one selective pass
+  // (-vf select, every K-th frame) — rescues rotated streams, sparse-keyframe
+  // and odd-codec files where per-timestamp -ss seeking yields zero output.
+  if (!frames.length && durationSec > 0) {
+    const refFps = fps && fps > 0 ? fps : 25;
+    const stepN = Math.max(1, Math.floor((refFps * durationSec) / maxFrames));
+    const fb = await execCapture('ffmpeg', [
+      '-y', '-i', srcPath,
+      '-vf', `select=not(mod(n\\,${stepN})),scale=512:-2`,
+      '-vsync', 'vfr', '-q:v', '5', path.join(VIDEO_DIR, 'fb-%02d.jpg'),
+    ], WORKSPACE_ROOT, 120_000);
+    if (!fb.err) {
+      try {
+        const { readdir: rd } = await import('fs/promises');
+        const fbFiles = (await rd(VIDEO_DIR)).filter((f) => /^fb-\d+\.jpg$/.test(f)).sort();
+        for (let i = 0; i < fbFiles.length && frames.length < maxFrames; i++) {
+          const buf = await import('fs/promises').then((m) => m.readFile(path.join(VIDEO_DIR, fbFiles[i])));
+          if (buf.byteLength > 0) {
+            frames.push({ timestampSec: Math.round((i * stepN) / refFps), base64: buf.toString('base64') });
+          }
+        }
+      } catch { /* ignore */ }
+    }
+  }
+
   // cleanup the source video (frames are what matter)
   try {
     await import('fs/promises').then((m) => m.rm(srcPath, { force: true }));
     const { readdir: rd } = await import('fs/promises');
     for (const f of await rd(VIDEO_DIR)) {
-      if (/^frame-\d+\.jpg$/.test(f)) {
+      if (/^(frame|fb)-\d+\.jpg$/.test(f)) {
         await import('fs/promises').then((m) => m.rm(path.join(VIDEO_DIR, f), { force: true }));
       }
     }
   } catch { /* ignore */ }
 
   if (!frames.length) {
-    return { frames, source, title, durationSec, error: 'No frames could be extracted — unsupported codec or corrupt file' };
+    return { frames, source, title, durationSec, error: 'No frames could be extracted even with the fallback selective pass — unsupported codec or corrupt file' };
   }
   const warning = frames.length < maxFrames ? `Only ${frames.length}/${maxFrames} frames extracted` : undefined;
   return { title, durationSec, width, height, fps, frames, transcript, source, warning };
@@ -1540,6 +1583,149 @@ export async function editVideo(opts: VideoEditOptions): Promise<VideoEditResult
 
 function randomHex6(): string {
   return Math.random().toString(16).slice(2, 8);
+}
+
+// ---------- Keyframe → MP4 stitching (generate_video) + PDF page rendering (analyze_media) ----------
+
+export interface StitchResult {
+  ok: boolean;
+  error?: string;
+  outputPath?: string;
+  sizeBytes?: number;
+  width?: number;
+  height?: number;
+  durationSec?: number;
+  crossfaded?: boolean;
+}
+
+/**
+ * Stitches a directory of keyframe JPEGs (frame001.jpg, frame002.jpg, ...)
+ * into one MP4 — the ffmpeg half of the agent's generate_video tool.
+ * Attempt 1: xfade crossfade chain (smooth cinematic transitions between the
+ * keyframes, total duration ≈ the requested duration). Attempt 2 (fallback):
+ * a plain image-sequence encode at a computed framerate, exactly the classic
+ * `ffmpeg -framerate 2 -i frame%03d.jpg -c:v libx264 -pix_fmt yuv420p out.mp4`
+ * pipeline. Both runs go through the SAME exec mechanism watchVideo/editVideo
+ * use (ffmpeg executed by the sandbox runtime), and both scale/crop every
+ * frame to one uniform size so mixed-size sources still stitch.
+ */
+export async function stitchKeyframeVideo(opts: {
+  framesDir: string;
+  outputPath: string;
+  width?: number; // default 1152
+  height?: number; // default 864
+  durationSec?: number; // desired output duration (default frames/2)
+}): Promise<StitchResult> {
+  if (!(await hasBinary('ffmpeg', ['-version']))) {
+    return {
+      ok: false,
+      error: 'ffmpeg is not available in this environment — video rendering requires the K K Cloud VM runtime (ffmpeg preinstalled). Nothing was stitched; the keyframes are still available as individual images.',
+    };
+  }
+  const { readdir: rd } = await import('fs/promises');
+  const frames = (await rd(opts.framesDir)).filter((f) => /^frame\d+\.(jpg|jpeg|png)$/i.test(f)).sort();
+  if (!frames.length) return { ok: false, error: 'No keyframe images found to stitch' };
+
+  const width = Math.min(Math.max(Math.round(opts.width ?? 1152), 256), 1920);
+  const height = Math.min(Math.max(Math.round(opts.height ?? 864), 256), 1920);
+  const w2 = width % 2 === 0 ? width : width - 1; // yuv420p needs even dims
+  const h2 = height % 2 === 0 ? height : height - 1;
+  const n = frames.length;
+  const targetDur = Math.min(Math.max(opts.durationSec ?? n / 2, 2), 60);
+  await mkdir(path.dirname(opts.outputPath), { recursive: true });
+  const encodeArgs = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-movflags', '+faststart'];
+
+  // Attempt 1 — xfade crossfade chain (hold each frame, fade between frames).
+  if (n > 1) {
+    const fade = 0.8;
+    const hold = (targetDur + (n - 1) * fade) / n; // total = n*hold - (n-1)*fade ≈ targetDur
+    if (hold > fade) {
+      const inputArgs: string[] = [];
+      for (const f of frames) inputArgs.push('-loop', '1', '-t', hold.toFixed(2), '-i', path.join(opts.framesDir, f));
+      const chains: string[] = [];
+      for (let i = 0; i < n; i++) {
+        chains.push(`[${i}:v]scale=${w2}:${h2}:force_original_aspect_ratio=increase,crop=${w2}:${h2},setsar=1,fps=30[v${i}]`);
+      }
+      let prev = '[v0]';
+      for (let i = 1; i < n; i++) {
+        const offset = i * (hold - fade);
+        chains.push(`${prev}[v${i}]xfade=transition=fade:duration=${fade.toFixed(2)}:offset=${offset.toFixed(2)}[x${i}]`);
+        prev = `[x${i}]`;
+      }
+      const args = ['-y', ...inputArgs, '-filter_complex', chains.join(';'), '-map', prev, ...encodeArgs, opts.outputPath];
+      const res = await execCapture('ffmpeg', args, WORKSPACE_ROOT, EDIT_TIMEOUT_MS);
+      if (!res.err && existsSync(opts.outputPath)) {
+        const meta = await probeVideo(opts.outputPath);
+        return { ok: true, outputPath: opts.outputPath, sizeBytes: (await stat(opts.outputPath)).size, crossfaded: true, ...meta };
+      }
+    }
+  }
+
+  // Attempt 2 — plain frame-sequence encode at a computed framerate.
+  const framerate = Math.min(Math.max(n / targetDur, 0.5), 4);
+  const args = [
+    '-y', '-framerate', framerate.toFixed(3), '-i', path.join(opts.framesDir, 'frame%03d.jpg'),
+    '-vf', `scale=${w2}:${h2}:force_original_aspect_ratio=increase,crop=${w2}:${h2}`,
+    ...encodeArgs, opts.outputPath,
+  ];
+  const res2 = await execCapture('ffmpeg', args, WORKSPACE_ROOT, EDIT_TIMEOUT_MS);
+  if (res2.err || !existsSync(opts.outputPath)) {
+    return { ok: false, error: `ffmpeg could not stitch the keyframes: ${(res2.stderr || res2.err?.message || 'unknown error').slice(-400)}` };
+  }
+  const meta = await probeVideo(opts.outputPath);
+  return { ok: true, outputPath: opts.outputPath, sizeBytes: (await stat(opts.outputPath)).size, ...meta };
+}
+
+export interface PdfPageRender {
+  ok: boolean;
+  error?: string;
+  /** Rendered PNG pages, 1-based page index. */
+  pages: { index: number; base64: string }[];
+  /** Extracted text layer (pdftotext), when present. */
+  text?: string;
+  pageCount?: number;
+}
+
+/**
+ * Renders the first pages of a PDF to PNGs (poppler pdftoppm) and extracts the
+ * text layer (pdftotext). Vision models REJECT application/pdf uploads, so
+ * analyze_media goes through this to actually SEE a PDF's pages.
+ */
+export async function renderPdfPages(pdf: Buffer, maxPages = 3): Promise<PdfPageRender> {
+  const fail = (error: string): PdfPageRender => ({ ok: false, error, pages: [] });
+  if (!pdf.byteLength) return fail('The PDF is empty (0 bytes)');
+  if (!(await hasBinary('pdftoppm', ['-v']))) {
+    return fail('pdftoppm (poppler-utils) is not available in this environment — PDF analysis needs the K K Cloud VM runtime. Ask the user to convert the PDF to PNG/JPG pages first, or analyze it as text with run_shell (pdftotext).');
+  }
+  const dir = path.join(os.tmpdir(), `kk-pdf-${randomHex6()}`);
+  try {
+    await mkdir(dir, { recursive: true });
+    const src = path.join(dir, 'doc.pdf');
+    await writeFile(src, pdf);
+    await execCapture('pdftoppm', ['-png', '-r', '110', '-f', '1', '-l', String(Math.max(1, maxPages)), src, path.join(dir, 'page')], WORKSPACE_ROOT, 120_000);
+    const { readdir: rd } = await import('fs/promises');
+    const files = (await rd(dir)).filter((f) => /^page-?\d+\.png$/.test(f)).sort();
+    const pages: { index: number; base64: string }[] = [];
+    for (const f of files) {
+      const m = f.match(/(\d+)\.png$/);
+      if (!m) continue;
+      const buf = await readFile(path.join(dir, f));
+      if (buf.byteLength > 0) pages.push({ index: Number(m[1]), base64: buf.toString('base64') });
+    }
+    // Text layer — best-effort, adds searchable context alongside the vision pass.
+    let text: string | undefined;
+    const txt = await execCapture('pdftotext', ['-l', String(Math.max(1, maxPages)), src, '-'], WORKSPACE_ROOT, 60_000);
+    const extracted = (txt.stdout || '').trim();
+    if (extracted.length > 40) text = extracted;
+    try {
+      await rm(dir, { recursive: true, force: true });
+    } catch { /* ignore */ }
+    if (!pages.length) return fail('Could not render any PDF pages — the file may be corrupt, encrypted or image-less');
+    return { ok: true, pages, text, pageCount: pages.length };
+  } catch (e) {
+    try { await rm(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+    return fail(`PDF render failed: ${(e as Error).message.slice(0, 200)}`);
+  }
 }
 
 export async function installPackages(

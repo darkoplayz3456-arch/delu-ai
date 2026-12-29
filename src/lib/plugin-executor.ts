@@ -1,5 +1,11 @@
 import { PLUGINS, type PluginAction, type PluginDef } from './plugins';
 import { db } from './db';
+import {
+  connectorProviderForPlugin,
+  connectorTokenField,
+  ensureFreshToken,
+  PROVIDERS,
+} from './connectors';
 
 /**
  * Executes a plugin action with the user's stored credentials:
@@ -102,8 +108,23 @@ export async function listEnabledPlugins(userId: string): Promise<PluginDef[]> {
   try {
     const rows = await db.pluginKey.findMany({ where: { userId, enabled: true } });
     const enabled = new Set(rows.map((r) => r.pluginId));
+    // OAuth-connected providers unlock their plugins with ZERO pasted keys.
+    const connected = new Set<string>();
+    try {
+      const accounts = await db.connectedAccount.findMany({
+        where: { userId },
+        select: { provider: true },
+      });
+      for (const a of accounts) connected.add(a.provider);
+    } catch {
+      /* stale client without the model — connector plugins stay hidden */
+    }
     // Keyless plugins are ALWAYS available (they need no credential).
-    return PLUGINS.filter((p) => p.auth === 'none' || enabled.has(p.id));
+    return PLUGINS.filter((p) => {
+      if (p.auth === 'none' || enabled.has(p.id)) return true;
+      const provider = connectorProviderForPlugin(p.id);
+      return Boolean(provider && connected.has(provider));
+    });
   } catch {
     return PLUGINS.filter((p) => p.auth === 'none');
   }
@@ -126,18 +147,39 @@ export async function callPlugin(
   }
 
   let keys: Record<string, string> = {};
+  /** Set when the token came from a one-click connected OAuth account. */
+  let usedConnectedLabel: string | null = null;
   if (plugin.auth !== 'none') {
     const stored = await loadUserPluginKeys(userId, plugin.id);
-    if (!stored) {
+    keys = stored?.keys ?? {};
+    let missing = plugin.fields.filter((x) => !keys[x.name] || !String(keys[x.name]).trim());
+    if (missing.length) {
+      // ZERO-SECRETS fallback: for connector-backed plugins (github / gmail /
+      // google_*) the platform's OAuth account can supply the token — the user
+      // never pastes a credential. ensureFreshToken auto-refreshes Google
+      // tokens server-side using the platform's own client secret.
+      const provider = connectorProviderForPlugin(plugin.id);
+      if (provider) {
+        const tokenField = connectorTokenField(provider);
+        if (missing.some((x) => x.name === tokenField)) {
+          const fresh = await ensureFreshToken(userId, provider);
+          if (fresh) {
+            keys = { ...keys, [tokenField]: fresh.accessToken };
+            usedConnectedLabel = PROVIDERS[provider].label;
+            missing = plugin.fields.filter((x) => !keys[x.name] || !String(keys[x.name]).trim());
+          }
+        }
+      }
+    }
+    if (missing.length) {
+      const provider = connectorProviderForPlugin(plugin.id);
+      const connectorHint = provider
+        ? ` — or connect it with ONE click in Settings → Plugins → Connected accounts (OAuth: nothing to paste)`
+        : '';
       return {
         ok: false,
-        output: `${plugin.name} is not connected yet. Ask the user to open Settings → Plugins → ${plugin.name} and save their API key${plugin.fields.length ? ` (${plugin.fields.map((x) => x.label).join(', ')})` : ''}.`,
+        output: `${plugin.name} is not connected yet. Ask the user to open Settings → Plugins → ${plugin.name} and save their API key${plugin.fields.length ? ` (${plugin.fields.map((x) => x.label).join(', ')})` : ''}${connectorHint}.`,
       };
-    }
-    keys = stored.keys;
-    const missing = plugin.fields.filter((x) => !keys[x.name] || !String(keys[x.name]).trim());
-    if (missing.length) {
-      return { ok: false, output: `${plugin.name} is missing credentials for: ${missing.map((x) => x.label).join(', ')}. Ask the user to complete them in Settings → Plugins.` };
     }
   }
 
@@ -224,7 +266,10 @@ export async function callPlugin(
     if (!res.ok) {
       return { ok: false, status: res.status, output: `HTTP ${res.status} from ${plugin.name}: ${output.slice(0, 800)}` };
     }
-    return { ok: true, status: res.status, output: `${plugin.name}.${action.id} → ${output}` };
+    const connectedNote = usedConnectedLabel
+      ? `${output.endsWith('\n') ? '' : '\n'}(used your connected ${usedConnectedLabel} account)`
+      : '';
+    return { ok: true, status: res.status, output: `${plugin.name}.${action.id} → ${output}${connectedNote}` };
   } catch (e) {
     const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
     return { ok: false, output: `${plugin.name}.${action.id} request failed: ${msg}` };

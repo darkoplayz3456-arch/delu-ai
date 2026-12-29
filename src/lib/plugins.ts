@@ -11,6 +11,8 @@ export interface PluginField {
   label: string;
   placeholder?: string;
   secret?: boolean;
+  /** Set when this field can be satisfied by a one-click OAuth connector — the user never pastes a token. */
+  connector?: 'google' | 'github';
 }
 
 export interface PluginAction {
@@ -53,9 +55,13 @@ export interface PluginDef {
   authHeaders?: Record<string, string>;
   fields: PluginField[];
   actions: PluginAction[];
+  /** OAuth provider whose one-click connection can power this whole plugin (Settings → Plugins → Connected accounts). */
+  connector?: 'google' | 'github';
 }
 
 const f = (name: string, label: string, placeholder?: string, secret = true): PluginField => ({ name, label, placeholder, secret });
+/** Field that a one-click OAuth connector can fill in automatically. */
+const fc = (provider: 'google' | 'github', name: string, label: string, placeholder?: string): PluginField => ({ name, label, placeholder, secret: true, connector: provider });
 
 export const PLUGINS: PluginDef[] = [
   // ==================== Dev tools ====================
@@ -64,7 +70,8 @@ export const PLUGINS: PluginDef[] = [
     description: 'Repos, issues, pull requests, gists, code search and file reads via the GitHub REST API.',
     docsUrl: 'https://docs.github.com/rest', baseUrl: 'https://api.github.com',
     auth: 'bearer', authPrefix: 'token',
-    fields: [f('token', 'Personal access token', 'ghp_… or github_pat_…')],
+    connector: 'github',
+    fields: [fc('github', 'token', 'Personal access token', 'ghp_… or github_pat_…')],
     actions: [
       { id: 'me', name: 'Who am I', description: 'The authenticated user', method: 'GET', path: '/user' },
       { id: 'list_repos', name: 'List repositories', description: 'Your repositories', method: 'GET', path: '/user/repos?per_page=20&sort=updated' },
@@ -284,15 +291,17 @@ export const PLUGINS: PluginDef[] = [
   // ==================== Communication ====================
   {
     id: 'gmail', name: 'Gmail', category: 'Communication', icon: 'Mail',
-    description: 'Read, search and send Gmail with an OAuth access token (scope gmail.send / gmail.readonly).',
+    description: 'Read, search and send Gmail — one-click connect (no token to paste).',
     docsUrl: 'https://developers.google.com/gmail/api/reference/rest', baseUrl: 'https://gmail.googleapis.com',
     auth: 'bearer',
-    fields: [f('access_token', 'OAuth access token', 'ya29.…')],
+    connector: 'google',
+    fields: [fc('google', 'access_token', 'OAuth access token', 'ya29.…')],
     actions: [
       { id: 'list', name: 'List messages', description: 'Latest messages in your inbox', method: 'GET', path: '/gmail/v1/users/me/messages?maxResults=10' },
       { id: 'get', name: 'Read message', description: 'Full message by id', method: 'GET', path: '/gmail/v1/users/me/messages/{{id}}' },
       { id: 'search', name: 'Search mail', description: 'Gmail search (q syntax)', method: 'GET', path: '/gmail/v1/users/me/messages?q={{q}}&maxResults=10' },
       { id: 'send', name: 'Send email', description: 'Send via raw RFC822 (agent base64s it with run_javascript)', method: 'POST', path: '/gmail/v1/users/me/messages/send', bodyTemplate: '{"raw": "{{raw_base64}}"}' },
+      { id: 'labels', name: 'List labels', description: 'All labels (inbox, sent, user labels) with counts', method: 'GET', path: 'https://gmail.googleapis.com/gmail/v1/users/me/labels' },
     ],
   },
   {
@@ -939,33 +948,39 @@ export const PLUGINS: PluginDef[] = [
   // ==================== Productivity & files ====================
   {
     id: 'google_drive', name: 'Google Drive', category: 'Productivity', icon: 'HardDrive',
-    description: 'List, search and download Drive files (OAuth access token).',
+    description: 'List, search and download Drive files — one-click connect (no token to paste).',
     docsUrl: 'https://developers.google.com/drive/api/reference/rest/v3', baseUrl: 'https://www.googleapis.com/drive/v3',
     auth: 'bearer',
-    fields: [f('access_token', 'OAuth access token', 'ya29.…')],
+    connector: 'google',
+    fields: [fc('google', 'access_token', 'OAuth access token', 'ya29.…')],
     actions: [
       { id: 'list', name: 'List files', description: 'Your recent files', method: 'GET', path: '/files?pageSize=15&fields=files(id,name,mimeType,modifiedTime)' },
+      { id: 'drive_list', name: 'List all files', description: 'Latest 15 files via the Drive files endpoint', method: 'GET', path: 'https://www.googleapis.com/drive/v3/files?pageSize=15' },
       { id: 'search', name: 'Search files', description: 'Files matching a query', method: 'GET', path: '/files?q={{q}}&pageSize=15&fields=files(id,name,mimeType)' },
       { id: 'download', name: 'Download file', description: 'Raw content of a file', method: 'GET', path: '/files/{{file_id}}?alt=media' },
     ],
   },
   {
     id: 'google_calendar', name: 'Google Calendar', category: 'Productivity', icon: 'CalendarDays',
-    description: 'Read and create events on your primary calendar.',
+    description: 'Read and create events on your calendars — one-click connect (no token to paste).',
     docsUrl: 'https://developers.google.com/workspace/calendar/api/reference/rest', baseUrl: 'https://www.googleapis.com/calendar/v3',
     auth: 'bearer',
-    fields: [f('access_token', 'OAuth access token')],
+    connector: 'google',
+    fields: [fc('google', 'access_token', 'OAuth access token')],
     actions: [
       { id: 'events', name: 'Upcoming events', description: 'Next events on primary', method: 'GET', path: '/calendars/primary/events?timeMin={{timeMin_iso}}&maxResults=10&singleEvents=true&orderBy=startTime' },
+      { id: 'calendar_today', name: "Today's events", description: 'Events on primary between today_start_iso and today_end_iso (RFC3339)', method: 'GET', path: 'https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin={{today_start_iso}}&timeMax={{today_end_iso}}&maxResults=15&singleEvents=true&orderBy=startTime' },
+      { id: 'calendar_list', name: 'List calendars', description: 'All calendars on the account (ids for other actions)', method: 'GET', path: 'https://www.googleapis.com/calendar/v3/users/me/calendarList' },
       { id: 'create', name: 'Create event', description: 'Add an event (summary, start/end RFC3339)', method: 'POST', path: '/calendars/primary/events', bodyTemplate: '{"summary": "{{summary}}", "start": {"dateTime": "{{start}}"}, "end": {"dateTime": "{{end}}"}}' },
     ],
   },
   {
     id: 'google_sheets', name: 'Google Sheets', category: 'Productivity', icon: 'Sheet',
-    description: 'Read and append rows in Google Sheets.',
+    description: 'Read and append rows in Google Sheets — one-click connect (no token to paste).',
     docsUrl: 'https://developers.google.com/sheets/api/reference/rest', baseUrl: 'https://sheets.googleapis.com/v4',
     auth: 'bearer',
-    fields: [f('access_token', 'OAuth access token')],
+    connector: 'google',
+    fields: [fc('google', 'access_token', 'OAuth access token')],
     actions: [
       { id: 'values', name: 'Read range', description: 'Cell values of a range', method: 'GET', path: '/spreadsheets/{{spreadsheet_id}}/values/{{range}}' },
       { id: 'append', name: 'Append row', description: 'Add a row (range + values as A1 notation args)', method: 'POST', path: '/spreadsheets/{{spreadsheet_id}}/values/{{range}}:append?valueInputOption=USER_ENTERED', bodyTemplate: '{"values": {{rows_json}}}' },

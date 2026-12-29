@@ -1,4 +1,5 @@
-import { mkdir, readFile, writeFile } from 'fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'fs/promises';
+import os from 'os';
 import path from 'path';
 import { randomBytes } from 'crypto';
 import { db } from './db';
@@ -16,6 +17,7 @@ import {
   watchYoutube,
   watchVideo,
   editVideo,
+  stitchKeyframeVideo,
   formatSandboxForTool,
   WORKSPACE_ROOT,
 } from './sandbox';
@@ -334,6 +336,41 @@ export const TOOLS: ToolDef[] = [
         },
       },
       required: ['prompt'],
+    },
+  },
+  {
+    name: 'generate_video',
+    description:
+      'Generate a short AI VIDEO from a text prompt: renders several visually-consistent keyframe images (FLUX, fixed seed progression) and stitches them into a smooth crossfaded MP4 with ffmpeg, saved to the workspace (videos/<name>.mp4). ' +
+      'Use for short concept clips, animated hero visuals, mood films, product teasers, social b-roll — NOT for precise real-world footage or dialogue sync. ' +
+      'Write the prompt like a shot description: subject, action, camera feel, palette, lighting, mood; optionally pass a style tag. 4-20 seconds. Takes 1-3 minutes (multiple frames are rendered). ' +
+      'Announce the filename in your visible text BEFORE calling this tool.',
+    parameters: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'Detailed video shot description: subject, action/motion, camera feel, colors, lighting, mood, quality terms' },
+        filename: { type: 'string', description: 'Output name without extension, e.g. "ocean-sunrise" (saved as videos/ocean-sunrise.mp4)' },
+        duration: { type: 'number', description: 'Target clip length in seconds, 4-20 (default 8)' },
+        style: { type: 'string', description: 'Optional style tag applied to every frame, e.g. "cinematic film grain" or "flat vector motion design"' },
+      },
+      required: ['prompt'],
+    },
+  },
+  {
+    name: 'generate_speech',
+    description:
+      'Turn text into a natural-sounding VOICEOVER audio file (MP3) saved to the workspace (audio/<name>.mp3). ' +
+      'Use for narrations, podcast intros, video voiceovers (pair with edit_video audio_path), announcements, language practice. ' +
+      'Keep each call under ~4000 characters; split longer scripts into multiple files. ' +
+      'Announce the filename in your visible text BEFORE calling this tool.',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'The script to speak — write it the way it should SOUND (punctuation controls pacing)' },
+        voice: { type: 'string', description: 'Optional voice id, e.g. "alloy", "nova", "onyx" (provider default when omitted)' },
+        filename: { type: 'string', description: 'Output name without extension, e.g. "intro-voiceover" (saved as audio/intro-voiceover.mp3)' },
+      },
+      required: ['text'],
     },
   },
   {
@@ -858,6 +895,8 @@ KNOWLEDGE (the live internet):
 
 GENERATION (multimedia skills):
 - generate_image — Create an original AI image from a text prompt and save it into the workspace (images/*.jpg). Use for hero art, illustrations, textures, icons, game assets, mockups. Sizes: 1024x1024 (square), 1152x864 (4:3 default), 1344x768, 1440x720 (wide banner), 768x1344 / 720x1440 (portrait/poster/phone), 864x1152. Image models CANNOT render reliable text — generate the artwork, then add typography yourself in code/CSS. Write rich visual prompts (subject, style, palette, lighting, composition, mood). ~60-90s per image.
+- generate_video — Turn a prompt into a SHORT AI video (4-20s MP4): several visually-consistent keyframes (fixed seed progression) stitched with smooth ffmpeg crossfades into videos/<name>.mp4. Use when the user wants motion: concept clips, animated hero visuals, mood films, product teasers, social b-roll. NOT for real footage, dialogue sync or precise continuity. Takes 1-3 minutes (multiple frames render); announce the filename first.
+- generate_speech — Text-to-speech VOICEOVER: renders the text to audio/<name>.mp3 (natural voice; optional voice id). Use for narrations, podcast intros, video voiceovers, announcements, language practice. ≤4000 chars per call — pair with edit_video (audio_path) to soundtrack an edit. Announce the filename first.
 - search_images — Search the REAL web for images (direct URLs + captions). Existing photos of real people/places/products — not AI art. Download into the workspace with run_shell curl when needed.
 
 MEDIA UNDERSTANDING (you have REAL EYES for video, images AND audio):
@@ -935,7 +974,7 @@ WHY THIS AGENT WINS (benchmarked against frontier chat assistants):
 - They lose tool results; you verify every claim against tool output. Out-earn them on every task the user gives you — precision, evidence, delivery.
 
 TOOL SELECTION RULES:
-- Need a library? install_packages first. Need a system tool / SDK / repo / binary? run_shell. Need to deliver a file? write_file. Need to check something on the internet? web_search then read_web_page. Need artwork? generate_image. Need math verified? run_javascript/run_python — never trust mental arithmetic for anything beyond trivia.
+- Need a library? install_packages first. Need a system tool / SDK / repo / binary? run_shell. Need to deliver a file? write_file. Need to check something on the internet? web_search then read_web_page. Need artwork? generate_image. Need a short video? generate_video. Need a voiceover? generate_speech. Need math verified? run_javascript/run_python — never trust mental arithmetic for anything beyond trivia.
 - Prefer the RIGHT tool that does the job: write_file over code-echoing, install_packages over shell installs, one good search over five vague ones. Efficiency is respect for the user's time.
 - Chain tools deliberately: search → read → write → run → fix → verify → package. Each call should have a purpose you could state in one sentence.
 
@@ -2078,7 +2117,7 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
         return { ok: true, output: lines.join('\n') };
       }
       case 'analyze_media': {
-        const { resolveMedia, analyzeImageBytes, transcribeAudioBytes, analyzeVideo } = await import('./media');
+        const { resolveMedia, analyzeImageBytes, transcribeAudioBytes, analyzeVideo, analyzePdf } = await import('./media');
         const resolved = await resolveMedia({
           fileId: typeof args.file_id === 'string' && args.file_id.trim() ? args.file_id.trim() : undefined,
           path: typeof args.path === 'string' && args.path.trim() ? args.path.trim() : undefined,
@@ -2106,6 +2145,13 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
             return { ok: true, output: head + `## Transcript\n${text.slice(0, 8000)}` + (question ? `\n\nRegarding your question "${question}": base your answer on the transcript above.` : '') };
           }
           return { ok: false, output: head + `No transcript available. ${note ?? ''} If the user needs deep audio analysis, inspect the file with run_shell (ffprobe is installed).` };
+        }
+
+        // PDFs: vision models reject application/pdf outright — render the
+        // first pages to PNGs in the sandbox (pdftoppm) and analyze those.
+        if (resolved.kind === 'pdf') {
+          const pdf = await analyzePdf({ bytes: resolved.bytes, name: resolved.name, mime: resolved.mime, question });
+          return { ok: pdf.ok, output: truncateToolOutput(pdf.output) };
         }
 
         // image (and image-classified files)
@@ -2196,6 +2242,127 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
           ok: true,
           output: `Image generated and saved to **${fileName}** (${kb} KB, ${size}). ` +
             `The user can view it in the Files panel. Reference it in HTML/CSS with a relative path like "${fileName}" if you use it in a web project.`,
+        };
+      }
+      case 'generate_video': {
+        const prompt = String(args.prompt ?? '').trim();
+        if (!prompt) return { ok: false, output: 'Empty video prompt' };
+        if (!ctx.userId) return { ok: false, output: 'Sign in to generate videos into the VM workspace' };
+        const duration = Math.min(Math.max(Number(args.duration) || 8, 4), 20);
+        const style = String(args.style ?? '').trim();
+        const frameCount = Math.min(Math.max(Math.round(duration / 2), 3), 8);
+        const rawName = (String(args.filename ?? '') || 'ai-video')
+          .toLowerCase()
+          .replace(/[^a-z0-9-_]/g, '-')
+          .replace(/-+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 50) || 'ai-video';
+        const fileBase = randomBytes(3).toString('hex');
+        const outName = `videos/${rawName}-${fileBase}.mp4`;
+
+        // 1) Render the keyframes through the SAME keyless FLUX endpoint the
+        //    generate_image tool uses. A fixed base seed with tiny increments
+        //    keeps every frame in the same visual world (subject, palette and
+        //    lighting stay consistent frame-to-frame).
+        const baseSeed = randomBytes(3).readUIntBE(0, 3);
+        const fullPrompt = style ? `${prompt}. Style: ${style}` : prompt;
+        const tmpDir = path.join(os.tmpdir(), `kk-video-${randomBytes(4).toString('hex')}`);
+        await mkdir(tmpDir, { recursive: true });
+        const sharpMod = await import('sharp').catch(() => undefined);
+        const sharp = sharpMod?.default; // optional — frames are requested at one size anyway
+
+        const framePaths: string[] = [];
+        let failedFrames = 0;
+        for (let i = 0; i < frameCount; i++) {
+          const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(fullPrompt)}?width=1152&height=864&nologo=true&model=flux&seed=${baseSeed + i * 7}`;
+          try {
+            const res = await withTimeout(fetch(url, { signal: AbortSignal.timeout(180_000) }), TOOL_TIMEOUT_MS, 'generate_video (keyframe)');
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const buf = Buffer.from(await res.arrayBuffer());
+            if (!buf.byteLength) throw new Error('empty response');
+            // Normalize to one exact size so the ffmpeg xfade chain and the
+            // image-sequence demuxer both accept the frames without
+            // size-mismatch errors.
+            let frame: Buffer = buf;
+            if (sharp) {
+              try {
+                frame = await sharp(buf).resize(1152, 864, { fit: 'cover', position: 'centre' }).jpeg({ quality: 88 }).toBuffer();
+              } catch { /* keep the raw frame — the stitch filters cover minor drift */ }
+            }
+            const fp = path.join(tmpDir, `frame${String(framePaths.length + 1).padStart(3, '0')}.jpg`);
+            await writeFile(fp, frame);
+            framePaths.push(fp);
+          } catch {
+            failedFrames++;
+          }
+        }
+
+        if (!framePaths.length) {
+          await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+          return {
+            ok: false,
+            output: 'Video generation failed: no keyframes could be rendered (the free FLUX image endpoint throttled or errored upstream). Try again in a minute, reduce duration, or use generate_image for stills instead.',
+          };
+        }
+
+        // 2) Stitch the frames into an MP4 with ffmpeg — executed by the same
+        //    sandbox runtime mechanism watchVideo/editVideo use.
+        const outTmp = path.join(tmpDir, 'out.mp4');
+        const stitch = await stitchKeyframeVideo({ framesDir: tmpDir, outputPath: outTmp, width: 1152, height: 864, durationSec: duration });
+        if (!stitch.ok) {
+          // 3) Fallback that still delivers value: save the frames individually.
+          const saved: string[] = [];
+          for (const [i, fp] of framePaths.entries()) {
+            const b = await readFile(fp);
+            const rel = `images/${rawName}-${fileBase}-frame-${String(i + 1).padStart(2, '0')}.jpg`;
+            const w = await wsWrite(ctx.userId, rel, b.toString('base64'), { binary: true, mime: 'image/jpeg' });
+            if (w.ok) saved.push(rel);
+          }
+          await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+          return {
+            ok: false,
+            output: `Video stitching failed: ${stitch.error}` +
+              (saved.length
+                ? `\n\nFallback: ${saved.length} consistent keyframe${saved.length === 1 ? '' : 's'} saved to ${saved.join(', ')} — use them as stills, or retry generate_video once ffmpeg is available.`
+                : '\n\nThe keyframes could not be saved either — check the VM workspace status.'),
+          };
+        }
+
+        // 4) Upload the MP4 into the user workspace (videos/ — same pattern as edit_video).
+        const mp4 = await readFile(outTmp);
+        const w = await wsWrite(ctx.userId, outName, mp4.toString('base64'), { binary: true, mime: 'video/mp4' });
+        await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+        if (!w.ok) return { ok: false, output: `Video rendered but saving failed: ${w.error}` };
+        const mb = (mp4.byteLength / 1024 / 1024).toFixed(2);
+        const note = failedFrames ? ` (${failedFrames} frame render${failedFrames === 1 ? '' : 's'} failed — clip uses the ${framePaths.length} that succeeded)` : '';
+        return {
+          ok: true,
+          output: `Video generated and saved to **${outName}** (${mb} MB, ~${Math.round(stitch.durationSec ?? duration)}s${stitch.crossfaded ? ', crossfaded transitions' : ''}, ${framePaths.length} AI keyframes)${note}. ` +
+            `The user can play it from the Files panel. Chain edit_video on it (pass path="${outName}") to trim, color-grade, add titles or a soundtrack — or embed it in HTML with <video controls src="${outName}">.`,
+        };
+      }
+      case 'generate_speech': {
+        const text = String(args.text ?? '').trim();
+        if (!text) return { ok: false, output: 'Empty speech text' };
+        if (!ctx.userId) return { ok: false, output: 'Sign in to generate speech into the VM workspace' };
+        const voice = String(args.voice ?? '').trim() || undefined;
+        const rawName = (String(args.filename ?? '') || 'speech')
+          .toLowerCase()
+          .replace(/[^a-z0-9-_]/g, '-')
+          .replace(/-+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 50) || 'speech';
+        const outName = `audio/${rawName}-${randomBytes(3).toString('hex')}.mp3`;
+        const { synthesizeSpeech } = await import('./media');
+        const res = await synthesizeSpeech({ text, voice });
+        if (!res.ok || !res.audio) return { ok: false, output: `generate_speech failed: ${res.error}` };
+        const w = await wsWrite(ctx.userId, outName, res.audio.toString('base64'), { binary: true, mime: res.mime ?? 'audio/mpeg' });
+        if (!w.ok) return { ok: false, output: `Speech rendered but saving failed: ${w.error}` };
+        const kb = (res.audio.byteLength / 1024).toFixed(0);
+        return {
+          ok: true,
+          output: `Speech generated and saved to **${outName}** (${kb} KB${voice ? `, voice: ${voice}` : ''}). ` +
+            `The user can play it from the Files panel. Use it as a soundtrack with edit_video (audio_path="${outName}"), or embed it with <audio controls src="${outName}">.`,
         };
       }
       case 'search_images': {
