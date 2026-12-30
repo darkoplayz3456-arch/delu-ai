@@ -358,9 +358,9 @@ export function TypingDots({ className }: { className?: string }) {
   );
 }
 
-/** Pulsing status dot (green = live, amber = working, red = error). */
-export function LiveDot({ tone = "green", className }: { tone?: "green" | "amber" | "red"; className?: string }) {
-  const color = tone === "green" ? "bg-emerald-400" : tone === "amber" ? "bg-amber-400" : "bg-red-400";
+/** Pulsing status dot (green = live, amber = working, red = error, gray = idle). */
+export function LiveDot({ tone = "green", className }: { tone?: "green" | "amber" | "red" | "gray"; className?: string }) {
+  const color = tone === "green" ? "bg-emerald-400" : tone === "amber" ? "bg-amber-400" : tone === "gray" ? "bg-zinc-400" : "bg-red-400";
   return (
     <span className={`relative inline-flex size-2 ${className ?? ""}`} aria-hidden>
       <motion.span

@@ -10,7 +10,7 @@
  */
 
 import { motion, useReducedMotion, type Variants } from "framer-motion";
-import { Blocks, Code2, Globe, Image as ImageIcon, Wand2 } from "lucide-react";
+import { Blocks, Code2, Gamepad2, Globe, Image as ImageIcon, Wand2 } from "lucide-react";
 import ChatInput from "@/components/agent/ChatInput";
 import type { AttachmentRef } from "@/lib/types";
 import { EASE, LiveDot, springSnappy, staggerContainer, touchPress, useIsTouchLike } from "@/lib/motion";
@@ -27,6 +27,7 @@ const CARDS: {
   icon: typeof Globe;
   prompt?: string;
   openToolchains?: boolean;
+  href?: string;
 }[] = [
   {
     id: "website",
@@ -61,6 +62,12 @@ const CARDS: {
     label: "Toolchains",
     icon: Blocks,
     openToolchains: true,
+  },
+  {
+    id: "mc-hosting",
+    label: "MC Hosting",
+    icon: Gamepad2,
+    href: "/mc",
   },
 ];
 
@@ -104,6 +111,10 @@ export function HomeView({
   const isTouch = useIsTouchLike();
 
   const activateCard = (card: (typeof CARDS)[number]) => {
+    if (card.href) {
+      window.location.href = card.href;
+      return;
+    }
     if (card.openToolchains) {
       useUiStore.getState().setToolchainsOpen(true);
       return;

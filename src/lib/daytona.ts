@@ -82,7 +82,7 @@ export async function clearDaytonaKey(): Promise<void> {
   await db.appSetting.deleteMany({ where: { key: KEY_SETTING } });
 }
 
-async function daytonaFetch(key: string, path: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<Response> {
+export async function daytonaFetch(key: string, path: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<Response> {
   const { timeoutMs = 30_000, ...rest } = init;
   return fetch(`${API_BASE}${path}`, {
     ...rest,
@@ -492,7 +492,7 @@ function asRootScript(command: string, cwd: string): string {
   return `echo ${b64} | base64 -d | sudo -n bash`;
 }
 
-async function toolboxExec(key: string, id: string, command: string, cwd: string, timeoutSec = 240): Promise<DaytonaExecResult> {
+export async function toolboxExec(key: string, id: string, command: string, cwd: string, timeoutSec = 240): Promise<DaytonaExecResult> {
   if (daytonaProxyDown()) {
     return { ok: false, output: '', exitCode: null, error: 'toolbox proxy down (circuit breaker open)' };
   }
@@ -537,6 +537,33 @@ async function toolboxUploadFile(key: string, id: string, destAbs: string, conte
   const ok = !!res && res.ok;
   if (ok) noteProxySuccess();
   return ok;
+}
+
+/** Uploads one binary file (e.g. a 55MB MC server jar) into the sandbox. */
+export async function toolboxUploadBinary(
+  key: string,
+  id: string,
+  destAbs: string,
+  data: ArrayBuffer,
+): Promise<{ ok: boolean; error?: string }> {
+  if (daytonaProxyDown()) return { ok: false, error: 'toolbox proxy down (circuit breaker open)' };
+  const form = new FormData();
+  form.append('file', new Blob([data], { type: 'application/octet-stream' }), destAbs.split('/').pop() ?? 'file');
+  const res = await fetch(`${PROXY}/${id}/files/upload-v2?path=${encodeURIComponent(destAbs)}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}` },
+    body: form,
+    signal: AbortSignal.timeout(300_000),
+  }).catch((e) => {
+    noteProxyFailure();
+    return null;
+  });
+  if (!res || !res.ok) {
+    const detail = res ? (await res.text().catch(() => '')).slice(0, 200) : 'proxy unreachable';
+    return { ok: false, error: `binary upload failed (HTTP ${res?.status ?? 0}): ${detail}` };
+  }
+  noteProxySuccess();
+  return { ok: true };
 }
 
 /** Downloads one file from the sandbox as text (best-effort). */

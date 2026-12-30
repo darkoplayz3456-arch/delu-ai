@@ -254,6 +254,12 @@ function TopNav({ onEnter, onNav }: { onEnter: () => void; onNav: (id: string) =
           AI Website Builder
         </span>
         <div className="flex-1" />
+        <a
+          href="/mc"
+          className="hidden items-center rounded-full px-3 text-[13px] text-muted-foreground transition-colors hover:text-foreground md:flex md:min-h-[44px]"
+        >
+          <NavUnderline>Minecraft</NavUnderline>
+        </a>
         {NAV_LINKS.map((l) => (
           <a
             key={l.id}
@@ -952,6 +958,15 @@ function SiteFooter({ onNav }: { onNav: (id: string) => void }) {
           </p>
         </div>
         <nav aria-label="Footer" className="flex items-center gap-1 text-[12.5px] text-muted-foreground">
+          <a
+            href="/mc"
+            className={cn(
+              "inline-flex min-h-[44px] items-center rounded-full px-3 py-2 transition-colors hover:text-foreground",
+              FOCUS,
+            )}
+          >
+            Minecraft Hosting
+          </a>
           {[
             { id: "templates", label: "Templates" },
             { id: "pricing", label: "Pricing" },
