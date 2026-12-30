@@ -566,7 +566,23 @@ export function useAgentRuntime() {
                 toast.error(message);
               },
               onNotice: (message) => {
-                toast.message("Routing", { description: message, duration: 6000 });
+                // Continuity notices get their own voice — a VM refresh or a
+                // project-context load is a headline event, not "routing".
+                if (message.startsWith("Your VM was refreshed")) {
+                  toast.success("Continuity restored", {
+                    description: message,
+                    duration: 7000,
+                  });
+                } else if (message.startsWith("Fresh chat")) {
+                  toast.message("Project context loaded", {
+                    description: message,
+                    duration: 6000,
+                  });
+                } else if (message.startsWith("Guardrail blocked")) {
+                  toast.warning("Guardrail", { description: message, duration: 6000 });
+                } else {
+                  toast.message("Routing", { description: message, duration: 6000 });
+                }
               },
               onIdle: (seconds) => {
                 toast.info("Still working", {

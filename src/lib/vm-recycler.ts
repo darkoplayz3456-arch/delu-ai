@@ -1,4 +1,5 @@
 import { db } from './db';
+import { recordRecycleForUser } from './continuity';
 import {
   clearUserSandbox,
   createPoolSandbox,
@@ -338,13 +339,18 @@ function setAssignment(userId: string, sandboxId: string): void {
   void persistAssignments().catch(noop);
 }
 
-function dropAssignment(userId: string): void {
+function dropAssignment(userId: string, reason?: string): void {
   const s = state();
   const id = s.assignments.get(userId);
   s.assignments.delete(userId);
   if (id) {
     const e = s.entries.get(id);
     if (e && e.userId === userId) e.userId = null;
+    // CONTINUITY: the user just lost the VM they were working in. Record a
+    // notice the next agent run consumes — it injects a recycle-recovery
+    // section (chat recap + workspace summary) into the system prompt so the
+    // agent understands the project state and keeps building seamlessly.
+    if (reason) void recordRecycleForUser(userId, reason);
   }
   void persistAssignments().catch(noop);
 }
@@ -447,7 +453,7 @@ async function recyclePass(reason: string): Promise<void> {
         s.entries.delete(v.id);
         logLine('delete', `${v.id.slice(0, 8)}… (${v.why})`);
         for (const uid of uids) {
-          dropAssignment(uid);
+          dropAssignment(uid, `sandbox recycled: ${v.why}`);
           await clearUserSandbox(uid).catch(noop);
           affectedUsers.push(uid);
         }
@@ -607,7 +613,7 @@ export async function takeIdlePoolSandbox(userId: string): Promise<string | null
     }
     if (!dto || (dto.state ?? '').toLowerCase() !== 'started') {
       s.entries.delete(id);
-      if (s.assignments.get(userId) === id) dropAssignment(userId);
+      if (s.assignments.get(userId) === id) dropAssignment(userId, 'pool sandbox failed at claim time — re-provisioned');
       logLine('claim-dropped', `${id.slice(0, 8)}… (not running at claim time)`);
       return null;
     }
@@ -648,7 +654,7 @@ export async function ensureCreateSlot(): Promise<boolean> {
     s.entries.delete(victim.id);
     const uid = ownerOf(victim.id);
     if (uid) {
-      dropAssignment(uid);
+      dropAssignment(uid, 'sandbox evicted (pool cap enforcement)');
       await clearUserSandbox(uid).catch(noop);
     }
     logLine('cap-evict', `${victim.id.slice(0, 8)}… (oldest reserve, pool at POOL_MAX ${POOL_MAX})`);
@@ -680,7 +686,7 @@ async function recycleForAcquire(): Promise<string | null> {
     s.entries.delete(victim.id);
     const uid = victim.userId ?? ownerOf(victim.id);
     if (uid) {
-      dropAssignment(uid);
+      dropAssignment(uid, 'sandbox recycled to free a slot for a fresh VM');
       await clearUserSandbox(uid).catch(noop);
     }
     logLine('recycle-evict', `${victim.id.slice(0, 8)}… (freed a slot for a fresh sandbox)`);
@@ -759,7 +765,7 @@ export async function acquireSandbox(userId: string): Promise<AcquireResult> {
           }
           setAssignment(userId, assignedId);
         } else {
-          dropAssignment(userId);
+          dropAssignment(userId, `assigned VM was not running (${(dto?.state ?? 'unknown') || 'missing'}); a fresh one will be provisioned`);
           await clearUserSandbox(userId).catch(noop);
           if (e) s.entries.delete(assignedId);
         }

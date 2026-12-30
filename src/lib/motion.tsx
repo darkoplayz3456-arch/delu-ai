@@ -13,6 +13,7 @@ import {
   useInView,
   useMotionValue,
   useReducedMotion,
+  useScroll,
   useSpring,
   useTransform,
   type TargetAndTransition,
@@ -579,5 +580,207 @@ export function ShimmerBar({ className }: { className?: string }) {
         transition={{ duration: 1.35, repeat: Infinity, ease: "easeInOut" }}
       />
     </div>
+  );
+}
+
+/* ------------------------- High-polish additions v2 ------------------------- */
+
+/**
+ * AuroraBackdrop — layered drifting gradient blobs with a slow hue drift and
+ * a conic sheen that slowly rotates. Purely decorative (aria-hidden), fixed
+ * behind content, GPU-composited (transform/opacity only), renders a static
+ * gradient under prefers-reduced-motion.
+ *
+ *   <div className="relative overflow-hidden">
+ *     <AuroraBackdrop />
+ *     …
+ *   </div>
+ */
+export function AuroraBackdrop({ className, intensity = 1 }: { className?: string; intensity?: number }) {
+  const allowed = useMotionAllowed();
+  if (!allowed) {
+    return (
+      <div
+        aria-hidden
+        className={`pointer-events-none absolute inset-0 ${className ?? ""}`}
+        style={{
+          background:
+            "radial-gradient(60% 50% at 20% 10%, color-mix(in srgb, var(--primary) 14%, transparent), transparent 70%), radial-gradient(50% 45% at 85% 25%, color-mix(in srgb, var(--brand, var(--primary)) 12%, transparent), transparent 70%)",
+          opacity: 0.8 * intensity,
+        }}
+      />
+    );
+  }
+  return (
+    <div aria-hidden className={`pointer-events-none absolute inset-0 overflow-hidden ${className ?? ""}`}>
+      <motion.div
+        className="absolute -left-[15%] -top-[20%] h-[55vmax] w-[55vmax] rounded-full blur-[90px]"
+        style={{
+          background:
+            "radial-gradient(circle at 40% 40%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 65%)",
+          opacity: 0.55 * intensity,
+        }}
+        animate={{ x: [0, 60, -30, 0], y: [0, -40, 30, 0], scale: [1, 1.12, 0.96, 1] }}
+        transition={{ duration: 26, repeat: Infinity, ease: "easeInOut" }}
+      />
+      <motion.div
+        className="absolute -right-[18%] top-[8%] h-[48vmax] w-[48vmax] rounded-full blur-[100px]"
+        style={{
+          background:
+            "radial-gradient(circle at 60% 55%, color-mix(in srgb, var(--brand, var(--primary)) 18%, transparent), transparent 65%)",
+          opacity: 0.5 * intensity,
+        }}
+        animate={{ x: [0, -50, 35, 0], y: [0, 35, -25, 0], scale: [1, 0.94, 1.1, 1] }}
+        transition={{ duration: 31, repeat: Infinity, ease: "easeInOut", delay: 3 }}
+      />
+      <motion.div
+        className="absolute left-[30%] bottom-[-25%] h-[46vmax] w-[46vmax] rounded-full blur-[110px]"
+        style={{
+          background:
+            "radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--primary) 14%, transparent), transparent 68%)",
+          opacity: 0.42 * intensity,
+        }}
+        animate={{ x: [0, 45, -55, 0], y: [0, -30, 20, 0], scale: [1, 1.08, 0.95, 1] }}
+        transition={{ duration: 37, repeat: Infinity, ease: "easeInOut", delay: 7 }}
+      />
+    </div>
+  );
+}
+
+/**
+ * MarqueeRow — infinite horizontal ticker. Duplicate content + CSS keyframes
+ * (composited, cheap), pauses on hover, static single row under reduced
+ * motion or on touch. Content is rendered twice for the seamless wrap.
+ */
+export function MarqueeRow({
+  children,
+  duration = 30,
+  className,
+}: {
+  children: ReactNode;
+  duration?: number;
+  className?: string;
+}) {
+  const allowed = useMotionAllowed();
+  return (
+    <div className={`group relative overflow-hidden ${className ?? ""}`} aria-hidden>
+      {/* edge fades */}
+      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-16 bg-gradient-to-r from-background to-transparent" />
+      <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-16 bg-gradient-to-l from-background to-transparent" />
+      {allowed ? (
+        <div className="marquee-track flex w-max gap-3 group-hover:[animation-play-state:paused]">
+          <div className="flex shrink-0 gap-3" style={{ animation: `marquee-slide ${duration}s linear infinite` }}>
+            {children}
+          </div>
+          <div className="flex shrink-0 gap-3" style={{ animation: `marquee-slide ${duration}s linear infinite` }}>
+            {children}
+          </div>
+        </div>
+      ) : (
+        <div className="flex gap-3">{children}</div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * NavUnderline — a text link whose underline slides in from the left on hover
+ * and stays while active. Pure CSS transitions; safe everywhere.
+ */
+export function NavUnderline({
+  children,
+  active = false,
+  onClick,
+  className,
+}: {
+  children: ReactNode;
+  active?: boolean;
+  onClick?: () => void;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`group/nav relative px-1 py-0.5 text-sm transition-colors ${className ?? ""}`}
+    >
+      {children}
+      <span
+        aria-hidden
+        className={`absolute inset-x-0 -bottom-0.5 h-px origin-left bg-current transition-transform duration-300 ease-out ${
+          active ? "scale-x-100" : "scale-x-0 group-hover/nav:scale-x-100"
+        }`}
+      />
+    </button>
+  );
+}
+
+/**
+ * Magnetic — pointer-following magnetic attraction for hero CTAs / feature
+ * cards. The element leans toward the cursor (max `strength` px, spring
+ * return). Skipped entirely on touch devices + reduced motion.
+ */
+export function Magnetic({
+  children,
+  className,
+  strength = 10,
+}: {
+  children: ReactNode;
+  className?: string;
+  strength?: number;
+}) {
+  const allowed = useMotionAllowed();
+  const touch = useIsTouchLike();
+  const x = useMotionValue(0);
+  const y = useMotionValue(0);
+  const sx = useSpring(x, { stiffness: 220, damping: 18, mass: 0.6 });
+  const sy = useSpring(y, { stiffness: 220, damping: 18, mass: 0.6 });
+  const ref = useRef<HTMLDivElement>(null);
+
+  const onMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (touch || !allowed) return;
+      const rect = ref.current?.getBoundingClientRect();
+      if (!rect) return;
+      const dx = e.clientX - (rect.left + rect.width / 2);
+      const dy = e.clientY - (rect.top + rect.height / 2);
+      x.set(Math.max(-strength, Math.min(strength, dx * 0.22)));
+      y.set(Math.max(-strength, Math.min(strength, dy * 0.22)));
+    },
+    [touch, allowed, strength, x, y],
+  );
+  const onLeave = useCallback(() => {
+    x.set(0);
+    y.set(0);
+  }, [x, y]);
+
+  return (
+    <motion.div
+      ref={ref}
+      className={className}
+      onPointerMove={onMove}
+      onPointerLeave={onLeave}
+      style={{ x: sx, y: sy }}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+/**
+ * ScrollProgress — a 2px brand-colored bar fixed at the very top of the
+ * viewport that fills with page scroll. rAF-free (framer's useScroll drives
+ * the transform directly).
+ */
+export function ScrollProgress({ className }: { className?: string }) {
+  const allowed = useMotionAllowed();
+  if (!allowed) return null;
+  const { scrollYProgress } = useScroll();
+  return (
+    <motion.div
+      aria-hidden
+      className={`fixed inset-x-0 top-0 z-[70] h-0.5 origin-left bg-gradient-to-r from-[var(--primary)] to-[var(--brand, var(--primary))] ${className ?? ""}`}
+      style={{ scaleX: scrollYProgress }}
+    />
   );
 }

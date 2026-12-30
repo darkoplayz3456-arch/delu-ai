@@ -1129,3 +1129,19 @@ body::after {
     transform: none;
   }
 }
+
+/* ---- Marquee ticker (motion.tsx MarqueeRow) ---- */
+@keyframes marquee-slide {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track {
+    animation: none !important;
+  }
+}

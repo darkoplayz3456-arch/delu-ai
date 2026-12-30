@@ -306,6 +306,7 @@ export async function POST(req: NextRequest) {
           personalization: parsePersonalization(userRow?.personalization) ?? undefined,
           projectInstructions: resolved.project?.instructions ?? undefined,
           projectName: resolved.project?.name ?? undefined,
+          conversationId,
           onToolUsed: (toolName) => {
             void recordUsage({ userId: user.id, kind: 'tool', tool: toolName, model: settings.model || undefined });
           },
@@ -340,7 +341,7 @@ export async function POST(req: NextRequest) {
           // Persist the failure into the assistant message so the chat shows a
           // visible, durable error bubble — not just a transient toast.
           if (!state.text) {
-            state.text = `⚠️ ${msg}`;
+            state.text = `Error: ${msg}`;
           }
           send({ type: 'error', message: msg });
         }

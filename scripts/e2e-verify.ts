@@ -3,7 +3,7 @@
  * Covers: auth, model fleet API, live chat streaming (2 models), big-zip
  * upload/view/import, hosting publish → rename → export → delete.
  */
-const BASE = "http://localhost:3000";
+const BASE = process.env.E2E_BASE ?? "http://localhost:3000";
 let COOKIE = "";
 
 function authHeaders(extra: Record<string, string> = {}): Record<string, string> {

@@ -43,6 +43,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
+  AuroraBackdrop,
   choreo,
   EASE,
   fadeUp,
@@ -50,8 +51,12 @@ import {
   heroLine,
   heroSurface,
   LiveDot,
+  Magnetic,
+  MarqueeRow,
   MouseSpotlight,
+  NavUnderline,
   popIn,
+  ScrollProgress,
   staggerContainer,
   touchPress,
   useMotionAllowed,
@@ -262,7 +267,7 @@ function TopNav({ onEnter, onNav }: { onEnter: () => void; onNav: (id: string) =
               FOCUS,
             )}
           >
-            {l.label}
+            <NavUnderline>{l.label}</NavUnderline>
           </a>
         ))}
         <Button
@@ -348,7 +353,8 @@ function Hero({ onEnter, onNav }: { onEnter: () => void; onNav: (id: string) => 
 
   return (
     <section className="relative overflow-hidden px-4 pb-16 pt-12 text-center sm:px-6 sm:pb-24 sm:pt-20">
-      {/* -------- Ambient field: drifting orbs (static blur), dot grid, desktop spotlight -------- */}
+      {/* -------- Ambient field: aurora gradients, drifting orbs (static blur), dot grid, desktop spotlight -------- */}
+      <AuroraBackdrop intensity={0.9} />
       <div className="kk-orb kk-orb-a" aria-hidden />
       <div className="kk-orb kk-orb-b" aria-hidden />
       <div className="kk-orb kk-orb-c" aria-hidden />
@@ -424,14 +430,16 @@ function Hero({ onEnter, onNav }: { onEnter: () => void; onNav: (id: string) => 
           variants={fadeUp}
           className="mt-8 flex w-full max-w-sm flex-wrap items-center justify-center gap-3 sm:max-w-none"
         >
-          <Button
-            size="lg"
-            className={cn("kk-press h-12 w-full rounded-full px-7 text-[15px] sm:w-auto", touchPress)}
-            onClick={onEnter}
-          >
-            Start building — it’s free
-            <ArrowRight className="size-4" aria-hidden />
-          </Button>
+          <Magnetic strength={7} className="inline-flex w-full sm:w-auto">
+            <Button
+              size="lg"
+              className={cn("kk-press h-12 w-full rounded-full px-7 text-[15px] shadow-[0_8px_30px_-8px_color-mix(in_srgb,var(--primary)_45%,transparent)] sm:w-auto", touchPress)}
+              onClick={onEnter}
+            >
+              Start building — it’s free
+              <ArrowRight className="size-4" aria-hidden />
+            </Button>
+          </Magnetic>
           <button
             type="button"
             onClick={() => onNav("templates")}
@@ -658,6 +666,50 @@ function TemplatesSection({ onEnter }: { onEnter: () => void }) {
 
 /* ------------------------------------------------------------------ */
 /* capabilities strip — the “and so much more” compact grid            */
+/* ------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------ */
+/* tool ticker — infinite marquee of built-in superpowers              */
+/* ------------------------------------------------------------------ */
+
+const TICKER_ITEMS = [
+  "Root Linux VM",
+  "One-click publish",
+  "102 plugins",
+  "GitHub push",
+  "APK reverse engineering",
+  "ffmpeg video generation",
+  "PDF render + analysis",
+  "Windows .exe builds",
+  "Deep Think planning",
+  "Live preview",
+  "Image analysis",
+  "Zip explorer",
+  "Minecraft mod builds",
+  "Speech generation",
+  "Web research",
+];
+
+function ToolTicker() {
+  return (
+    <section aria-label="Built-in capabilities" className="border-y border-border/60 bg-secondary/30 py-4">
+      <MarqueeRow duration={42} className="mx-auto w-full max-w-6xl">
+        {TICKER_ITEMS.map((item) => (
+          <span
+            key={item}
+            className="inline-flex shrink-0 items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 font-mono text-[11.5px] text-muted-foreground"
+          >
+            <span className="size-1.5 rounded-full bg-emerald-400/80" aria-hidden />
+            {item}
+          </span>
+        ))}
+      </MarqueeRow>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* capabilities                                                        */
 /* ------------------------------------------------------------------ */
 
 function CapabilitiesStrip() {
@@ -944,9 +996,11 @@ export function LandingView({ onGetStarted }: { onGetStarted: () => void }) {
 
   return (
     <div id="top" className="relative flex min-h-dvh w-full flex-col overflow-x-clip bg-background text-foreground">
+      <ScrollProgress />
       <TopNav onEnter={onGetStarted} onNav={scrollToId} />
       <main className="flex-1">
         <Hero onEnter={onGetStarted} onNav={scrollToId} />
+        <ToolTicker />
         <CapabilitiesStrip />
         <TemplatesSection onEnter={onGetStarted} />
         <HowSection />

@@ -55,3 +55,24 @@ Chose the clean path: `syncWorkspaceUp(userId)` in daytona.ts wraps the existing
 
 - Start the daemon on always-on hosts: `nohup bun scripts/daytona-keepalive.ts > keepalive.log 2>&1 &` (idempotent; a second instance exits cleanly via the lock).
 - `assigned` sandboxes of users who merely close the tab are recycled after 20 min of silence on BOTH the app heartbeat and remote activity; on return they get a reserve sandbox with their workspace already pushed.
+
+## 2026-12-30 — VM CONTINUITY (recycle → chat-summary bridge)
+
+The "recycled VM loses the project's why" gap is closed (`src/lib/continuity.ts`):
+
+- Recycler records a per-user `vm_recycle_notice:<userId>` AppSetting whenever a
+  sandbox the user worked in is destroyed (all dropAssignment paths carry a reason:
+  idle TTL, cap evict, claim-fail, unhealthy acquire).
+- Next `runAgent` consumes the notice (read-and-delete) and injects sections
+  1e (RECYCLE RECOVERY: what survived / what reset / mandatory behavior) + 1f
+  (PROJECT RECAP) into the system prompt; user sees a "Continuity restored" toast.
+- Recap = deterministic (no LLM): last 6 conversations (goal/outcome/tools),
+  workspace file inventory, previously installed packages. Also fires on any
+  brand-new conversation (`hasHistory=false`) so context carries across chats.
+- Guardrails layer (`src/lib/guardrails.ts`) screens every tool call pre-exec:
+  root-wipe / mkfs / dd-to-block-device / fork-bomb / power actions / mass kill /
+  vault+environ reads blocked with model-readable refusals; web fetches screened
+  for prompt-injection payloads (20/20 unit checks in scripts/guardrails-verify.ts).
+- Verified on production: continuity-prod-check.ts — user with history opens a
+  new chat → "Fresh chat" notice fires → agent answers "what am I building"
+  correctly from the recap alone.

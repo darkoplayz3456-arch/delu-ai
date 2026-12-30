@@ -2,7 +2,7 @@
 
 import { useCallback, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
-import { EASE, scaleIn, springPop, springSnappy, staggerContainer, staggerItem } from "@/lib/motion";
+import { EASE, AuroraBackdrop, scaleIn, springPop, springSnappy, staggerContainer, staggerItem } from "@/lib/motion";
 import { Check, Copy, Loader2, LogIn, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -292,7 +292,8 @@ export function AuthScreen({ onBackToLanding }: { onBackToLanding?: () => void }
   };
 
   return (
-    <div className="relative flex min-h-dvh w-full flex-col bg-background">
+    <div className="relative flex min-h-dvh w-full flex-col overflow-hidden bg-background">
+      <AuroraBackdrop intensity={0.7} />
       {onBackToLanding && (
         <motion.button
           type="button"
