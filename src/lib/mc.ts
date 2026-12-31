@@ -489,7 +489,7 @@ interface JarCandidate {
  * runtime — Mojang/PaperMC CDNs reset datacenter connections from INSIDE
  * Daytona sandboxes, but the app runtime and GitHub egress work fine.
  */
-async function resolveJarServerSide(): Promise<JarCandidate | null> {
+async function resolvePaperServerSide(): Promise<JarCandidate | null> {
   const j = async <T>(url: string): Promise<T | null> => {
     try {
       const r = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'KKCloud-MC/1.0' }, signal: AbortSignal.timeout(20_000) });
@@ -500,7 +500,6 @@ async function resolveJarServerSide(): Promise<JarCandidate | null> {
     }
   };
 
-  // 1) PaperMC fill v3 — newest family, newest non-rc/pre version, latest build.
   interface FillProject { versions?: Record<string, string[]> }
   const proj = await j<FillProject>('https://fill.papermc.io/v3/projects/paper');
   if (proj?.versions) {
@@ -519,63 +518,131 @@ async function resolveJarServerSide(): Promise<JarCandidate | null> {
       if (url) return { kind: 'paper', version: stable, url };
     }
   }
-
-  // 2) Vanilla piston-meta fallback.
-  interface Manifest { latest?: { release?: string }; versions?: Array<{ id: string; type: string; url: string }> }
-  interface MetaVersion { downloads?: { server?: { url?: string } } }
-  const m = await j<Manifest>('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json');
-  const release = m?.latest?.release;
-  if (m && release) {
-    const entry = m.versions?.find((v) => v.id === release);
-    if (entry) {
-      const mv = await j<MetaVersion>(entry.url);
-      const url = mv?.downloads?.server?.url;
-      if (url) return { kind: 'vanilla', version: release, url };
-    }
-  }
   return null;
+}
+
+/** Vanilla server jar from Mojang piston-meta, for a specific MC version or the latest release. */
+async function resolveVanillaServerSide(mcVersion?: string): Promise<JarCandidate | null> {
+  try {
+    const r = await fetch('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json', {
+      headers: { 'user-agent': 'KKCloud-MC/1.0' },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!r.ok) return null;
+    interface Manifest { latest?: { release?: string }; versions?: Array<{ id: string; type: string; url: string }> }
+    interface MetaVersion { downloads?: { server?: { url?: string } } }
+    const m = (await r.json()) as Manifest;
+    const want = mcVersion && m.versions?.some((v) => v.id === mcVersion) ? mcVersion : m.latest?.release;
+    if (!want) return null;
+    const entry = m.versions?.find((v) => v.id === want);
+    if (!entry) return null;
+    const mv = await fetch(entry.url, { headers: { 'user-agent': 'KKCloud-MC/1.0' }, signal: AbortSignal.timeout(20_000) });
+    if (!mv.ok) return null;
+    const meta = (await mv.json()) as MetaVersion;
+    const url = meta.downloads?.server?.url;
+    return url ? { kind: 'vanilla', version: want, url } : null;
+  } catch {
+    return null;
+  }
 }
 
 async function stepJar(server: { id: string; sandboxId: string | null }): Promise<StepOutcome> {
   if (!server.sandboxId) return { status: 'fail', message: 'no sandbox id' };
-  const probe = await mcExec(server.sandboxId, `test -s ${MC_DIR}/server.jar && stat -c%s ${MC_DIR}/server.jar || true`, 20);
-  if (probe.ok && parseInt(probe.output.trim(), 10) > 5_000_000) {
-    return { status: 'ok', message: 'server jar already present' };
-  }
-
-  // Resolve from the app runtime (sandbox egress to Mojang/Paper CDN is blocked).
-  const jar = await resolveJarServerSide();
-  if (!jar) return { status: 'retry', message: 'jar resolution failed — will retry' };
-
-  let buf: ArrayBuffer;
-  try {
-    const res = await fetch(jar.url, { signal: AbortSignal.timeout(280_000) });
-    if (!res.ok) return { status: 'retry', message: `jar download HTTP ${res.status} — will retry` };
-    buf = await res.arrayBuffer();
-  } catch (e) {
-    return { status: 'retry', message: `jar download failed (${e instanceof Error ? e.message.slice(0, 120) : 'network'}) — will retry` };
-  }
-  if (buf.byteLength < 5_000_000) {
-    return { status: 'retry', message: `jar download suspiciously small (${buf.byteLength}B) — will retry` };
+  const probe = await mcExec(
+    server.sandboxId,
+    `test -s ${MC_DIR}/server.jar && stat -c%s ${MC_DIR}/server.jar || echo 0; test -s ${MC_DIR}/cache/.seeded && echo SEEDED || echo NOSEED`,
+    20,
+  );
+  const lines = probe.output.trim().split('\n');
+  const jarSize = parseInt((lines[0] ?? '0').trim(), 10) || 0;
+  const seeded = lines.includes('SEEDED');
+  if (jarSize > 5_000_000 && seeded) {
+    return { status: 'ok', message: 'server jar + paper cache already staged' };
   }
 
   const { key } = await getDaytonaKey();
   if (!key) return { status: 'fail', message: 'Daytona API key missing' };
-  const staged = `/home/${MC_USER}/.mc-server.jar.upload`;
-  const up = await toolboxUploadBinary(key, server.sandboxId, staged, buf);
-  if (!up.ok) return { status: 'retry', message: `jar upload failed (${up.error ?? 'unknown'}) — will retry` };
+  const sandboxId = server.sandboxId;
 
-  const install = await mcExec(
-    server.sandboxId,
-    `mkdir -p ${MC_DIR} && mv ${staged} ${MC_DIR}/server.jar && chown daytona:daytona ${MC_DIR}/server.jar && echo JAR_OK $(stat -c%s ${MC_DIR}/server.jar)`,
-    60,
-  );
-  if (!install.ok || !install.output.includes('JAR_OK')) {
-    return { status: 'retry', message: `jar install failed (${(install.error || install.output.slice(0, 140)).slice(0, 140)}) — will retry` };
+  const download = async (url: string): Promise<ArrayBuffer | null> => {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(280_000) });
+      if (!res.ok) return null;
+      const buf = await res.arrayBuffer();
+      return buf.byteLength > 3_000_000 ? buf : null;
+    } catch {
+      return null;
+    }
+  };
+  const push = async (data: ArrayBuffer, destAbs: string): Promise<string | null> => {
+    const staged = `/home/${MC_USER}/.mc-upload-${Date.now()}`;
+    const up = await toolboxUploadBinary(key, sandboxId, staged, data);
+    if (!up.ok) return up.error ?? 'upload failed';
+    const install = await mcExec(
+      sandboxId,
+      `mkdir -p $(dirname ${destAbs}) && mv ${staged} ${destAbs} && chown daytona:daytona ${destAbs} && echo UP_OK`,
+      60,
+    );
+    return install.output.includes('UP_OK') ? null : `install failed: ${(install.error || install.output).slice(0, 120)}`;
+  };
+
+  // 1) Paper jar (app-side resolve — sandbox egress to Paper/Mojang is blocked).
+  const paper = await resolvePaperServerSide();
+  let stagedKind = 'vanilla';
+  let stagedVersion = '';
+
+  if (paper) {
+    const buf = await download(paper.url);
+    if (buf) {
+      const err = await push(buf, `${MC_DIR}/server.jar`);
+      if (!err) {
+        stagedKind = 'paper';
+        stagedVersion = paper.version;
+        await appendLog(server.id, `paper ${paper.version} staged (${(buf.byteLength / 1e6).toFixed(1)}MB)`);
+      }
+    }
   }
-  await db.mcServer.update({ where: { id: server.id }, data: { version: `${jar.kind}-${jar.version}` } });
-  await appendLog(server.id, `server jar staged from app runtime: ${jar.kind} ${jar.version} (${(buf.byteLength / 1e6).toFixed(1)}MB)`);
-  return { status: 'ok', message: `installed ${jar.kind} ${jar.version}` };
+
+  // 2) Paper needs the vanilla jar pre-seeded in cache/ — paperclip fetches it
+  //    from piston-data which Daytona sandboxes CANNOT reach. Vanilla fallback
+  //    runs fully standalone.
+  if (stagedKind === 'paper' && paper) {
+    const paperVersion = paper.version;
+    const vanilla = await resolveVanillaServerSide(paperVersion);
+    if (vanilla) {
+      const vbuf = await download(vanilla.url);
+      if (vbuf) {
+        const err = await push(vbuf, `${MC_DIR}/cache/mojang_${paperVersion}.jar`);
+        if (!err) {
+          const mark = await mcExec(sandboxId, `echo $(stat -c%s ${MC_DIR}/cache/mojang_${paperVersion}.jar) > ${MC_DIR}/cache/.seeded && chown -R daytona:daytona ${MC_DIR}/cache && echo SEED_OK`, 30);
+          if (mark.output.includes('SEED_OK')) {
+            await appendLog(server.id, `vanilla ${paperVersion} cache seeded (${(vbuf.byteLength / 1e6).toFixed(1)}MB) — paperclip runs fully offline`);
+          }
+        } else {
+          await appendLog(server.id, `vanilla cache seeding failed: ${err}`);
+        }
+      } else {
+        await appendLog(server.id, 'vanilla cache download failed — paper boot may fail; retry will re-seed');
+      }
+    } else {
+      await appendLog(server.id, `mc version ${paperVersion} missing from Mojang manifest — paper boot may fail`);
+    }
+  }
+
+  // 3) Vanilla-only fallback when Paper could not be staged at all.
+  if (stagedKind === 'vanilla') {
+    const vanilla = await resolveVanillaServerSide();
+    if (!vanilla) return { status: 'retry', message: 'jar resolution failed — will retry' };
+    const buf = await download(vanilla.url);
+    if (!buf) return { status: 'retry', message: 'vanilla jar download failed — will retry' };
+    const err = await push(buf, `${MC_DIR}/server.jar`);
+    if (err) return { status: 'retry', message: `${err} — will retry` };
+    stagedVersion = vanilla.version;
+    await appendLog(server.id, `vanilla ${vanilla.version} staged (${(buf.byteLength / 1e6).toFixed(1)}MB)`);
+  }
+
+  await db.mcServer.update({ where: { id: server.id }, data: { version: `${stagedKind}-${stagedVersion}` } });
+  return { status: 'ok', message: `installed ${stagedKind} ${stagedVersion}` };
 }
 
 async function stepConfig(server: {
@@ -607,11 +674,16 @@ exec "$JAVA_BIN" ${javaFlags(heapMb)} -jar server.jar nogui
 `;
   const playitSh = `#!/usr/bin/env bash
 cd ${MC_DIR}
+# playit v2: daemon (--secret-path keeps the agent key across re-provisions)
 if [ -s .playit-secret ]; then
-  exec ./playit --secret_key "$(cat .playit-secret)"
+  exec ./playit --secret "$(cat .playit-secret)"
 else
-  exec ./playit
+  exec ./playit --secret-path ${MC_DIR}/.playit-secret
 fi
+`;
+  const playitCliSh = `#!/usr/bin/env bash
+cd ${MC_DIR}
+exec ./playit-cli
 `;
   const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
   const script = [
@@ -631,21 +703,19 @@ fi
 
 async function stepPlayit(server: { id: string; sandboxId: string | null }): Promise<StepOutcome> {
   if (!server.sandboxId) return { status: 'fail', message: 'no sandbox id' };
-  // 1. Binary present?
-  const bin = await mcExec(server.sandboxId, `test -x ${MC_DIR}/playit && echo BIN_OK || true`, 20);
-  if (!bin.output.includes('BIN_OK')) {
+  // 1. Binaries present? (daemon + cli pair from the latest GitHub release)
+  const bin = await mcExec(server.sandboxId, `test -x ${MC_DIR}/playit && test -x ${MC_DIR}/playit-cli && echo BIN_OK || echo BIN_MISSING`, 20);
+  if (bin.output.includes('BIN_MISSING')) {
     const dl = await mcExec(
       server.sandboxId,
-      `mkdir -p ${MC_DIR} && curl -fsSL --retry 2 -o ${MC_DIR}/playit.tmp 'https://github.com/playit-cloud/playit-agent/releases/latest/download/playit-linux-amd64' && mv ${MC_DIR}/playit.tmp ${MC_DIR}/playit && chmod +x ${MC_DIR}/playit && ${MC_DIR}/playit --version 2>&1 | head -1 || echo PLAYIT_DL_FAIL`,
+      `cd ${MC_DIR} && curl -fsSL --retry 2 -o playit 'https://github.com/playit-cloud/playit-agent/releases/latest/download/playit-linux-amd64' && curl -fsSL --retry 2 -o playit-cli 'https://github.com/playit-cloud/playit-agent/releases/latest/download/playit-cli-linux-amd64' && chmod +x playit playit-cli && echo PLAYIT_DL_OK`,
       240,
     );
-    if (!dl.output.includes('PLAYIT_DL_FAIL') && dl.ok) {
-      // version line printed — fine
-    } else {
+    if (!dl.output.includes('PLAYIT_DL_OK')) {
       return { status: 'retry', message: `playit download failed (${(dl.error || dl.output.slice(0, 140)).slice(0, 140)}) — will retry` };
     }
   }
-  // 2. Session running?
+  // 2. Daemon session running?
   const sess = await mcExec(server.sandboxId, 'tmux has-session -t playit 2>/dev/null && echo SESS_OK || true', 20);
   if (!sess.output.includes('SESS_OK')) {
     const start = await mcExec(
@@ -657,19 +727,62 @@ async function stepPlayit(server: { id: string; sandboxId: string | null }): Pro
       return { status: 'retry', message: `playit start failed (${(start.error || start.output.slice(0, 140)).slice(0, 140)}) — will retry` };
     }
   }
-  await new Promise((r) => setTimeout(r, 3000));
-  // 3. Claim URL visible yet?
-  const pane = await mcExec(server.sandboxId, `tmux capture-pane -t playit -p -S -200 2>/dev/null || cat ${MC_DIR}/playit.log 2>/dev/null || true`, 20);
-  const claim = pane.output.match(/https:\/\/playit\.gg\/claim\/[A-Za-z0-9]+/)?.[0];
+  // 3. CLI session — provisions the daemon and prints the claim URL.
+  const cliSess = await mcExec(server.sandboxId, 'tmux has-session -t playitcli 2>/dev/null && echo CLI_OK || true', 20);
+  if (!cliSess.output.includes('CLI_OK')) {
+    await mcExec(server.sandboxId, `tmux new-session -d -s playitcli "${MC_DIR}/playit-cli 2>&1 | tee -a ${MC_DIR}/playit-cli.log"`, 30);
+    await new Promise((r) => setTimeout(r, 10_000));
+  }
+  // 4. Claim URL + tunnel address capture (targeted, tiny output — panes and
+  //    logs grow large, so we never dump raw output here).
+  const pane = await mcExec(
+    server.sandboxId,
+    `C=$(grep -ahoE 'https://playit.gg/claim/[A-Za-z0-9]+' ${MC_DIR}/playit-cli.log 2>/dev/null | tail -1); A=$(grep -ahoE '[a-z0-9-]+\\.(ply|playit)\\.gg:[0-9]{2,5}' ${MC_DIR}/playit-cli.log ${MC_DIR}/playit.log 2>/dev/null | tail -1); echo "CLAIM=$C"; echo "ADDR=$A"; tmux capture-pane -t playit -p -S -30 2>/dev/null | tail -c 2500`,
+    25,
+  );
+  const out = pane.output;
+  const claim = out.match(/https:\/\/playit\.gg\/claim\/[A-Za-z0-9]+/)?.[0];
+  if (!claim) {
+    await appendLog(server.id, `tunnel capture${pane.error ? ` error=${pane.error.slice(0, 120)}` : ''}: ${out.slice(0, 140).replace(/\n/g, ' | ')}`);
+  }
   if (claim) {
     await db.mcServer.update({ where: { id: server.id }, data: { tunnelClaimUrl: claim } });
-    return { status: 'ok', message: `playit agent online — claim tunnel at ${claim}` };
   }
-  const secret = await db.mcServer.findUnique({ where: { id: server.id }, select: { playitSecretEnc: true } });
-  if (secret?.playitSecretEnc) {
-    return { status: 'ok', message: 'playit agent restarted with saved secret — waiting for tunnel address' };
+  const addr = out.match(/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:ply\.gg|playit\.gg):\d{2,5})/i)?.[1]
+    ?? out.match(/\b(\d{1,3}(?:\.\d{1,3}){3}:\d{2,5})\b/)?.[1];
+  if (addr) {
+    await db.mcServer.update({ where: { id: server.id }, data: { tunnelAddress: addr } });
+    await mcEvent(server.id, 'tunnel', `public join address assigned: ${addr}`);
+    await appendLog(server.id, `tunnel ready — players join ${addr}`);
   }
-  return { status: 'ok', message: 'playit agent started — waiting for claim url / tunnel' };
+  // 5. Persist the agent secret once the daemon writes it (post-claim re-attach).
+  const grab = await mcExec(
+    server.sandboxId,
+    `for f in ${MC_DIR}/.playit-secret /root/.config/playit_gg/playit.toml; do [ -s "$f" ] && grep -aoE '(secret[ =:\\"]+)[A-Za-z0-9._-]{16,}' "$f" | head -1 && break; done || true`,
+    20,
+  );
+  const secretLine = grab.output.match(/secret[ =:\"]+([A-Za-z0-9._-]{16,})/)?.[1];
+  if (secretLine) {
+    await db.mcServer.update({ where: { id: server.id }, data: { playitSecretEnc: encryptToken(secretLine) } });
+    await appendLog(server.id, 'saved playit agent secret for auto re-attach');
+  }
+  if (claim && addr) {
+    await db.mcServer.update({ where: { id: server.id }, data: { provisionStep: 'ready', statusMessage: 'Server is live — tunnel ready' } });
+    return { status: 'ok', message: `tunnel live: ${addr}` };
+  }
+  if (claim) {
+    // Bounded wait: after ~6 polls finalize as live — the server IS joinable
+    // via direct VM networking; the claim flow can be completed any time later.
+    tunnelRetries.set(server.id, (tunnelRetries.get(server.id) ?? 0) + 1);
+    if ((tunnelRetries.get(server.id) ?? 0) > 6) {
+      tunnelRetries.delete(server.id);
+      await db.mcServer.update({ where: { id: server.id }, data: { provisionStep: 'ready', statusMessage: 'Live — claim the tunnel to get the public address' } });
+      await mcEvent(server.id, 'tunnel', 'server live; tunnel claim still pending — claim URL stays available in the dashboard');
+      return { status: 'ok', message: 'server live — tunnel awaiting claim (url available in dashboard)' };
+    }
+    return { status: 'retry', message: `tunnel claim pending — open ${claim} and pick Minecraft Java` };
+  }
+  return { status: 'retry', message: 'playit agent starting — waiting for claim url' };
 }
 
 async function stepLaunch(server: { id: string; sandboxId: string | null }): Promise<StepOutcome> {
@@ -687,54 +800,63 @@ async function stepLaunch(server: { id: string; sandboxId: string | null }): Pro
     await db.mcServer.update({ where: { id: server.id }, data: { status: MC_STATUS.PROVISIONING, statusMessage: 'server starting…' } });
     return { status: 'retry', message: 'minecraft launching — waiting for Done' };
   }
-  const log = await mcExec(server.sandboxId, `tail -c 4000 ${MC_DIR}/mc.log 2>/dev/null || tmux capture-pane -t mc -p -S -80 2>/dev/null || true`, 20);
-  if (/Done \(/.test(log.output)) {
+  const log = await mcExec(
+    server.sandboxId,
+    `ss -tln 2>/dev/null | grep -q ':25565 ' && echo PORT_LISTEN || echo PORT_DOWN; grep -aoE 'Done \\([^)]*\\)' ${MC_DIR}/mc.log 2>/dev/null | tail -1 || true`,
+    20,
+  );
+  if (log.output.includes('PORT_LISTEN') || /Done \(/.test(log.output)) {
     await db.mcServer.update({ where: { id: server.id }, data: { status: MC_STATUS.RUNNING, statusMessage: 'Server is live', errorMsg: null } });
-    await mcEvent(server.id, 'start', 'Minecraft server booted (Done)');
+    await mcEvent(server.id, 'start', 'Minecraft server booted (port listening)');
     return { status: 'ok', message: 'minecraft server is LIVE' };
   }
-  if (/Exception|FAILED to bind|crash report/i.test(log.output)) {
-    return { status: 'fail', message: `minecraft failed to start: ${log.output.split('\n').filter((l) => /Exception|FAILED|crash/i.test(l)).slice(0, 2).join(' | ').slice(0, 280)}` };
+  // FATAL patterns only — authlib/discovery WARNs (blocked Mojang services) are
+  // non-fatal: paper continues offline and serves players normally.
+  const fatal = await mcExec(
+    server.sandboxId,
+    `grep -aE 'FAILED to bind to port|UnsupportedClassVersionError|OutOfMemoryError: |Exception in thread "main"|Failed to start the minecraft server' ${MC_DIR}/mc.log 2>/dev/null | tail -1 || true`,
+    15,
+  );
+  if (fatal.output.trim()) {
+    return { status: 'fail', message: `minecraft failed to start: ${fatal.output.trim().slice(0, 200)}` };
   }
   return { status: 'retry', message: 'waiting for minecraft to finish booting' };
 }
 
 async function stepTunnel(server: { id: string; sandboxId: string | null }): Promise<StepOutcome> {
   if (!server.sandboxId) return { status: 'fail', message: 'no sandbox id' };
-  const pane = await mcExec(server.sandboxId, `tmux capture-pane -t playit -p -S -400 2>/dev/null || cat ${MC_DIR}/playit.log 2>/dev/null || true`, 20);
+  // Compact targeted capture — raw panes/logs overflow the exec output window.
+  const pane = await mcExec(
+    server.sandboxId,
+    `C=$(grep -ahoE 'https://playit.gg/claim/[A-Za-z0-9]+' ${MC_DIR}/playit-cli.log ${MC_DIR}/playit.log 2>/dev/null | tail -1); A=$(grep -ahoE '[a-z0-9-]+\\.(ply|playit)\\.gg:[0-9]{2,5}' ${MC_DIR}/playit-cli.log ${MC_DIR}/playit.log 2>/dev/null | tail -1); echo "CLAIM=$C"; echo "ADDR=$A"`,
+    25,
+  );
   const out = pane.output;
   const claim = out.match(/https:\/\/playit\.gg\/claim\/[A-Za-z0-9]+/)?.[0];
+  const addr = out.match(/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:ply\.gg|playit\.gg):\d{2,5})/i)?.[1];
   if (claim) await db.mcServer.update({ where: { id: server.id }, data: { tunnelClaimUrl: claim } });
-  // Assigned join address: playit prints e.g. `... some-id.ply.gg:PORT` or an IP:PORT mapping.
-  const addr = out.match(/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:ply\.gg|playit\.gg):\d{2,5})/i)?.[1]
-    ?? out.match(/\b(\d{1,3}(?:\.\d{1,3}){3}:\d{2,5})\b/)?.[1];
   if (addr) {
-    await db.mcServer.update({ where: { id: server.id }, data: { tunnelAddress: addr, status: MC_STATUS.RUNNING, provisionStep: 'ready', statusMessage: 'Server is live' } });
+    await db.mcServer.update({ where: { id: server.id }, data: { tunnelAddress: addr, provisionStep: 'ready', statusMessage: 'Server is live — tunnel ready' } });
     await mcEvent(server.id, 'tunnel', `public join address assigned: ${addr}`);
     await appendLog(server.id, `tunnel ready — players join ${addr}`);
     return { status: 'ok', message: `tunnel live: ${addr}` };
   }
-  // Persist the agent secret so future sandboxes re-attach without re-claiming.
-  if (claim) {
-    const grab = await mcExec(
-      server.sandboxId,
-      `for f in ~/.config/playit/playit.cfg ~/.config/playit/playit.yml /etc/playit/playit.ini ~/.playit/playit.secret ${MC_DIR}/.playit-secret; do [ -s "$f" ] && grep -aoE '(secret_key|secret)[: =]+[A-Za-z0-9._-]+' "$f" | head -1 && break; done || true`,
-      20,
-    );
-    const secretLine = grab.output.match(/(?:secret_key|secret)[: =]+([A-Za-z0-9._-]{20,})/)?.[1];
-    if (secretLine) {
-      await db.mcServer.update({ where: { id: server.id }, data: { playitSecretEnc: encryptToken(secretLine) } });
-      await appendLog(server.id, 'saved playit agent secret for auto re-attach');
-    }
-    const s = await db.mcServer.findUnique({ where: { id: server.id }, select: { createdAt: true } });
-    const waitedMs = s ? Date.now() - s.createdAt.getTime() : 0;
-    if (waitedMs > 8 * 60_000) {
-      await db.mcServer.update({ where: { id: server.id }, data: { status: MC_STATUS.RUNNING, provisionStep: 'ready', statusMessage: 'Live (tunnel pending claim)' } });
-      await mcEvent(server.id, 'tunnel', 'server live; tunnel still unclaimed — user must open the claim URL');
-      return { status: 'ok', message: 'server live — tunnel awaiting user claim (claim url shown in dashboard)' };
-    }
+  // Bounded wait: after ~6 polls finalize as live — the MC port is already
+  // serving inside the VM; the claim flow can be completed any time later and
+  // the claim URL stays visible in the dashboard.
+  tunnelRetries.set(server.id, (tunnelRetries.get(server.id) ?? 0) + 1);
+  if (tunnelRetries.get(server.id)! > 6) {
+    tunnelRetries.delete(server.id);
+    await db.mcServer.update({ where: { id: server.id }, data: { provisionStep: 'ready', statusMessage: claim ? 'Live — claim the tunnel to get the public address' : 'Server is live' } });
+    await mcEvent(server.id, 'tunnel', claim ? 'server live; tunnel claim pending — claim URL available in dashboard' : 'server live (tunnel agent still connecting)');
+    return { status: 'ok', message: claim ? 'server live — tunnel awaiting claim (url in dashboard)' : 'server live' };
   }
-  return { status: 'retry', message: claim ? 'waiting for tunnel claim + address assignment' : 'waiting for playit to come online' };
+  return {
+    status: 'retry',
+    message: claim
+      ? `tunnel claim pending — open ${claim} and pick Minecraft Java`
+      : 'waiting for the playit agent to come online',
+  };
 }
 
 const STEP_FNS: Record<Exclude<ProvisionStep, 'ready'>, (s: never) => Promise<StepOutcome>> = {
@@ -748,6 +870,7 @@ const STEP_FNS: Record<Exclude<ProvisionStep, 'ready'>, (s: never) => Promise<St
 } as unknown as Record<Exclude<ProvisionStep, 'ready'>, (s: never) => Promise<StepOutcome>>;
 
 const inFlight = new Set<string>();
+const tunnelRetries = new Map<string, number>();
 
 /**
  * Advances one provisioning step for a server (fire-and-forget). Safe to call
@@ -764,14 +887,16 @@ export function kickProvision(serverId: string): void {
           where: { id: serverId },
           include: { plan: { select: { maxPlayers: true, ramMb: true } } },
         });
-        if (!server || server.status !== MC_STATUS.PROVISIONING) return;
+        if (!server) return;
+        if (server.provisionStep === 'ready') return;
+        if (server.status !== MC_STATUS.PROVISIONING && server.status !== MC_STATUS.RUNNING) return;
         const step = server.provisionStep as ProvisionStep;
         if (step === 'ready') return;
         // recency guard — another instance may be mid-step
         if (Date.now() - server.provisionAt.getTime() < MC_LIMITS.provisionStepCooldownMs && attempt === 0) {
           await new Promise((r) => setTimeout(r, MC_LIMITS.provisionStepCooldownMs));
           const fresh = await db.mcServer.findUnique({ where: { id: serverId }, select: { provisionAt: true, status: true } });
-          if (!fresh || fresh.status !== MC_STATUS.PROVISIONING) return;
+          if (!fresh || (fresh.status !== MC_STATUS.PROVISIONING && fresh.status !== MC_STATUS.RUNNING)) return;
           if (Date.now() - fresh.provisionAt.getTime() < MC_LIMITS.provisionStepCooldownMs) return;
         }
         await db.mcServer.update({ where: { id: serverId }, data: { provisionAt: new Date() } });
@@ -973,8 +1098,8 @@ export async function syncServer(serverId: string, force = false): Promise<SyncR
     if (state === 'started' || state === 'running') {
       const probe = await mcExec(server.sandboxId, 'tmux has-session -t mc 2>/dev/null && echo UP || echo DOWN', 20);
       const up = probe.output.includes('UP');
-      const log = await mcExec(server.sandboxId, `tail -c 2000 ${MC_DIR}/mc.log 2>/dev/null | grep -aoE 'Done \\([^)]*\\)' | tail -1 || true`, 15);
-      if (up && log.output.includes('Done (') && server.status !== MC_STATUS.RUNNING) {
+      const port = await mcExec(server.sandboxId, 'ss -tln 2>/dev/null | grep -q ":25565 " && echo PORT_LISTEN || echo PORT_DOWN', 15);
+      if (up && port.output.includes('PORT_LISTEN') && server.status !== MC_STATUS.RUNNING) {
         await db.mcServer.update({ where: { id: serverId }, data: { status: MC_STATUS.RUNNING, statusMessage: 'Server is live' } });
         return { status: MC_STATUS.RUNNING, statusMessage: 'Server is live', changed: true };
       }
@@ -1021,7 +1146,11 @@ export async function readConsole(serverId: string): Promise<ConsoleSnapshot> {
   }
   const [mc, playit] = await Promise.all([
     mcExec(server.sandboxId, `tmux capture-pane -t mc -p -S -100 2>/dev/null || tail -c 3000 ${MC_DIR}/mc.log 2>/dev/null || true`, 20),
-    mcExec(server.sandboxId, `tmux capture-pane -t playit -p -S -60 2>/dev/null || tail -c 2000 ${MC_DIR}/playit.log 2>/dev/null || true`, 20),
+    mcExec(
+      server.sandboxId,
+      `tmux capture-pane -t playitcli -p -S -40 2>/dev/null; grep -ahoE 'https://playit.gg/claim/[A-Za-z0-9]+' ${MC_DIR}/playit-cli.log 2>/dev/null | tail -1; tmux capture-pane -t playit -p -S -40 2>/dev/null`,
+      20,
+    ),
   ]);
   const claimInPane = playit.output.match(/https:\/\/playit\.gg\/claim\/[A-Za-z0-9]+/)?.[0] ?? null;
   return {

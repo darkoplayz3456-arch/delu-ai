@@ -81,6 +81,10 @@ if (pgHost && pgHost.includes('neon.tech')) {
 // ---------------------------------------------------------------------------
 // 2. Connect + schema DDL (pure JS, no Prisma engine)
 // ---------------------------------------------------------------------------
+
+// ---- resilient bring-up: a quota-limited or unreachable Postgres must never
+// break the Vercel build (runtime uses SQLite + dbsync; PG is future state).
+try {
 const client = new pg.Client({
   connectionString: process.env.POSTGRES_URL_NON_POOLING || POOLED,
   ssl: { rejectUnauthorized: false },
@@ -261,3 +265,8 @@ await client.query(`CREATE TABLE IF NOT EXISTS _pg_seed (id int primary key, see
 await client.query(`INSERT INTO _pg_seed (id) VALUES (1) ON CONFLICT DO NOTHING`);
 console.log(`[pg-bootstrap] seed complete — ${total} rows inserted (marker written)`);
 await client.end();
+
+} catch (e) {
+  console.log(`[pg-bootstrap] skipped — Postgres not usable during build (${String(e && e.message ? e.message : e).slice(0, 160)}). Runtime stays on SQLite + dbsync.`);
+  process.exit(0);
+}

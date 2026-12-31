@@ -29,6 +29,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { EASE, LiveDot, touchPress, useMotionAllowed } from "@/lib/motion";
 import { authHeaders } from "@/lib/auth-token";
+import { FilesTab, ModsTab, StatsTab } from "@/components/mc/McPanelTabs";
 
 export interface McServerDto {
   id: string;
@@ -114,7 +115,7 @@ export function McServerPanel({
   const [cmd, setCmd] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [tab, setTab] = useState<"console" | "settings" | "log">("console");
+  const [tab, setTab] = useState<"console" | "files" | "stats" | "mods" | "settings" | "log">("console");
   const consoleRef = useRef<HTMLDivElement | null>(null);
   const [motd, setMotd] = useState("");
 
@@ -309,8 +310,8 @@ export function McServerPanel({
       </motion.div>
 
       {/* tabs */}
-      <div className="mt-8 flex gap-1.5">
-        {(["console", "settings", "log"] as const).map((t) => (
+      <div className="mt-8 flex flex-wrap gap-1.5">
+        {(["console", "files", "stats", "mods", "settings", "log"] as const).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -371,6 +372,24 @@ export function McServerPanel({
                 <pre className="mt-2 max-h-40 overflow-auto rounded-xl border border-border bg-card p-3 font-mono text-[11px]">{console_.playit}</pre>
               </details>
             )}
+          </motion.div>
+        )}
+
+        {tab === "files" && (
+          <motion.div key="files" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.22, ease: EASE }}>
+            <FilesTab serverId={server.id} />
+          </motion.div>
+        )}
+
+        {tab === "stats" && (
+          <motion.div key="stats" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.22, ease: EASE }}>
+            <StatsTab serverId={server.id} />
+          </motion.div>
+        )}
+
+        {tab === "mods" && (
+          <motion.div key="mods" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.22, ease: EASE }}>
+            <ModsTab serverId={server.id} onRestarted={() => void load()} />
           </motion.div>
         )}
 

@@ -14,6 +14,23 @@ const isPg = url.startsWith('postgres://') || url.startsWith('postgresql://');
 
 let schema = readFileSync('prisma/schema.prisma', 'utf8');
 
+// SQLite + dbsync (GitHub snapshot) is the ACTIVE runtime provider. The
+// Postgres switch is gated behind PREPARE_PG=1 — the Neon free quota is
+// exhausted, and a dead DB must never become the build datasource again.
+if (!process.env.PREPARE_PG) {
+  if (/provider\s*=\s*"postgresql"/.test(schema)) {
+    schema = schema.replace(/datasource db {[\s\S]*?\n}/, `datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}`);
+    writeFileSync('prisma/schema.prisma', schema);
+    console.log('[prepare-pg-schema] forced sqlite datasource (PREPARE_PG not set)');
+  } else {
+    console.log('[prepare-pg-schema] sqlite datasource active (PREPARE_PG not set)');
+  }
+  process.exit(0);
+}
+
 if (!isPg) {
   // Restore the sqlite schema if a previous build left postgres behind
   // (only matters when building locally after a postgres build).

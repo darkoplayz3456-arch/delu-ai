@@ -34,7 +34,9 @@ export async function GET(req: Request, ctx: Ctx) {
   if (!owned.server) return NextResponse.json({ error: 'Server not found' }, { status: 404 });
 
   const server = owned.server;
-  if (server.status === MC_STATUS.PROVISIONING) kickProvision(server.id);
+  if (server.status === MC_STATUS.PROVISIONING || (server.status === MC_STATUS.RUNNING && server.provisionStep !== 'ready')) {
+    kickProvision(server.id);
+  }
   await syncServer(server.id);
 
   const fresh = await db.mcServer.findUnique({

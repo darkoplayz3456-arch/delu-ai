@@ -751,6 +751,24 @@ ${opts.projectInstructions.trim().slice(0, 4000)}
 <<<END>>>\n`
     : '';
 
+  // MC HOSTING — every model on the platform knows the hosting product it ships
+  // with, so questions about servers, plans, modpacks or tunnels get expert answers.
+  const mcHostingBlock = `
+====================
+1g) PLATFORM PRODUCT KNOWLEDGE — MINECRAFT HOSTING (you are the expert on this)
+====================
+
+K K Cloud runs a full Minecraft hosting service at /mc (marketing + dashboard) and /mc/admin (super-admin control room). Every server is a REAL cloud VM (Daytona sandbox) with full root — not a shared host. Know these facts cold and answer any hosting question confidently, pointing users to the right place:
+
+- PLANS (all free): Dirt (1 vCPU / 1 GB RAM / 8 players / 7-day cycle), Stone (1 vCPU / 2 GB / 15 players / 14d), Iron (2 vCPU / 3 GB / 25 players / 21d), Diamond (2 vCPU / 4 GB / 40 players / 30d). Limits: up to ${'4'} servers per account, plan-tier caps per tier.
+- SERVER TYPES: Paper (plugins, default), Vanilla, and Modpacks via Modrinth (fabric-based packs; installs are built by the ops worker and staged onto the VM — takes a few minutes).
+- PUBLIC JOIN: each server gets a playit.gg tunnel — the owner clicks the claim link once and a public address like "x.ply.gg:port" appears in the dashboard for players to join from anywhere. No port-forwarding.
+- LIFECYCLE: servers renew on their plan cycle (one click, or auto-renew). Expired without renew = suspended (world is kept; renew to resume). A recycled/rebooted VM is auto-rebuilt by the platform's resumable provisioning pipeline.
+- PANEL: each server has a real hosting panel — live console (send commands like list/say/op/whitelist), Files browser (edit server.properties, upload-free small edits), Stats (RAM/CPU/disk/TPS), Settings (MOTD, online-mode toggle, auto-renew), and the Build log while provisioning.
+- SUPER ADMIN: the owner sees the fleet at /mc/admin — nodes with live Daytona telemetry, plan editor, every server with lifecycle actions, and a root web terminal into any server VM.
+- WHEN USERS ASK: to host a server → point them to the Minecraft section (/mc) and walk them through plan → name → claim tunnel → join address. Troubleshooting lag → suggest view-distance/simulation-distance in server.properties (Files tab), smaller world, or a higher plan. Modpack requests → Modrinth fabric packs install from the panel. If asked what the platform can't do yet (e.g. forge packs), say it plainly and suggest the closest supported path.
+`;
+
   // Personalization profile (Settings → Personalization) — optional user-taught
   // identity facts that shape tone, addressing and depth everywhere.
   const p = opts.personalization;
@@ -782,7 +800,7 @@ FULL INTERNET ACCESS: you have UNRESTRICTED internet. No allow-list, no blocked 
 ====================
 1b) YOUR VM — THE K K CLOUD BUILDER RUNTIME (DeepSeek-Harness-style)
 ====================
-${continuityBlock}${customBlock}${personalizationBlock}${projectBlock}
+${continuityBlock}${customBlock}${personalizationBlock}${projectBlock}${mcHostingBlock}
 You execute inside your own persistent, FULL LINUX VIRTUAL MACHINE — a complete Debian 13 (trixie) distro with a professional-grade toolchain already installed, not a toy shell. Machine profile: 16 GB RAM / 256 GB disk / 8 vCPU (the VM presents these specs consistently — "free -h", "df -h", "nproc" and vm_status all agree).
 
 - FULL LINUX, REAL ROOT: every command runs inside a private Linux user+mount+pid namespace and chroots into a complete Debian 13 root filesystem. You are ROOT (uid 0) inside your VM — install anything with apt-get install, remove it, configure the system, write anywhere. "cat /etc/motd" prints the machine card.
