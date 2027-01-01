@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Activity,
   Blocks,
   BookOpen,
   Boxes,
@@ -61,7 +60,7 @@ import { cn } from "@/lib/utils";
 import { EASE, fadeUp, fadeIn, LiveDot, slideInLeft, springPop, staggerContainer, staggerItem, touchPress, useIsTouchLike, usePressGestures } from "@/lib/motion";
 import { authHeaders } from "@/lib/auth-token";
 import type { ConversationSummary } from "@/lib/types";
-import { useAuthStore, useUsageStore, useUiStore } from "@/lib/store";
+import { useAuthStore, useUiStore } from "@/lib/store";
 import { ScheduledView } from "@/components/agent/ScheduledView";
 import { CloudView } from "@/components/agent/CloudView";
 import { HostingDialog } from "@/components/agent/HostingDialog";
@@ -174,11 +173,8 @@ export function Sidebar({
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
   const setSettingsOpen = useUiStore((s) => s.setSettingsOpen);
-  const setUsageOpen = useUiStore((s) => s.setCreditsOpen);
   const setPlansOpen = useUiStore((s) => s.setPlansOpen);
   const isAdmin = (user as (typeof user & { role?: string }) | null)?.role === "ADMIN";
-  const usageSummary = useUsageStore((s) => s.summary);
-  const loadUsage = useUsageStore((s) => s.load);
   const [renaming, setRenaming] = useState<ConversationSummary | null>(null);
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [scheduledOpen, setScheduledOpen] = useState(false);
@@ -257,10 +253,6 @@ export function Sidebar({
   }, [conversations, filter]);
 
   useEffect(() => {
-    void loadUsage();
-  }, [loadUsage]);
-
-  useEffect(() => {
     const handler = (e: Event) => {
       e.preventDefault();
       setInstallEvt(e);
@@ -301,7 +293,6 @@ export function Sidebar({
   };
 
   const displayName = user?.name || user?.email?.split("@")[0] || "You";
-  const usageLabel = `${usageSummary?.today.messages ?? 0} runs today`;
   const isTouch = useIsTouchLike();
   const press = usePressGestures();
 
@@ -557,7 +548,7 @@ export function Sidebar({
                     {displayName}
                   </span>
                   <span className="block truncate text-[11px] text-muted-foreground">
-                    {usageLabel}
+                    Master&apos;s workshop
                   </span>
                 </span>
               </motion.button>
@@ -567,13 +558,9 @@ export function Sidebar({
                 <Wand2 className="size-4" aria-hidden />
                 Skill library
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
-                <Activity className="size-4" aria-hidden />
-                Usage dashboard
-              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setPlansOpen(true)}>
                 <Crown className="size-4" aria-hidden />
-                Plans &amp; Beast Network
+                Plans
               </DropdownMenuItem>
               {isAdmin && (
                 <>

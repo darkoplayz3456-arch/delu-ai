@@ -27,8 +27,8 @@ export const DEFAULT_SETTINGS: ModelSettings = {
   deepThink: true,
 };
 
-/** Legacy provider ids from old installs map onto the built-in cloud engine. */
-const VALID_PROVIDERS = new Set(["nvidia", "openrouter", "custom"]);
+/** Legacy provider ids from old installs map onto the NVIDIA engine. */
+const VALID_PROVIDERS = new Set(["nvidia", "custom"]);
 function migrateLegacySettings(raw: unknown): ModelSettings | null {
   if (!raw || typeof raw !== "object") {
     return { ...DEFAULT_SETTINGS };
@@ -245,85 +245,6 @@ export async function trySilentReauth(): Promise<boolean> {
 // Usage store (mirrors GET /api/usage) — replaces the old credits economy
 // ---------------------------------------------------------------------------
 
-export interface UsageBucket {
-  messages: number;
-  toolCalls: number;
-  tokensIn: number;
-  tokensOut: number;
-  tokens: number;
-}
-
-export interface UsageDay {
-  date: string;
-  messages: number;
-  toolCalls: number;
-  tokens: number;
-}
-
-export interface UsageSummary {
-  today: UsageBucket;
-  month: UsageBucket;
-  allTime: UsageBucket;
-  daily: UsageDay[];
-  topTools: { tool: string; calls: number }[];
-  recent: {
-    id: string;
-    kind: string;
-    tool: string | null;
-    model: string | null;
-    tokensIn: number;
-    tokensOut: number;
-    createdAt: string;
-  }[];
-}
-
-interface UsageStore {
-  summary: UsageSummary | null;
-  loading: boolean;
-  load: () => Promise<void>;
-  /** Optimistic bump after a run so the badge feels live before refetch. */
-  noteRun: (messages: number, tokens: number) => void;
-  clear: () => void;
-}
-
-export const useUsageStore = create<UsageStore>()((set, get) => ({
-  summary: null,
-  loading: false,
-  load: async () => {
-    set({ loading: true });
-    try {
-      const res = await fetch("/api/usage", { cache: "no-store", headers: authHeaders() });
-      if (res.ok) {
-        const data = (await res.json()) as { usage: UsageSummary };
-        set({ summary: data.usage });
-      } else {
-        set({ summary: null });
-      }
-    } catch {
-      /* offline — keep previous summary */
-    } finally {
-      set({ loading: false });
-    }
-  },
-  noteRun: (messages, tokens) => {
-    const cur = get().summary;
-    if (!cur) return;
-    const today = {
-      ...cur.today,
-      messages: cur.today.messages + messages,
-      toolCalls: cur.today.toolCalls + Math.max(0, messages - 1),
-      tokens: cur.today.tokens + tokens,
-    };
-    const month = {
-      ...cur.month,
-      messages: cur.month.messages + messages,
-      toolCalls: cur.month.toolCalls + Math.max(0, messages - 1),
-      tokens: cur.month.tokens + tokens,
-    };
-    set({ summary: { ...cur, today, month } });
-  },
-  clear: () => set({ summary: null }),
-}));
 
 // ---------------------------------------------------------------------------
 // Ephemeral UI store (not persisted)
@@ -456,6 +377,9 @@ export function consoleEntryFromToolOutput(
 interface UiStore {
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
+  /** True when a run ended early (connection hiccup) with the partial reply saved — shows the one-tap Continue. */
+  streamInterrupted: boolean;
+  setStreamInterrupted: (v: boolean) => void;
   docsOpen: boolean;
   setDocsOpen: (open: boolean) => void;
   pluginsOpen: boolean;
@@ -463,8 +387,6 @@ interface UiStore {
   /** Toolchains gallery (Z.ai-style capability cards). */
   toolchainsOpen: boolean;
   setToolchainsOpen: (open: boolean) => void;
-  creditsOpen: boolean;
-  setCreditsOpen: (open: boolean) => void;
   plansOpen: boolean;
   setPlansOpen: (open: boolean) => void;
   /** desktop sidebar visibility (lg+) */
@@ -494,14 +416,14 @@ interface UiStore {
 export const useUiStore = create<UiStore>()((set) => ({
   settingsOpen: false,
   setSettingsOpen: (open) => set({ settingsOpen: open }),
+  streamInterrupted: false,
+  setStreamInterrupted: (v) => set({ streamInterrupted: v }),
   docsOpen: false,
   setDocsOpen: (open) => set({ docsOpen: open }),
   pluginsOpen: false,
   setPluginsOpen: (open) => set({ pluginsOpen: open }),
   toolchainsOpen: false,
   setToolchainsOpen: (open) => set({ toolchainsOpen: open }),
-  creditsOpen: false,
-  setCreditsOpen: (open) => set({ creditsOpen: open }),
   plansOpen: false,
   setPlansOpen: (open) => set({ plansOpen: open }),
   sidebarCollapsed: false,

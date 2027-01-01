@@ -8,7 +8,6 @@ import { authHeaders } from "@/lib/auth-token";
 import {
   consoleEntryFromToolOutput,
   trySilentReauth,
-  useUsageStore,
   useSettingsStore,
   useUiStore,
   type ComputerEvent,
@@ -280,6 +279,7 @@ export function useAgentRuntime() {
     abortRef.current = null;
     setStreaming(false);
     setIsThinking(false);
+    useUiStore.getState().setStreamInterrupted(false);
     setConv(null);
     setTitle(null);
     setMessages([]);
@@ -293,6 +293,7 @@ export function useAgentRuntime() {
       abortRef.current = null;
       setStreaming(false);
       setIsThinking(false);
+      useUiStore.getState().setStreamInterrupted(false);
       setIsLoading(true);
       setConv(id);
       restoringRef.current = true;
@@ -412,6 +413,7 @@ export function useAgentRuntime() {
       const start = async () => {
         setStreaming(true);
         setIsThinking(false);
+        useUiStore.getState().setStreamInterrupted(false);
         try {
           // Restore gate: never send against an id that boot-restore is still
           // validating — it may be a dead foreign id about to be cleared.
@@ -533,6 +535,10 @@ export function useAgentRuntime() {
                   output: current?.output ? current.output : output.slice(0, 1200),
                 });
               },
+              onInterrupted: () => {
+                // Partial reply is saved server-side; offer a one-tap Continue.
+                useUiStore.getState().setStreamInterrupted(true);
+              },
               onError: (message) => {
                 // SELF-HEAL: a dead/stale conversation id (lost snapshot,
                 // foreign restore, pruned row) must never dead-end a send.
@@ -594,14 +600,12 @@ export function useAgentRuntime() {
                 setTitle(t);
                 void queryClient.invalidateQueries({ queryKey: ["conversations"] });
               },
-              onUsage: (messages, tokens) => {
-                useUsageStore.getState().noteRun(messages, tokens);
-              },
               onDone: () => {
                 abortRef.current = null;
                 setStreaming(false);
                 setIsThinking(false);
-                void useUsageStore.getState().load();
+                // Keep streamInterrupted as-is — the interrupted flag was set
+                // by onInterrupted before done; a clean run leaves it false.
                 if (convId) {
                   void queryClient.invalidateQueries({ queryKey: ["conversations"] });
                   // Merge-mode refresh: the server copy may lag the stream on a

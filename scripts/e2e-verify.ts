@@ -39,14 +39,9 @@ async function main() {
   const meBody = (await me.json().catch(() => null)) as { user?: { email?: string; role?: string } } | null;
   ok("auth/me", me.ok && meBody?.user?.email === email, meBody?.user?.email);
 
-  console.log("== 2. model fleet ==");
-  // The picker model list lives in the client bundle; verify via the models
-  // registry module directly against the API surface used by the UI.
-  const fleetResp = await req("/api/usage");
-  const fleet = (await fleetResp.json().catch(() => null)) as Record<string, unknown> | null;
-  ok("usage endpoint", fleetResp.ok && !!fleet, `status=${fleetResp.status}`);
+  console.log("== 2. model fleet — usage endpoint removed by design (skip) ==");
 
-  console.log("== 3. live chat streaming (2 models) ==");
+  console.log("== 3. live chat streaming (NVIDIA fleet) ==");
   const convRes = await req("/api/conversations", {
     method: "POST",
     headers: authHeaders(),
@@ -57,7 +52,7 @@ async function main() {
   ok("create conversation", convRes.ok && !!conversationId, conv?.error ?? `id=${conversationId}`);
 
   if (conversationId) {
-    for (const [model, provider] of [["core/cloud-one", "nvidia"], ["beast/kimi-3.2-flash", "openrouter"]] as const) {
+    for (const [model, provider] of [["nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia"], ["nvidia/nemotron-3-ultra-550b-a55b", "openrouter"]] as const) {
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), 90_000);
       const chatRes = await req("/api/chat", {

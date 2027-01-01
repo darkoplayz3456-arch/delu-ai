@@ -5,8 +5,6 @@ import { runAgent } from '@/lib/agent';
 import { toAttachmentRef } from '@/lib/files';
 import { ProviderError, sanitizeProviderMessage } from '@/lib/providers';
 import { DEFAULT_MODEL_ID } from '@/lib/models';
-import { recordUsage } from '@/lib/usage';
-import { globalQuotaLimit, modelQuotaLimit, nextMidnightIso } from '@/lib/usage-constants';
 import { getSecret } from '@/lib/secrets';
 import { parsePersonalization } from '@/lib/me-personalization';
 import { detectJailbreak, rateLimit, recordSecurityEvent, clientIpHash } from '@/lib/security';
@@ -69,9 +67,8 @@ export async function POST(req: NextRequest) {
 
   const settingsRaw = body.settings ?? {};
   const NVIDIA_ENV_KEY = getSecret('NVIDIA_API_KEY');
-  const OPENROUTER_ENV_KEY = getSecret('OPENROUTER_API_KEY');
   let settings: ModelSettings = {
-    provider: (['nvidia', 'openrouter', 'custom'] as string[]).includes(settingsRaw.provider as string)
+    provider: (['nvidia', 'custom'] as string[]).includes(settingsRaw.provider as string)
       ? (settingsRaw.provider as ModelSettings['provider'])
       : 'nvidia',
     apiKey: settingsRaw.apiKey || '',
@@ -80,56 +77,22 @@ export async function POST(req: NextRequest) {
     deepThink: settingsRaw.deepThink !== false,
   };
 
-  // Built-in cloud engine — the server-side deployment key powers it when the
-  // user hasn't connected their own (Settings → Model still overrides per user).
+  // Built-in NVIDIA engine — the server-side deployment key powers it when
+  // the user hasn't connected their own (Settings → Model still overrides).
   if (settings.provider === 'nvidia' && !settings.apiKey) {
     if (!NVIDIA_ENV_KEY) {
-      return jsonError('The built-in cloud engine is not configured on this deployment — connect your own provider in Settings', 400);
+      return jsonError('The built-in NVIDIA engine is not configured on this deployment — connect your own provider in Settings', 400);
     }
     settings = { ...settings, apiKey: NVIDIA_ENV_KEY, baseUrl: settings.baseUrl || 'https://integrate.api.nvidia.com/v1' };
   }
 
-  // Beast Network — the deployment key powers plan-gated models; users never
-  // paste a key for them.
-  if (settings.provider === 'openrouter') {
-    if (!OPENROUTER_ENV_KEY) {
-      return jsonError('The Beast Network is not configured on this deployment', 400);
-    }
-    settings = { ...settings, apiKey: settings.apiKey || OPENROUTER_ENV_KEY, baseUrl: settings.baseUrl || 'https://openrouter.ai/api/v1' };
-  }
-
-  // QUOTA GATE — every model is FREE for everyone (owner directive). Usage is
-  // metered with daily quotas instead of plan gates: flagship 60/day,
-  // power 150/day, fast 400/day (multiplied by the plan), plus a global daily
-  // cap. The super admin (role ADMIN) is UNLIMITED — no quota, no rate limit.
-  if (userRow?.role !== 'ADMIN') {
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    const plan = userRow?.plan ?? user.plan;
-    const [globalUsed, modelUsed] = await Promise.all([
-      db.usageEvent.count({ where: { userId: user.id, kind: 'message', createdAt: { gte: startOfToday } } }),
-      db.usageEvent.count({ where: { userId: user.id, kind: 'message', model: settings.model, createdAt: { gte: startOfToday } } }),
-    ]);
-    const gLimit = globalQuotaLimit(plan);
-    const mLimit = modelQuotaLimit(settings.model, plan);
-    if (globalUsed >= gLimit || modelUsed >= mLimit) {
-      const isGlobal = globalUsed >= gLimit;
-      return new Response(
-        JSON.stringify({
-          error: isGlobal
-            ? `Daily quota reached: ${globalUsed}/${gLimit} messages today across all models. Quotas reset at midnight${plan === 'FREE' ? ' — Plans offer 3-8x quotas.' : ''}`
-            : `Daily quota reached for ${settings.model}: ${modelUsed}/${mLimit} today. Switch to a faster model for a higher quota, or wait for the midnight reset.`,
-          quota: { globalLimit: gLimit, globalUsed, modelLimit: mLimit, modelUsed, resetAt: nextMidnightIso() },
-        }),
-        { status: 429, headers: { 'content-type': 'application/json' } },
-      );
-    }
-  }
+  // NO USAGE GATES — owner directive: the personal deployment is UNLIMITED.
+  // No daily quotas, no per-model caps, no plan multipliers.
 
   if (settings.provider === 'custom' && !settings.baseUrl) {
     return jsonError('Base URL is required for custom providers', 400);
   }
-  if (settings.provider !== 'nvidia' && settings.provider !== 'openrouter' && !settings.apiKey) {
+  if (settings.provider !== 'nvidia' && !settings.apiKey) {
     return jsonError('API key is required for this provider (or switch back to the built-in engine)', 400);
   }
   if (!settings.model) {
@@ -158,9 +121,9 @@ export async function POST(req: NextRequest) {
   if (!resolved) return jsonError('Conversation not found — please start a new chat', 404);
 
   // Legacy clients may still send removed providers (groq / deepseek / local
-  // self-hosted) — map them onto the built-in cloud engine instead of erroring.
+  // self-hosted / openrouter) — map them onto the NVIDIA engine instead of erroring.
   const legacy = settingsRaw.provider as string;
-  if (legacy && !['nvidia', 'openrouter', 'custom'].includes(legacy)) {
+  if (legacy && !['nvidia', 'custom'].includes(legacy)) {
     settings = { ...settings, provider: 'nvidia', apiKey: settings.apiKey || NVIDIA_ENV_KEY, baseUrl: '', model: settings.model || DEFAULT_MODEL_ID };
   }
 
@@ -308,7 +271,8 @@ export async function POST(req: NextRequest) {
           projectName: resolved.project?.name ?? undefined,
           conversationId,
           onToolUsed: (toolName) => {
-            void recordUsage({ userId: user.id, kind: 'tool', tool: toolName, model: settings.model || undefined });
+            // Tool telemetry hook — usage metering removed (owner directive).
+            void toolName;
           },
         });
         // DURABLE BEFORE DONE: persist + flush FIRST — 'usage'/'done' are only
@@ -326,7 +290,6 @@ export async function POST(req: NextRequest) {
           });
         } catch { /* probe is best-effort */ }
         await flushDbNow();
-        send({ type: 'usage', messages: 1 + state.toolCalls.length, tokens: (state.usage.promptTokens ?? 0) + (state.usage.completionTokens ?? 0) });
         send({ type: 'done', usage: state.usage });
       } catch (e) {
         const aborted = req.signal.aborted;
@@ -351,14 +314,7 @@ export async function POST(req: NextRequest) {
         await flushDbNow();
         send({ type: 'done', usage: state.usage });
       } finally {
-        // record usage (message run) — best-effort
-        void recordUsage({
-          userId: user.id,
-          kind: 'message',
-          model: settings.model || undefined,
-          tokensIn: state.usage.promptTokens,
-          tokensOut: state.usage.completionTokens,
-        });
+        // Usage metering removed (owner directive) — nothing to record.
         clearInterval(heartbeat);
         closed = true;
         try {

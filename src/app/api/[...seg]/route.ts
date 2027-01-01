@@ -48,7 +48,6 @@ import { PLUGINS } from '@/lib/plugins';
 import { runAgent } from '@/lib/agent';
 import type { RunState } from '@/lib/agent';
 import { findSkills, skillsByCategory, countSkills } from '@/lib/skills';
-import { getUsageSummary } from '@/lib/usage';
 import { ensureSuperAdmin } from '@/lib/admin';
 import {
   authFailuresBlocked,
@@ -1940,18 +1939,6 @@ async function skillsGET(req: NextRequest) {
 }
 
 /* ---------------------------------------------------------------------------
- * Merged handler: GET /api/usage
- * ------------------------------------------------------------------------- */
-async function usageGET(req: NextRequest) {
-  const user = await getSessionUser(req);
-  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
-
-  const summary = await getUsageSummary(user.id);
-  if (!summary) return NextResponse.json({ error: 'User not found' }, { status: 404 });
-  return NextResponse.json({ usage: summary });
-}
-
-/* ---------------------------------------------------------------------------
  * Merged handler: POST /api/voice/speak
  * Voice output now runs fully client-side (Web Speech API) — this endpoint
  * remains for older clients and answers with a graceful unsupported notice.
@@ -2025,7 +2012,6 @@ type RouteKey =
   | 'schedule/run'
   | 'harness/zip'
   | 'skills'
-  | 'usage'
   | 'voice/speak'
   | 'voice/transcribe';
 
@@ -2094,9 +2080,6 @@ function resolveRoute(seg: string[]): { key: RouteKey; id: string } | null {
     case 'skills':
       if (seg.length === 1) return { key: 'skills', id: '' };
       return null;
-    case 'usage':
-      if (seg.length === 1) return { key: 'usage', id: '' };
-      return null;
     case 'voice':
       if (seg.length === 2 && (p1 === 'speak' || p1 === 'transcribe')) {
         return { key: `voice/${p1}` as RouteKey, id: '' };
@@ -2128,7 +2111,6 @@ const GET_HANDLERS: Partial<Record<RouteKey, Handler>> = {
   'sandbox/preview': sandboxPreviewGET,
   'schedule': scheduleGET,
   'skills': skillsGET,
-  'usage': usageGET,
 };
 
 const POST_HANDLERS: Partial<Record<RouteKey, Handler>> = {

@@ -5,7 +5,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { EASE, fadeUp, slideInRight, springPop, springSoft, touchPress, useIsTouchLike, usePressGestures, ViewTransition } from "@/lib/motion";
 import {
-  Activity,
   LogOut,
   Moon,
   PanelLeft,
@@ -42,7 +41,7 @@ import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
 import { authHeaders } from "@/lib/auth-token";
 import type { AttachmentRef } from "@/lib/types";
-import { useAuthStore, useUsageStore, useUiStore } from "@/lib/store";
+import { useAuthStore, useUiStore } from "@/lib/store";
 import Sidebar, { ThemeToggle } from "@/components/agent/Sidebar";
 import ChatMessages from "@/components/agent/ChatMessages";
 import ChatInput from "@/components/agent/ChatInput";
@@ -54,7 +53,6 @@ import AnnouncementBanner from "@/components/agent/AnnouncementBanner";
 import { AdminDialog } from "@/components/agent/AdminDialog";
 import { SettingsDialog } from "@/components/agent/SettingsDialog";
 import { DocsDialog } from "@/components/agent/DocsDialog";
-import { UsageDialog } from "@/components/agent/UsageDialog";
 import { PlansDialog } from "@/components/agent/PlansDialog";
 import { PluginsView } from "@/components/agent/PluginsView";
 import { ToolchainsView } from "@/components/agent/ToolchainsView";
@@ -79,7 +77,6 @@ function signOutAndSwitch(signOut: () => Promise<void>) {
 function UserMenu({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
-  const setUsageOpen = useUiStore((s) => s.setCreditsOpen);
   const { resolvedTheme, setTheme } = useTheme();
   const press = usePressGestures();
   const displayName = user?.name || user?.email?.split("@")[0] || "You";
@@ -134,10 +131,6 @@ function UserMenu({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
             )}
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => setUsageOpen(true)}>
-            <Activity className="size-4" aria-hidden />
-            Usage dashboard
-          </DropdownMenuItem>
           {/* The header ThemeToggle is hidden on phones — this item replaces it. */}
           <DropdownMenuItem
             onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
@@ -172,43 +165,6 @@ function UserMenu({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-    </motion.div>
-  );
-}
-
-function UsageBadge() {
-  const summary = useUsageStore((s) => s.summary);
-  const load = useUsageStore((s) => s.load);
-  const setUsageOpen = useUiStore((s) => s.setCreditsOpen);
-  const press = usePressGestures();
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const msgs = summary?.today.messages ?? 0;
-  const tokens = summary?.today.tokens ?? 0;
-  const label =
-    tokens > 0
-      ? `${msgs} msg · ${tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : tokens} tok`
-      : `${msgs} today`;
-
-  return (
-    <motion.div className="inline-flex" {...press({ scale: 1.04 }, { scale: 0.95 })}>
-      <Button
-        variant="ghost"
-        size="sm"
-        className={cn(
-          "h-10 gap-1.5 rounded-full px-2.5 font-mono text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground sm:h-9",
-          touchPress,
-        )}
-        onClick={() => setUsageOpen(true)}
-        aria-label="Open usage dashboard"
-      >
-        <Activity className="size-4 shrink-0" aria-hidden />
-        {/* Text hidden on phones — icon-only keeps the 360px header on one row. */}
-        <span className="hidden tabular-nums sm:inline">{label}</span>
-      </Button>
     </motion.div>
   );
 }
@@ -505,7 +461,7 @@ function ChatAppInner() {
         )}
         {isHome && <div className="min-w-0 flex-1" />}
 
-        <UsageBadge />
+        
         {/* Theme toggle lives in the UserMenu on phones — the header would
             otherwise overflow / cramp on a 360px screen. */}
         <div className="hidden sm:inline-flex">
@@ -667,7 +623,6 @@ function ChatAppInner() {
 
       <SettingsDialog />
       <DocsDialog />
-      <UsageDialog />
       <PlansDialog />
       <AdminDialog open={adminOpen} onOpenChange={setAdminOpen} />
       <PluginsView />

@@ -1,0 +1,12 @@
+.next
+node_modules
+dev.log
+server.log
+mc-cache
+shots
+agent-ctx
+tool-results
+examples
+mini-services
+tests
+*.tar.gz

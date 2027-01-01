@@ -50,9 +50,7 @@ import { authHeaders } from "@/lib/auth-token";
 import {
   ALL_MODELS,
   BUILTIN_MODELS,
-  BEAST_MODELS,
   MODEL_LABELS,
-  planAllowsModel,
   PROVIDER_BASE_URLS,
   PROVIDER_LABELS,
 } from "@/lib/models";
@@ -197,8 +195,6 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
   const settings = useSettingsStore((s) => s.settings);
   const setSettings = useSettingsStore((s) => s.setSettings);
   const customProviders = useSettingsStore((s) => s.customProviders);
-  const user = useAuthStore((s) => s.user);
-  const setPlansOpen = useUiStore((s) => s.setPlansOpen);
   const deepThink = settings.deepThink ?? true;
   // Animation-only UI state: drives the model-picker chevron rotation.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -206,25 +202,17 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
   const activeInfo = ALL_MODELS.find((m) => m.id === settings.model);
   const activeLabel =
     MODEL_LABELS[settings.model] ??
-    (settings.model ? settings.model.split("/").pop() || settings.model : "K K Cloud Model");
+    (settings.model ? settings.model.split("/").pop() || settings.model : "Nemotron");
   const isBuiltIn = settings.provider === "nvidia";
-  const isBeast = settings.provider === "openrouter";
-  // The super admin (role ADMIN) unlocks every model; everyone else is gated
-  // by their plan. planAllowsModel handles both.
-  const unlocked = (m: { id: string; tier?: "free" | "pro" | "max" }) =>
-    planAllowsModel(user?.plan, m.id, user?.role);
 
   const pickBuiltIn = (model: string) =>
     setSettings({ provider: "nvidia", model, baseUrl: PROVIDER_BASE_URLS.nvidia });
-  const pickBeast = (model: string) =>
-    setSettings({ provider: "openrouter", model, baseUrl: PROVIDER_BASE_URLS.openrouter, apiKey: "" });
   const pickCustom = (p: CustomProvider, model: string) =>
     setSettings({ provider: "custom", baseUrl: p.baseUrl, apiKey: p.apiKey, model });
   const activeCustom = customProviders.find(
     (p) => settings.provider === "custom" && p.baseUrl === settings.baseUrl,
   );
 
-  const tierBadge = activeInfo?.tier === "max" ? "Max" : activeInfo?.tier === "pro" ? "Pro" : "Free";
   const press = usePressGestures();
 
   return (
@@ -247,23 +235,19 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
             aria-hidden
             className={cn(
               "size-2 shrink-0 rounded-full",
-              isBuiltIn
-                ? "bg-[var(--brand)]"
-                : isBeast
-                  ? "bg-amber-400"
-                  : "bg-[var(--muted-foreground)]",
+              isBuiltIn ? "bg-[var(--brand)]" : "bg-[var(--muted-foreground)]",
             )}
           >
           </span>
           <span className={cn("truncate text-[13px] font-medium", TEXT)}>{activeLabel}</span>
-          {(isBuiltIn || isBeast) && (
+          {isBuiltIn && activeInfo && (
             <span
               className={cn(
                 "shrink-0 rounded-full bg-[var(--border)] px-2 text-[11px] font-medium leading-5",
-                activeInfo?.tier === "pro" || activeInfo?.tier === "max" ? "text-amber-300" : TEXT_SECONDARY,
+                TEXT_SECONDARY,
               )}
             >
-              {tierBadge}
+              NVIDIA
             </span>
           )}
           <motion.span
@@ -293,8 +277,8 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
         </div>
 
         <div className="oc-scroll max-h-80 overflow-y-auto">
-          {/* K K Cloud — the free built-in engine */}
-          <SectionHeader title={PROVIDER_LABELS.nvidia} hint="Included free · no key needed" />
+          {/* NVIDIA — the one and only fleet */}
+          <SectionHeader title={PROVIDER_LABELS.nvidia} hint="Nemotron fleet · no key needed" />
           {BUILTIN_MODELS.map((m) => (
             <ModelRow
               key={m.id}
@@ -305,39 +289,6 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
               onSelect={() => pickBuiltIn(m.id)}
             />
           ))}
-
-          {/* Beast Network — the plan-gated heavyweights (deployment key
-              powers them; locked rows open the Plans dialog on click). */}
-          <DropdownMenuSeparator className="bg-[var(--border)]" />
-          <SectionHeader
-            title={PROVIDER_LABELS.openrouter}
-            hint="Powerful cheap beasts · no key needed"
-          />
-          {BEAST_MODELS.map((m) => {
-            const allowed = unlocked(m);
-            return (
-              <ModelRow
-                key={m.id}
-                active={isBeast && (settings.model || "") === m.id}
-                label={m.label}
-                blurb={m.blurb}
-                badges={m.badges}
-                locked={!allowed}
-                lockHint={m.tier === "max" ? "Max" : "Pro"}
-                onSelect={() => {
-                  if (!allowed) {
-                    setMenuOpen(false);
-                    setPlansOpen(true);
-                    toast.info(`${m.label} is a ${m.tier === "max" ? "Max" : "Pro"}-plan beast`, {
-                      description: "Upgrade in Plans to unlock the Beast Network.",
-                    });
-                    return;
-                  }
-                  pickBeast(m.id);
-                }}
-              />
-            );
-          })}
 
           {/* Custom providers the user connected themselves (already saved —
               no picker section for adding new ones here) */}
@@ -372,7 +323,7 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
         >
           <BrainCircuit className={cn("size-4 shrink-0", TEXT_SECONDARY)} aria-hidden />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className={cn("text-[13px] font-medium", TEXT)}>Deep Think</span>
+            <span className={cn("text-[13px] font-medium", TEXT)}>Thinking</span>
             <span className={cn("truncate text-[11px] leading-snug", TEXT_MUTED)}>
               Streams its reasoning, plans every step and verifies its work
             </span>
@@ -387,11 +338,53 @@ export function ModelPicker({ compact = false }: { compact?: boolean }) {
           </span>
         </DropdownMenuItem>
         <p className={cn("px-2 pb-1 pt-1.5 text-[11px] leading-snug", TEXT_MUTED)}>
-          Every cloud model is free and needs no key — switch mid-chat anytime,
+          The NVIDIA fleet is free and needs no key — switch mid-chat anytime,
           your conversation stays right where it is.
         </p>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Thinking chip — Master's one-tap reasoning on/off, always visible
+// ---------------------------------------------------------------------------
+
+function ThinkingChip() {
+  const settings = useSettingsStore((s) => s.settings);
+  const setSettings = useSettingsStore((s) => s.setSettings);
+  const on = settings.deepThink ?? true;
+  const press = usePressGestures();
+
+  return (
+    <MotionButton
+      type="button"
+      {...press({ scale: 1.03 }, { scale: 0.97 })}
+      onClick={() => {
+        setSettings({ deepThink: !on });
+        toast(on ? "Thinking on — it plans deeply and verifies its work" : "Thinking off — fastest, no reasoning pass");
+      }}
+      className={cn(
+        "relative flex h-9 max-w-[132px] shrink-0 items-center gap-1.5 rounded-full px-2.5 outline-none transition-colors sm:h-8",
+        HOVER_SURFACE,
+        "focus-visible:bg-[var(--accent)]",
+        "after:absolute after:-inset-y-1.5 after:-inset-x-1 after:content-['']",
+        touchPress,
+      )}
+      aria-label={on ? "Turn thinking off" : "Turn thinking on"}
+      aria-pressed={on}
+    >
+      <BrainCircuit className={cn("size-3.5 shrink-0", on ? TEXT : TEXT_MUTED)} aria-hidden />
+      <span className={cn("truncate text-[12px] font-medium", on ? TEXT : TEXT_MUTED)}>Thinking</span>
+      <span
+        className={cn(
+          "shrink-0 rounded-full px-1.5 text-[10px] font-semibold leading-4",
+          on ? "bg-[var(--foreground)] text-black" : cn("bg-[var(--border)]", TEXT_SECONDARY),
+        )}
+      >
+        {on ? "On" : "Off"}
+      </span>
+    </MotionButton>
   );
 }
 
@@ -405,8 +398,8 @@ const PLUGINS: { icon: typeof Globe; name: string; desc: string }[] = [
   { icon: Terminal, name: "Code Sandbox", desc: "JavaScript + Python + persistent files" },
   { icon: Archive, name: "Package Installer", desc: "npm and pip installs" },
   { icon: Plug, name: "Shell & toolchains", desc: "git, curl, compilers — 10 min runs" },
-  { icon: ImageIcon, name: "Image Generation", desc: "AI art saved into the workspace" },
-  { icon: MonitorDown, name: "App Packaging", desc: "Windows .exe builds, APK pipelines" },
+  { icon: ImageIcon, name: "3D & Hardware Suite", desc: "Blender, Godot, Verilog, SPICE, Arduino" },
+  { icon: MonitorDown, name: "Media Engineering", desc: "ffmpeg video/audio, images, PDFs, OCR" },
   { icon: FolderOpen, name: "Files & ZIP", desc: "Real project files, ZIP export" },
 ];
 
@@ -995,6 +988,8 @@ export function ChatInput({
   // to cheap CSS press feedback; isTouch also gates non-essential loops.
   const press = usePressGestures();
   const isTouch = useIsTouchLike();
+  const streamInterrupted = useUiStore((s) => s.streamInterrupted);
+  const setStreamInterrupted = useUiStore((s) => s.setStreamInterrupted);
 
   const [autoSpeak, setAutoSpeak] = useState(false);
   useEffect(() => {
@@ -1334,6 +1329,35 @@ export function ChatInput({
             )}
           </AnimatePresence>
 
+          {/* Continue pill — a connection hiccup cut the reply short; the partial is saved, one tap finishes it */}
+          <AnimatePresence>
+            {streamInterrupted && !isStreaming && (
+              <motion.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, transition: { duration: 0.15 } }}
+                className="flex justify-center px-3 pt-2"
+              >
+                <MotionButton
+                  type="button"
+                  {...press({ scale: 1.03 }, { scale: 0.97 })}
+                  onClick={() => {
+                    setStreamInterrupted(false);
+                    onSend("Continue your previous reply exactly where you stopped.", [], []);
+                  }}
+                  className={cn(
+                    "flex h-9 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--accent)] px-4 text-[13px] font-medium outline-none",
+                    TEXT,
+                    touchPress,
+                  )}
+                >
+                  <BrainCircuit className="size-4 shrink-0" aria-hidden />
+                  Continue reply
+                </MotionButton>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
           {/* textarea */}
           <textarea
             ref={textareaRef}
@@ -1351,9 +1375,11 @@ export function ChatInput({
             onClick={adjustHeight}
           />
 
-          {/* bottom action row — model, char count, console, voice, send */}
+          {/* bottom action row — model, thinking, char count, console, voice, send */}
           <div className="flex items-center gap-1.5 px-3 pb-3 pt-1 sm:gap-1">
             <ModelPicker compact />
+
+            <ThinkingChip />
 
             <AnimatePresence>
               {draft.length > 0 && (

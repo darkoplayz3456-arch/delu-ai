@@ -24,8 +24,7 @@ const RETRYABLE_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
 export function isRetryableProviderError(e: unknown): boolean {
   if (e instanceof ProviderError) {
     if (e.status !== undefined && RETRYABLE_STATUS.has(e.status)) return true;
-    // OpenRouter low-credit transient: "would exceed your available credits
-    // given your current in-flight requests" clears once in-flight settle.
+    // Upstream low-credit transient: clears once in-flight requests settle.
     if (/in-flight requests|exceed your available credits/i.test(e.message)) return true;
     return /fetch failed|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|getaddrinfo|connect timeout|UND_ERR|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|socket hang up|network|empty stream/i.test(
       e.message,
@@ -100,7 +99,6 @@ export function sanitizeProviderMessage(text: string): string {
 
 export const DEFAULT_BASE_URLS: Record<ProviderId, string> = {
   nvidia: 'https://integrate.api.nvidia.com/v1',
-  openrouter: 'https://openrouter.ai/api/v1',
   custom: '',
 };
 
@@ -217,7 +215,6 @@ interface OpenAIDelta {
   reasoning?: string | null;
   tool_calls?: { index: number; id?: string; function?: { name?: string; arguments?: string } }[];
 }
-
 function extractOpenAIUsage(usage: unknown): ChatUsage {
   const u = usage as { prompt_tokens?: number; completion_tokens?: number } | undefined;
   if (!u) return {};
@@ -248,6 +245,36 @@ async function consumeOpenAISSE(
   const usage: ChatUsage = {};
   let text = '';
   let sawChunk = false;
+  // Some reasoning models inline their chain-of-thought as <think>...</think>
+  // inside content instead of using the reasoning field. Parse it OUT of the
+  // visible answer and route it to the Thought Process stream instead.
+  let inThink = false;
+  const emitContent = (chunk: string, cb: { onDelta: (t: string) => void; onThinking?: (t: string) => void }) => {
+    let rest = chunk;
+    while (rest.length) {
+      if (inThink) {
+        const end = rest.indexOf('</think>');
+        if (end === -1) {
+          cb.onThinking?.(rest);
+          rest = '';
+        } else {
+          if (end > 0) cb.onThinking?.(rest.slice(0, end));
+          rest = rest.slice(end + 8);
+          inThink = false;
+        }
+      } else {
+        const start = rest.indexOf('<think>');
+        if (start === -1) {
+          if (rest) cb.onDelta(rest);
+          rest = '';
+        } else {
+          if (start > 0) cb.onDelta(rest.slice(0, start));
+          rest = rest.slice(start + 7);
+          inThink = true;
+        }
+      }
+    }
+  };
 
   for await (const payload of payloads) {
     if (!payload || payload === '[DONE]') continue;
@@ -263,7 +290,7 @@ async function consumeOpenAISSE(
     if (delta) sawChunk = true;
     if (delta?.content) {
       text += delta.content;
-      callbacks.onDelta(delta.content);
+      emitContent(delta.content, callbacks);
     }
     if (delta?.reasoning_content) callbacks.onThinking?.(delta.reasoning_content);
     else if (delta?.reasoning) callbacks.onThinking?.(delta.reasoning);
@@ -317,171 +344,53 @@ async function openaiFamilyChat(
   if (settings.provider === 'nvidia') {
     // Reasoning models can eat the whole budget with chain-of-thought — cap it.
     body.max_tokens = 16_384;
-    // Deep reasoning OFF → ask reasoning-tuned models to skip the long CoT.
-    if (settings.deepThink === false && tools.length === 0) {
+    // THINKING CONTROL (Master's toggle): deepThink off → ask reasoning-tuned
+    // models to skip the long chain-of-thought, regardless of tool count.
+    if (settings.deepThink === false) {
       if (/nemotron/i.test(apiModel)) {
         body.chat_template_kwargs = { thinking: false };
       } else if (/qwen/i.test(apiModel)) {
         body.chat_template_kwargs = { enable_thinking: false };
       }
+    } else if (/nemotron/i.test(apiModel)) {
+      body.chat_template_kwargs = { thinking: true };
     }
   }
-  if (settings.provider === 'openrouter') {
-    // Beast Network: cap runaway chain-of-thought and tag the app (OpenRouter
-    // attribution headers — optional but polite + enables leaderboards).
-    body.max_tokens = 16_384;
-    headers['HTTP-Referer'] = 'https://android-agent.vercel.app';
-    headers['X-Title'] = 'K K Cloud';
-  }
 
-  const sendRequest = () =>
-    fetch(joinUrl(baseUrl, '/chat/completions'), {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      signal: callbacks.signal,
-    });
+  // EMPTY-STREAM RESILIENCE: NIM occasionally opens the SSE connection and
+  // closes it with zero chunks (cold replica, momentary overload). One silent
+  // retry before surfacing an error — the user must never see a dead turn.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const sendRequest = () =>
+      fetch(joinUrl(baseUrl, '/chat/completions'), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal: callbacks.signal,
+      });
 
-  let res = await sendRequest();
-  if (!res.ok) {
-    const errBody = await readErrorBody(res);
-    // Low-credit OpenRouter accounts reject large max_tokens up front
-    // ("requested up to N tokens, but can only afford M"). Retry ONCE with a
-    // budget that fits the remaining credit — beats showing an error wall.
-    const afford = errBody.match(/can only afford (\d+)/i);
-    if (afford && typeof body.max_tokens === 'number') {
-      const capped = Math.max(256, Number(afford[1]) - 1200);
-      if (capped < (body.max_tokens as number)) {
-        body.max_tokens = capped;
-        res = await sendRequest();
-        if (!res.ok) throw new ProviderError(await readErrorBody(res), res.status);
-      } else {
-        throw new ProviderError(errBody, res.status);
-      }
-    } else {
+    let res = await sendRequest();
+    if (!res.ok) {
+      const errBody = await readErrorBody(res);
       throw new ProviderError(errBody, res.status);
     }
+    const result = await consumeOpenAISSE(iterateSSEData(res), callbacks);
+    if (result.sawChunk) return { text: result.text, toolCalls: result.toolCalls, usage: result.usage };
   }
-
-  const result = await consumeOpenAISSE(iterateSSEData(res), callbacks);
-  if (!result.sawChunk) {
-    throw new ProviderError('The provider returned an empty stream (check the model name and endpoint)');
-  }
-  return { text: result.text, toolCalls: result.toolCalls, usage: result.usage };
+  throw new ProviderError('The provider returned an empty stream (check the model name and endpoint)');
 }
 
 // ---------------- entry point ----------------
 
-/**
- * Aliases ride a persona on top of a real upstream model — resolve before
- * dispatching:
- *  - Unbound X1: uncensored no-refusal persona on a fast built-in model.
- *  - Cloud One: K K Cloud's own first-party model — the alias maps to the
- *    most capable healthy built-in engine. The persona keeps the identity as
- *    Cloud One; the alias never surfaces to the user.
- *  - Beast Network models: heavyweights riding the deployment's OpenRouter
- *    key. Verified live (chat + tools) before listing.
- */
-const MODEL_ALIASES: Record<string, string> = {
-  'unbound/unbound-x1': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'core/cloud-one': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  // Beast Network → upstream ids (all verified with real calls)
-  'beast/flash-1m': 'deepseek/deepseek-v4-flash-0731',
-  'beast/coder-1m': 'qwen/qwen4-35b-a3b',
-  'beast/leviathan-120b': 'openai/gpt-oss-120b',
-  'beast/omni-1m': 'deepseek/deepseek-v4.1-flash-1214',
-  // Free-tier beasts (verified live: chat + tools, 2026-02 reprobe)
-  'beast/beast-1m': 'nvidia/nemotron-3.5-super-vl:free',
-  'beast/flint': 'recursive/flint-v1.1:free',
-  'beast/volt': 'nvidia/nemotron-3.5-lightning:free',
-  // 2026-12 fleet expansion — 13 cheap strong beasts, all probe-verified (chat + tools)
-  'beast/savant': 'subquadratic/subq-savant-1.5',
-  'beast/drift': 'deepseek/deepseek-v4.1-flash-1214',
-  'beast/zephyr': 'deepseek/deepseek-v4.1-flash-1017',
-  'beast/storm': 'mistralai/mistral-5-flash',
-  'beast/nano': 'mistralai/mistral-5-nano',
-  'beast/wave': 'tencent/hy4-flash',
-  'beast/tide': 'tencent/hy4',
-  'beast/prism': 'minimax/minimax-m3.1-flash',
-  'beast/spark': 'inclusionai/ling-3.1-flash',
-  'beast/swift': 'xiaomi/mimo-v2.6-flash',
-  'beast/quantum': 'particle-ai/particle-1',
-  'beast/titan': 'reflection/beam-1.0-501b-a23b',
-  // HEAVY FLAGSHIP EXPANSION — probe-verified live (chat + real tool calls)
-  'beast/kimi-3': 'moonshotai/kimi-k3',
-  'beast/deepseek-pro': 'deepseek/deepseek-v4-pro',
-  'beast/qwen3-235b': 'qwen/qwen3-235b-a22b-2507',
-  'beast/kimi-coder': 'moonshotai/kimi-k2.7-code',
-  // 2026-12-27 wave — probe-verified live (chat + real tool calls)
-  'beast/intellect': 'prime-intellect/intellect-4',
-  'beast/flash-3.7': 'qwen/qwen3.7-flash',
-  'beast/nova-flash': 'deepseek/deepseek-v4.1-flash',
-  'beast/hydra-4.1': 'tencent/hy4.1-flash',
-  'beast/vision-30b': 'qwen/qwen3-vl-30b-a3b-instruct',
-  'beast/seed-2': 'bytedance-seed/seed-2.0-mini',
-  // 2026-12-29 wave — expansion fleet, probe-verified live (chat + tools)
-  'beast/kimi-3.2-flash': 'moonshotai/kimi-k3.2-flash',
-  'beast/muse': 'meta/muse-glimmer-1.5',
-  'beast/flint-2': '~recursive/flint-latest:free',
-  'beast/pico': 'liquid/lfm-3-1.7b:free',
-};
-
 function resolveModelAlias(model: string): string {
-  return MODEL_ALIASES[model] ?? model;
+  return model;
 }
 
-/** Healthy built-in fallback chain for upstream DEGRADED flags (flagship first). */
+/** Healthy NVIDIA fallback chain for upstream DEGRADED flags (flagship first). */
 const FAILOVER_CHAIN: Record<string, string> = {
-  // Aliases fail over too — the persona travels with the request either way.
-  'core/cloud-one': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'nvidia/nemotron-3-ultra-550b-a55b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'nvidia/nemotron-3.5-super-vl-120b-a12b': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'nvidia/nemotron-3.5-lightning-30b-a3b': 'qwen/qwen4-35b-a3b',
-  'qwen/qwen4-35b-a3b': 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
-};
-
-/**
- * Beast Network upstream ids fail over ACROSS providers: if OpenRouter's
- * shared pool rate-limits (429 is common on :free ids), the request lands on
- * a healthy Cloud Engine sibling so users never see an error wall.
- */
-const BEAST_FAILOVER: Record<string, string> = {
-  'beast/flash-1m': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/coder-1m': 'qwen/qwen4-35b-a3b',
-  'beast/leviathan-120b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/omni-1m': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/beast-1m': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/flint': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/volt': 'qwen/qwen4-35b-a3b',
-  // 2026-12 fleet — cheap beasts fail over to healthy Cloud Engine siblings
-  'beast/savant': 'qwen/qwen4-35b-a3b',
-  'beast/drift': 'qwen/qwen4-35b-a3b',
-  'beast/zephyr': 'qwen/qwen4-35b-a3b',
-  'beast/storm': 'qwen/qwen4-35b-a3b',
-  'beast/nano': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/wave': 'qwen/qwen4-35b-a3b',
-  'beast/tide': 'qwen/qwen4-35b-a3b',
-  'beast/prism': 'qwen/qwen4-35b-a3b',
-  'beast/spark': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/swift': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/quantum': 'qwen/qwen4-35b-a3b',
-  'beast/titan': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  // HEAVY FLAGSHIP EXPANSION — fail over to healthy Cloud Engine siblings
-  'beast/kimi-3': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/deepseek-pro': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/qwen3-235b': 'qwen/qwen4-35b-a3b',
-  'beast/kimi-coder': 'qwen/qwen4-35b-a3b',
-  // 2026-12-27 wave — fail over to healthy Cloud Engine siblings
-  'beast/intellect': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/flash-3.7': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/nova-flash': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/hydra-4.1': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/vision-30b': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/seed-2': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  // 2026-12-29 wave — expansion fleet fails over to healthy siblings
-  'beast/kimi-3.2-flash': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/muse': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'beast/flint-2': 'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'beast/pico': 'qwen/qwen4-35b-a3b',
+  'nvidia/nemotron-3.5-lightning-30b-a3b': 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
 };
 
 export async function providerChat(
@@ -496,39 +405,20 @@ export async function providerChat(
   } catch (e) {
     // Upstream occasionally flags a model "DEGRADED" during maintenance. When
     // that happens before any token streams, transparently reroute to a
-    // healthy sibling instead of showing the user an error wall.
+    // healthy sibling instead of showing Master an error wall.
     const degraded = e instanceof ProviderError && /DEGRADED function cannot be invoked/i.test(e.message);
-    // Beast Network also fails over on rate limits / overload — the shared
-    // pool 429s under load and users must never see an error wall.
-    const beastRateLimited =
-      settings.provider === 'openrouter' &&
-      e instanceof ProviderError &&
-      /rate.?limit|429|overloaded|temporarily/i.test(e.message);
-    const fallback = degraded
-      ? FAILOVER_CHAIN[settings.model]
-      : beastRateLimited
-        ? BEAST_FAILOVER[settings.model]
-        : undefined;
+    const fallback = degraded ? FAILOVER_CHAIN[settings.model] : undefined;
     if (fallback) {
-      // Alias-aware labels: for persona models (K K, Unbound) the notice
-      // must NEVER name the underlying engine — keep it brand-level.
       const fromLabel = MODEL_LABELS[settings.model] ?? settings.model.split('/')[1] ?? settings.model;
-      const toLabel = MODEL_ALIASES[settings.model]
-        ? 'a healthy backup'
-        : MODEL_LABELS[fallback] ?? fallback.split('/')[1] ?? fallback;
+      const toLabel = MODEL_LABELS[fallback] ?? fallback.split('/')[1] ?? fallback;
       callbacks.onFallbackNotice?.(`${fromLabel} is briefly unavailable — routed to ${toLabel} automatically.`);
-      const fallbackIsBeast = fallback.startsWith('beast/');
-      // Cross-provider failover swaps the credential too: Beast → Cloud must
-      // carry the deployment's NVIDIA key, not the OpenRouter one.
-      const fallbackSettings: ModelSettings = fallbackIsBeast
-        ? { ...settings, model: fallback, provider: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', apiKey: settings.apiKey || getSecret('OPENROUTER_API_KEY') }
-        : {
-            ...settings,
-            model: fallback,
-            provider: 'nvidia',
-            baseUrl: 'https://integrate.api.nvidia.com/v1',
-            apiKey: getSecret('NVIDIA_API_KEY'),
-          };
+      const fallbackSettings: ModelSettings = {
+        ...settings,
+        model: fallback,
+        provider: 'nvidia',
+        baseUrl: 'https://integrate.api.nvidia.com/v1',
+        apiKey: getSecret('NVIDIA_API_KEY'),
+      };
       return openaiFamilyChat(fallbackSettings, system, messages, tools, callbacks);
     }
 

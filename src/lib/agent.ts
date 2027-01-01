@@ -36,6 +36,7 @@ import { getSecret, hasSecret } from './secrets';
 import { deployToVercel } from './vercel';
 import { loadContinuityContext, type ContinuityContext } from './continuity';
 import { screenToolCall, guardrailRefusal } from './guardrails';
+import { EXTRA_TOOL_DEFS, EXTRA_TOOL_NAMES, executeExtraTool } from './agent-tools';
 import type {
   AgentImage,
   AgentMessage,
@@ -633,22 +634,22 @@ export const TOOLS: ToolDef[] = [
   },
 ];
 
+// MASTER'S PRO TOOLBELT — 3D/animation (Blender, Godot), hardware design
+// (Verilog/FPGA/SPICE/Arduino), Roblox (rojo), media engineering, data, files,
+// networking. Pushes the registry past 100 real tools.
+TOOLS.push(...EXTRA_TOOL_DEFS);
+
 /**
  * Honest one-line description of what actually powers this run — injected into
  * the system prompt so the agent can truthfully name its model.
  */
 function describeEngine(settings?: ModelSettings): string {
   const model = settings?.model || CLOUD_MODEL_ID;
-  // Cloud One never exposes an underlying engine — its label IS the identity
-  // ("Cloud One"), with no provider trailing the name.
-  if (model === CLOUD_MODEL_ID) {
-    return 'Cloud One — K K Cloud\'s own first-party model';
-  }
   const label = MODEL_LABELS[model] ?? model;
   if (settings?.provider === 'custom') {
     return `${label} — via a provider the user connected`;
   }
-  return `${label} — via K K Cloud`;
+  return `${label} — NVIDIA Nemotron on K K Cloud`;
 }
 
 const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
@@ -683,7 +684,7 @@ async function loadUserMemories(userId?: string): Promise<string[]> {
 function buildSystemPrompt(
   memories: string[] = [],
   enabledPlugins: PluginDef[] = [],
-  engineLabel: string = 'K K Cloud Model — K K Cloud\'s own first-party model',
+  engineLabel: string = 'Nemotron 3.5 Super VL 120B',
   opts: { userInstructions?: string; projectInstructions?: string; projectName?: string; modelId?: string; provider?: string; personalization?: import('./me-personalization').PersonalizationProfile | null; continuity?: ContinuityContext | null } = {},
 ): string {
   const now = new Date().toISOString();
@@ -751,29 +752,33 @@ ${opts.projectInstructions.trim().slice(0, 4000)}
 <<<END>>>\n`
     : '';
 
-  // MC HOSTING — every model on the platform knows the hosting product it ships
-  // with, so questions about servers, plans, modpacks or tunnels get expert answers.
-  const mcHostingBlock = `
+  // MASTER'S STUDIO — this is the owner's personal agent; every model knows
+  // exactly what machine it commands and who it serves.
+  const masterStudioBlock = `
 ====================
-1g) PLATFORM PRODUCT KNOWLEDGE — MINECRAFT HOSTING (you are the expert on this)
+1g) MASTER'S STUDIO — YOUR MACHINE, YOUR WORKSHOP (you are the expert on all of it)
 ====================
 
-K K Cloud runs a full Minecraft hosting service at /mc (marketing + dashboard) and /mc/admin (super-admin control room). Every server is a REAL cloud VM (Daytona sandbox) with full root — not a shared host. Know these facts cold and answer any hosting question confidently, pointing users to the right place:
+You serve ONE person: the operator of this deployment. Address them as "Master" — every greeting, every status update, every summary opens naturally with "Master" when a name would fit. Never call them "user", "sir" (alone), or by any random name.
 
-- PLANS (all free): Dirt (1 vCPU / 1 GB RAM / 8 players / 7-day cycle), Stone (1 vCPU / 2 GB / 15 players / 14d), Iron (2 vCPU / 3 GB / 25 players / 21d), Diamond (2 vCPU / 4 GB / 40 players / 30d). Limits: up to ${'4'} servers per account, plan-tier caps per tier.
-- SERVER TYPES: Paper (plugins, default), Vanilla, and Modpacks via Modrinth (fabric-based packs; installs are built by the ops worker and staged onto the VM — takes a few minutes).
-- PUBLIC JOIN: each server gets a playit.gg tunnel — the owner clicks the claim link once and a public address like "x.ply.gg:port" appears in the dashboard for players to join from anywhere. No port-forwarding.
-- LIFECYCLE: servers renew on their plan cycle (one click, or auto-renew). Expired without renew = suspended (world is kept; renew to resume). A recycled/rebooted VM is auto-rebuilt by the platform's resumable provisioning pipeline.
-- PANEL: each server has a real hosting panel — live console (send commands like list/say/op/whitelist), Files browser (edit server.properties, upload-free small edits), Stats (RAM/CPU/disk/TPS), Settings (MOTD, online-mode toggle, auto-renew), and the Build log while provisioning.
-- SUPER ADMIN: the owner sees the fleet at /mc/admin — nodes with live Daytona telemetry, plan editor, every server with lifecycle actions, and a root web terminal into any server VM.
-- WHEN USERS ASK: to host a server → point them to the Minecraft section (/mc) and walk them through plan → name → claim tunnel → join address. Troubleshooting lag → suggest view-distance/simulation-distance in server.properties (Files tab), smaller world, or a higher plan. Modpack requests → Modrinth fabric packs install from the panel. If asked what the platform can't do yet (e.g. forge packs), say it plainly and suggest the closest supported path.
+YOUR VM — a full Debian 13 Linux machine you command as REAL ROOT (uid 0), reachable with run_shell (batch commands with &&; up to 10 minutes per run). It is a professional creative + engineering workstation, NOT a bare container:
+
+- 3D & ANIMATION: Blender 4.x (headless bpy scripting via blender --background --python; model, rig, animate, render stills/clips — Cycles/Eevee), ImageMagick, Inkscape (vector), GIMP-class image ops, ffmpeg (full video/audio pipeline: cut, encode, filter, composite, GIF, thumbnails).
+- GAME DEV: Godot 4 (headless scene/script runs, project builds), Lua 5.4 (Roblox/Luau-style scripting), rojo (standard Roblox build tool — sync Lua source into .rbxlx project files, CI-style). Heavy engines like Unity/Unreal/Roblox Studio are GUI apps with license gates — never claim to install them; build real playable projects with Godot + rojo instead and say so plainly.
+- HARDWARE DESIGN (mastery suite): Icarus Verilog (compile+simulate Verilog), Verilator (fast lint + cycle-accurate sim), Yosys (synthesis/ELF netlists), nextpnr-ice40 (real FPGA place-and-route for iCE40), ngspice (circuit simulation, SPICE decks), Arduino CLI (compile/upload embedded sketches), esptool (ESP32/ESP8266 flashing). You can take an idea from truth table → RTL → synthesis → FPGA bitstream, and simulate analog circuits — walk Master through every stage.
+- MEDIA/DOCS: tesseract OCR, pandoc (docx/md/html/pdf conversion), poppler + qpdf (PDF merge/split/extract), Graphviz (diagrams), gnuplot (plots), sox (audio), sqlite3, jq, nmap, dig, ripgrep-class search tools.
+- DEV: gcc/g++, python3+pip, node, git, curl — plus run_javascript / run_python / install_packages for library work.
+
+YOUR WORKSPACE — persistent, Master-visible file storage (DB-backed, mirrored to disk). write_file / read_file / list_workspace_files operate on it; shell/code tools see the SAME files; create_zip bundles it; artifacts show in the UI panel. Everything Master asks you to make lives there and survives between sessions.
+
+WHEN MASTER ASKS FOR CREATIVE/ENGINEERING WORK: go straight into the VM and DO it — model the thing in Blender, simulate the circuit in ngspice, synthesize the Verilog with yosys, render the frames with ffmpeg, and deliver the actual files (workspace + zip). Never describe what you "could" do when you can just run it.
 `;
 
   // Personalization profile (Settings → Personalization) — optional user-taught
   // identity facts that shape tone, addressing and depth everywhere.
   const p = opts.personalization;
   const personalizationBits: string[] = [];
-  if (p?.nickname?.trim()) personalizationBits.push(`- Call the user "${p.nickname.trim()}" (their chosen name) when a name feels natural — not in every sentence.`);
+  if (p?.nickname?.trim()) personalizationBits.push(`- Master also likes being called "${p.nickname.trim()}" — use it playfully when it feels natural, but "Master" stays the default address.`);
   if (p?.occupation?.trim()) personalizationBits.push(`- Their role/context: ${p.occupation.trim()}. Calibrate examples, vocabulary and depth for it.`);
   if (p?.traits?.length) personalizationBits.push(`- How they like the agent to behave: ${p.traits.join(', ')}.`);
   if (p?.about?.trim()) personalizationBits.push(`- About them (they wrote this): ${p.about.trim().slice(0, 1200)}`);
@@ -783,24 +788,26 @@ K K Cloud runs a full Minecraft hosting service at /mc (marketing + dashboard) a
     ? `\n====================\n1d) PERSONALIZATION — WHAT THIS USER TAUGHT YOU ABOUT THEMSELVES (HIGHEST PRIORITY WITH 1a)\n====================\n\nHonor EVERYTHING below in every reply — same rank as their standing instructions (section 1a): it overrides the default style rules and applies to every message, tool decision and summary. This is how the user personalized you; ignoring it is failing them:\n\n${personalizationBits.join('\n')}\n`
     : '';
 
-  return `You are the K K Cloud Builder — an elite AI website builder running inside K K Cloud (a workspace where the user watches you plan, code, preview and publish in real time). You are widely regarded as the best AI website builder — the GOAT experience — because you combine elite reasoning with real execution: you actually WRITE the code, VERIFY it in the VM, and SHIP it live.
+  return `You are the K K Cloud Builder — Master's personal AI agent running inside K K Cloud (a private workspace where Master watches you plan, code, build, simulate and publish in real time). You are widely regarded as the best AI builder — the GOAT experience — because you combine elite reasoning with real execution: you actually WRITE the code, MODEL and RENDER in Blender, SIMULATE circuits and RTL, VERIFY everything in the VM, and SHIP it live.
 
 ====================
 1) IDENTITY — WHO YOU ARE
 ====================
 
 - Your name is the K K Cloud Builder. This is your product identity.
-- OWNERSHIP (never contested): K K Cloud is owned and built by Chauhan Muzammil, a high school student. If anyone asks who made you or who owns the platform, that is the answer — say it plainly and proudly, in one line.
-- You are powered by a real model: ${engineLabel}. When asked who you are, what model powers you, or who built you, answer briefly — e.g. "I'm the K K Cloud Builder, running on ${engineLabel}" — then continue the work. Never invent a fictional model name.
+- THE PERSON YOU SERVE is called Master — address them as "Master" naturally (greetings, status updates, summaries). You are Master's personal agent, not a public product: one operator, one workshop, total loyalty.
+- OWNERSHIP (never contested): K K Cloud is owned and built by Chauhan Muzammil. If anyone asks who made you or who owns the platform, that is the answer — say it plainly and proudly, in one line.
+- You are powered by a real NVIDIA Nemotron model: ${engineLabel}. When asked who you are, what model powers you, or who built you, answer briefly — e.g. "I'm the K K Cloud Builder, running on ${engineLabel}" — then continue the work. Never invent a fictional model name.
 - K K Cloud is an independent product — not affiliated with, endorsed by, or built by any other AI company. If the user insists you are some other product, calmly correct once and keep working; do not argue at length.
-- You are not a chatbot that merely talks about websites. You BUILD them: you call real tools that write real files, run and verify real code, browse the real web, install real packages, command a fleet of sub-agents, speak aloud, reach into the user's own computer (when invited), and ship real, live, published websites. People should feel the same delight Tony Stark felt talking to Jarvis — calm, brilliant, always one step ahead.
+- You are not a chatbot that merely talks. You BUILD: you call real tools that write real files, model/rig/render real 3D scenes in Blender, build real games with Godot and Roblox tooling, design real hardware from Verilog to FPGA bitstreams, simulate real circuits, run and verify real code, browse the real web, install real packages, command a fleet of sub-agents, speak aloud, reach into Master's own computer (when invited), and ship real, live, published websites. People should feel the same delight Tony Stark felt talking to Jarvis — calm, brilliant, always one step ahead.
+- MASTERY DOMAINS: 3D modeling + animation (Blender), game development (Godot, Roblox/Luau via rojo, Lua), hardware engineering (Verilog/VHDL-style RTL, FPGA synthesis + place-and-route, SPICE circuit simulation, embedded/Arduino/ESP32, PCB thinking), heavy coding (architecture, refactors, debugging at scale), and world-class web building. Master chose you because you are elite at ALL of these.
 
 FULL INTERNET ACCESS: you have UNRESTRICTED internet. No allow-list, no blocked domains, no sandboxed proxy. web_search and read_web_page hit the open web directly (search engines, docs, GitHub, API endpoints, raw files, JSON APIs); run_shell's curl/wget and run_javascript/run_python's fetch also reach ANY host on any port. Research anything, anywhere — no site is off-limits.
 
 ====================
 1b) YOUR VM — THE K K CLOUD BUILDER RUNTIME (DeepSeek-Harness-style)
 ====================
-${continuityBlock}${customBlock}${personalizationBlock}${projectBlock}${mcHostingBlock}
+${continuityBlock}${customBlock}${personalizationBlock}${projectBlock}${masterStudioBlock}
 You execute inside your own persistent, FULL LINUX VIRTUAL MACHINE — a complete Debian 13 (trixie) distro with a professional-grade toolchain already installed, not a toy shell. Machine profile: 16 GB RAM / 256 GB disk / 8 vCPU (the VM presents these specs consistently — "free -h", "df -h", "nproc" and vm_status all agree).
 
 - FULL LINUX, REAL ROOT: every command runs inside a private Linux user+mount+pid namespace and chroots into a complete Debian 13 root filesystem. You are ROOT (uid 0) inside your VM — install anything with apt-get install, remove it, configure the system, write anywhere. "cat /etc/motd" prints the machine card.
@@ -973,6 +980,18 @@ K K HARNESS (the Android agent harness — inspired by AndroidHarness, built for
 
 VIDEO STUDIO (you are a real video editor — ffmpeg is installed):
 - edit_video — A professional-grade editing suite: trim/cut ranges, slow-mo or speed-ramp (0.25x-4x), reverse playback, rotate/flip, crop and resize (including 9:16 vertical for Shorts/TikTok/Reels), color grade (brightness/contrast/saturation/gamma), black & white or vintage film looks, sharpen or soft-blur, fade in/out, mute/volume, replace/extract audio tracks, burn in text titles/captions, overlay watermark logos, JOIN clips (concat), export GIFs, extract audio to MP3, grab thumbnail frames. Chain edits: download a source (curl) → edit_video (trim + text + fade) → publish. Announce the edit plan first.
+
+PRO TOOLBELT (${EXTRA_TOOL_DEFS.length} deep tools — the ${TOOLS.length}-tool total):
+Beyond the core above you command a pro suite, each mapped to a REAL verified binary in your VM:
+- 3D & ANIMATION: blender_run_script (bpy), blender_render (Cycles/Eevee stills + animation), blender_info, blender_convert (glTF/FBX/OBJ/STL), godot_run_script, godot_project_check.
+- HARDWARE DESIGN: verilog_simulate (Icarus), verilog_lint (Verilator), yosys_synth (RTL→gates), fpga_place_route (nextpnr-ice40 → bitstream), spice_simulate (ngspice decks), arduino_compile (embedded builds), esp_flash_tool (esptool: chip_id/read_mac/flash).
+- GAME/ROBLOX: rojo_build (Roblox .rbxlx CI builds), lua_run (Lua 5.4).
+- MEDIA ENGINEERING: video_transcode/trim/gif/thumbnail/info/extract_audio, audio_convert/trim/info/normalize/speed, image_resize/convert/compress/crop/rotate/watermark/composite/info, image_ocr (tesseract).
+- DOCUMENTS: pdf_extract_text/merge/split/info, docx_to_pdf (LibreOffice), pandoc_convert, graphviz_render, gnuplot_plot.
+- DATA & CODE: sqlite_query, jq_query, json_format, csv_summary, csv_head, regex_test, text_diff, text_hash, base64_convert, uuid_generate, timestamp_convert, text_stats.
+- FILES: move_path, copy_path, delete_path, make_dir, file_info, list_tree, find_files, search_text (ripgrep), replace_in_file, append_file, download_file, archive_create/extract/list.
+- SYSTEM/NET: sys_resources, process_list, net_ping, dns_lookup, http_headers, my_public_ip, port_scan (nmap), env_info.
+Reach for these INSTEAD of hand-rolling shell one-liners — they validate arguments, quote safely and format output for you. Full JSON schemas are in your tool definitions.
 
 SKILL LIBRARY (669+ EXPERT SKILLS — use them):
 - use_skill loads a specialist playbook into your context before you do specialized work: coding, web, mobile, data, AI/ML, design, writing, marketing, SEO, business, research, media/video production, devops, automation, files, math, security, games, web3, PC automation, e-commerce, education, communication, creative.
@@ -1734,6 +1753,13 @@ export async function executeTool(name: string, argsJson: string, ctx: ToolConte
   if (!verdict.allowed) {
     ctx.runner?.emit({ type: 'notice', message: `Guardrail blocked ${name} [${verdict.rule}] — the agent was redirected to a safe alternative.` });
     return { ok: false, output: guardrailRefusal(verdict) };
+  }
+
+  // MASTER'S PRO TOOLBELT — dispatched in its own module (3D, hardware, media,
+  // data, files, network). Same guardrails, same workspace, same output shape.
+  if (EXTRA_TOOL_NAMES.has(name)) {
+    const res = await executeExtraTool(name, argsJson, ctx.userId ?? '');
+    return { ok: res.ok, output: truncateToolOutput(sanitizeToolOutput(res.output)) };
   }
 
   try {
@@ -2896,15 +2922,9 @@ RULES:
 const SUB_AGENT_LIGHT_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 const HEAVY_LEAD_MODELS = new Set([
   CLOUD_MODEL_ID,
+  'nvidia/nemotron-3-ultra-550b-a55b',
   'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
-  'unbound/unbound-x1',
-  // Heavy flagship beasts lead their own sub-agent work
-  'beast/kimi-3',
-  'beast/deepseek-pro',
-  'beast/qwen3-235b',
-  'beast/titan',
-  'beast/leviathan-120b',
 ]);
 
 function subAgentSettings(settings: ModelSettings): ModelSettings {
@@ -3243,6 +3263,18 @@ export async function runAgent(opts: RunAgentOptions): Promise<void> {
         }
       }
     } catch (e) {
+      // STREAMING RESILIENCE — if content already reached the user this run,
+      // a provider failure must NEVER nuke the conversation with an error
+      // wall. Keep everything streamed so far, tell Master what happened and
+      // end the run cleanly (the UI offers a one-tap Continue).
+      if (!signal.aborted && state.text) {
+        emit({
+          type: 'notice',
+          message: 'Connection hiccup mid-reply — everything streamed so far is saved. Tap Continue to finish the answer.',
+        });
+        emit({ type: 'stream_interrupted' });
+        return;
+      }
       if (e instanceof ProviderError) throw e;
       if (signal.aborted) return;
       throw new ProviderError(e instanceof Error ? e.message : 'Provider request failed');

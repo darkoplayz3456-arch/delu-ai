@@ -1,0 +1,58 @@
+[
+  {
+    "id": "nvidia/nemotron-3-ultra-550b-a55b",
+    "chatOk": true,
+    "chatMs": 535,
+    "head": "PONG",
+    "toolOk": true,
+    "toolName": "get_time"
+  },
+  {
+    "id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "chatOk": true,
+    "chatMs": 293,
+    "head": "PONG",
+    "toolOk": true,
+    "toolName": "get_time"
+  },
+  {
+    "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "chatOk": true,
+    "chatMs": 316,
+    "head": "PONG",
+    "toolOk": true,
+    "toolName": "get_time"
+  },
+  {
+    "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "chatOk": true,
+    "chatMs": 304,
+    "head": "PONG",
+    "toolOk": true,
+    "toolName": "get_time"
+  },
+  {
+    "id": "nvidia/nemotron-3.5-decision-8b",
+    "chatOk": false,
+    "chatMs": 59,
+    "err": "HTTP 404: 404 page not found\n"
+  },
+  {
+    "id": "nvidia/nemotron-3.5-bolt-e4b",
+    "chatOk": false,
+    "chatMs": 120000,
+    "err": "The operation timed out."
+  },
+  {
+    "id": "nvidia/cosmos-reason2-8b",
+    "chatOk": false,
+    "chatMs": 214,
+    "err": "HTTP 404: {\"status\":404,\"title\":\"Not Found\",\"detail\":\"Function 'e199b43b-6c62-4a63-9379-f60e1a953236': Not found for account 'dUpd5joo2apgmzLOcFoc_SZHVT576T0n9yjaCRKQB9M'"
+  },
+  {
+    "id": "nvidia/ising-calibration-1.5-31b",
+    "chatOk": false,
+    "chatMs": 63,
+    "err": "HTTP 400: {\"status\":400,\"title\":\"Bad Request\",\"detail\":\"Function id '499210d3-3bf7-44bf-88b5-9460edfa8a38': DEGRADED function cannot be invoked\"}"
+  }
+]

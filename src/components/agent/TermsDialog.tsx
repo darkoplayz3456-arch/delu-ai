@@ -59,10 +59,11 @@ export function TermsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               </p>
             </section>
             <section className="space-y-1">
-              <h3 className="font-semibold text-foreground">4. Usage &amp; plans</h3>
+              <h3 className="font-semibold text-foreground">4. Plans</h3>
               <p>
-                K K tracks usage (runs, tool calls, tokens) transparently
-                in your Usage dashboard — usage never gates your access.
+                Every model is free and unlimited for the owner — there are
+                no usage meters and no daily caps. Plans only boost hosting
+                slots and agent turn depth.
                 Optional paid plans (Pro, Max) unlock longer autonomous runs,
                 larger sub-agent swarms and more hosting slots. Plan
                 purchases are simulated in this preview and have no cash

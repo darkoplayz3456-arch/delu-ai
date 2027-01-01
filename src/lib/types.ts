@@ -1,6 +1,6 @@
 // Shared types between client and server for the Agent app.
 
-export type ProviderId = 'nvidia' | 'openrouter' | 'custom';
+export type ProviderId = 'nvidia' | 'custom';
 
 export interface ModelSettings {
   provider: ProviderId;
@@ -128,6 +128,8 @@ export type ChatStreamEvent =
   | { type: 'tool_delta'; id: string; chunk: string }
   | { type: 'tool_end'; id: string; ok: boolean; output: string }
   | { type: 'error'; message: string }
+  /** The run ended early (connection hiccup) but the partial reply is saved — the UI shows a one-tap Continue. */
+  | { type: 'stream_interrupted' }
   | { type: 'notice'; message: string }
   | { type: 'title'; title: string }
   | { type: 'usage'; messages: number; tokens: number }

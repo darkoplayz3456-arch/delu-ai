@@ -13,6 +13,8 @@ export interface StreamChatHandlers {
   onToolDelta?: (id: string, chunk: string) => void;
   onToolEnd?: (id: string, ok: boolean, output: string) => void;
   onError?: (message: string) => void;
+  /** The run ended early (connection hiccup) with the partial reply kept — UI offers Continue. */
+  onInterrupted?: () => void;
   /** Non-fatal routing notice from the server (e.g. NVIDIA NIM fallback on external deployments). */
   onNotice?: (message: string) => void;
   /** Fired once when no frames arrive for a while (long installs/builds) so the UI can reassure. */
@@ -58,6 +60,9 @@ function dispatchEvent(event: ChatStreamEvent, handlers: StreamChatHandlers) {
       break;
     case "error":
       handlers.onError?.(event.message);
+      break;
+    case "stream_interrupted":
+      handlers.onInterrupted?.();
       break;
     case "notice":
       handlers.onNotice?.(event.message);

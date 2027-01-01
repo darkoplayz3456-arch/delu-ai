@@ -212,11 +212,11 @@ function HOST_CARGO_HOME_KEY(): string {
 
 /** The static shell script executed INSIDE the namespace (mounts + chroot). */
 async function ensureNamespaceScript(): Promise<string> {
-  const scriptPath = path.join(VM_DIR, '.ns-exec-v2.sh');
+  const scriptPath = path.join(VM_DIR, '.ns-exec-v3.sh');
   if (!existsSync(scriptPath)) {
     await mkdir(VM_DIR, { recursive: true });
     const script = `#!/bin/sh
-# Android Agent Linux VM namespace executor (v2 — mounts /proc + /sys).
+# Android Agent Linux VM namespace executor (v3 — /proc with bind fallback).
 # Env in:  VM_FS (rootfs path), VM_WS (host workspace to bind), VM_DEVFILES,
 #          GUEST_CMD (evaluated in the guest), GUEST_CWD (relative to /root/workspace)
 FS="$VM_FS"
@@ -228,9 +228,21 @@ cp "$VM_DEVFILES"/* "$FS/dev/" 2>/dev/null
 chmod 666 "$FS/dev/"* 2>/dev/null
 mount -t tmpfs -o size=64m,mode=1777 tmpfs "$FS/tmp" 2>/dev/null
 mount -t tmpfs -o size=64m,mode=755 tmpfs "$FS/run" 2>/dev/null
-# Real proc + sys so ps/top/free/pgrep, dpkg postinsts and the JVM work.
+# Real proc + sys so ps/top/free/pgrep, dpkg postinsts, the JVM and the
+# yosys/abc toolchain work. Some hardened kernels refuse fresh proc mounts in
+# a user namespace — fall back to binding the host's own /proc (the guest is
+# a host process anyway, so /proc/self resolves correctly).
 mount -t proc proc "$FS/proc" 2>/dev/null
+if [ ! -e "$FS/proc/self" ]; then
+  mount --bind /proc "$FS/proc" 2>/dev/null
+fi
+if [ ! -e "$FS/proc/self" ]; then
+  mount -t proc -o bind proc "$FS/proc" 2>/dev/null
+fi
 mount -t sysfs sys "$FS/sys" 2>/dev/null
+if [ ! -e "$FS/sys/class" ]; then
+  mount --bind /sys "$FS/sys" 2>/dev/null
+fi
 mkdir -p "$FS${VM_GUEST_TOOLROOT}" "$FS/opt/rustup" "$FS/opt/cargo" 2>/dev/null
 [ -d /home/z/.android-agent-vm ] && mount --bind /home/z/.android-agent-vm "$FS${VM_GUEST_TOOLROOT}" 2>/dev/null
 [ -d /home/z/.rustup ] && mount --bind /home/z/.rustup "$FS/opt/rustup" 2>/dev/null

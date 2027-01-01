@@ -5,15 +5,12 @@ import { providerChat } from './providers';
 import { getSecret } from './secrets';
 import { readFile } from 'fs/promises';
 
-/** Vision model fallback chain — primary NVIDIA VL, then OpenRouter free VLs.
- *  Four legs deep so a single provider hiccup (safety-screening 5xx, rate
- *  limit, regional outage) never leaves the user's upload unexplained. */
-const VISION_CHAIN: Array<{ provider: 'nvidia' | 'openrouter'; model: string; baseUrl: string; keyName: string }> = [
+/** Vision model fallback chain — NVIDIA Nemotron VL models.
+ *  Two legs deep so a single provider hiccup (5xx, rate limit, regional
+ *  outage) never leaves Master's upload unexplained. */
+const VISION_CHAIN: Array<{ provider: 'nvidia'; model: string; baseUrl: string; keyName: string }> = [
   { provider: 'nvidia', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', baseUrl: 'https://integrate.api.nvidia.com/v1', keyName: 'NVIDIA_API_KEY' },
-  { provider: 'openrouter', model: 'nvidia/nemotron-3.5-super-vl:free', baseUrl: 'https://openrouter.ai/api/v1', keyName: 'OPENROUTER_API_KEY' },
-  { provider: 'openrouter', model: 'google/gemma-4-31b-it:free', baseUrl: 'https://openrouter.ai/api/v1', keyName: 'OPENROUTER_API_KEY' },
-  { provider: 'openrouter', model: 'qwen/qwen3-vl-30b-a3b-instruct', baseUrl: 'https://openrouter.ai/api/v1', keyName: 'OPENROUTER_API_KEY' },
-  { provider: 'openrouter', model: 'qwen/qwen3.7-flash', baseUrl: 'https://openrouter.ai/api/v1', keyName: 'OPENROUTER_API_KEY' },
+  { provider: 'nvidia', model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', baseUrl: 'https://integrate.api.nvidia.com/v1', keyName: 'NVIDIA_API_KEY' },
 ];
 
 /**
@@ -244,9 +241,8 @@ export async function analyzeImageBytes(opts: {
       ? `Answer the user's question about it: "${opts.question}".`
       : 'Describe what you see in concrete detail.') +
     `\n\nCover what matters: objects, people, text (transcribe visible text verbatim), UI elements, code or diagrams, colors, style, quality, and anything unusual. Be precise and grounded — if something is unreadable, say so honestly. Do not invent details.`;
-  // Vision fallback chain: NVIDIA VL → OpenRouter free VLs (now 5 legs incl.
-  // qwen3-vl / qwen3.7-flash). Each leg gets one retry for transient
-  // "safety screening unavailable" style hiccups, and a hard per-leg timeout.
+  // Vision fallback chain: NVIDIA VL models (Super VL → Nano Omni). Each leg
+  // gets one retry for transient hiccups, and a hard per-leg timeout.
   const base64 = norm.bytes.toString('base64');
   const images = [{ mime: norm.mime || 'image/jpeg', base64 }];
   let lastErr = '';

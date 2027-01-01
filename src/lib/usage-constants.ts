@@ -1,11 +1,3 @@
-import {
-  DAILY_GLOBAL_QUOTA,
-  modelQuota as modelQuotaById,
-} from './models';
-
-/** Re-exported for client components (quota display). */
-export { DAILY_GLOBAL_QUOTA };
-
 /** Number of live hosted sites allowed per account by plan (usage-based system, no credits). */
 export const HOSTING_QUOTA: Record<string, number> = { FREE: 3, PRO: 10, MAX: 25 };
 
@@ -19,42 +11,6 @@ export function maxTurnsFor(plan: string | undefined | null): number {
   if (p === 'MAX') return 80;
   if (p === 'PRO') return 60;
   return 40;
-}
-
-// ---------------- QUOTAS (every model is free — usage is metered, never billed) ----------------
-
-/** Plan multiplier applied to every daily quota (plans boost limits, never gate models). */
-export const PLAN_QUOTA_MULTIPLIER: Record<string, number> = { FREE: 1, PRO: 3, MAX: 8 };
-
-export function quotaMultiplierFor(plan: string | undefined | null): number {
-  return PLAN_QUOTA_MULTIPLIER[(plan ?? 'FREE').toUpperCase()] ?? PLAN_QUOTA_MULTIPLIER.FREE;
-}
-
-export interface QuotaState {
-  /** Global daily message cap across all models. */
-  globalLimit: number;
-  globalUsed: number;
-  /** Per-model class limit for the requested model. */
-  modelLimit: number;
-  modelUsed: number;
-  /** ISO time the quota window resets (next local midnight). */
-  resetAt: string;
-}
-
-export function nextMidnightIso(): string {
-  const d = new Date();
-  d.setHours(24, 0, 0, 0);
-  return d.toISOString();
-}
-
-export function globalQuotaLimit(plan: string | undefined | null, role?: string): number {
-  if (role === 'ADMIN') return Number.POSITIVE_INFINITY;
-  return DAILY_GLOBAL_QUOTA * quotaMultiplierFor(plan);
-}
-
-export function modelQuotaLimit(modelId: string, plan: string | undefined | null, role?: string): number {
-  if (role === 'ADMIN') return Number.POSITIVE_INFINITY;
-  return modelQuotaById(modelId) * quotaMultiplierFor(plan);
 }
 
 /** Max files per ZIP export. */

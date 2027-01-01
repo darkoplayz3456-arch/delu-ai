@@ -10,7 +10,7 @@ generator client {
 datasource db {
   provider  = "postgresql"
   directUrl = env("DIRECT_URL")
-  url      = env("DATABASE_URL")
+  url       = env("DATABASE_URL")
 }
 
 model User {
@@ -54,7 +54,6 @@ model User {
   vmStates           VmState[]
   warnings           Warning[]
   securityEvents     SecurityEvent[]
-  mcServers          McServer[]
 
   @@index([role])
 }
@@ -325,97 +324,4 @@ model AppSetting {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
-}
-
-/* ============================================================================
- * Minecraft hosting — plans, nodes, servers, lifecycle events.
- * Servers run as REAL Daytona sandboxes (Java 21 + Paper + playit tunnel).
- * ========================================================================== */
-
-// A hosting tier the super admin defines (Dirt / Stone / Iron / Diamond...).
-model McPlan {
-  id                String     @id @default(cuid())
-  slug              String     @unique // dirt | stone | iron | diamond
-  displayName       String
-  blurb             String     @default("")
-  cpu               Int        @default(1) // vCPU cores
-  ramMb             Int        @default(1024)
-  diskGb            Int        @default(8)
-  maxPlayers        Int        @default(10)
-  durationDays      Int        @default(7) // renewal cycle length
-  maxServersPerUser Int        @default(1)
-  priceLabel        String     @default("Free")
-  featuresJson      String     @default("[]") // JSON string[] marketing bullets
-  sort              Int        @default(0)
-  active            Boolean    @default(true)
-  createdAt         DateTime   @default(now())
-  updatedAt         DateTime   @updatedAt
-  servers           McServer[]
-
-  @@index([active, sort])
-}
-
-// A logical node (Daytona target/region + snapshot) servers are scheduled onto.
-model McNode {
-  id        String     @id @default(cuid())
-  name      String     @unique // "us-east-pool-1"
-  region    String     @default("") // Daytona target id ("" = default region)
-  snapshot  String     @default("daytona-large")
-  capacity  Int        @default(4) // max MC servers scheduled here
-  status    String     @default("ACTIVE") // ACTIVE | DRAINING | OFFLINE
-  note      String?
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
-  servers   McServer[]
-}
-
-// One hosted Minecraft server = one Daytona sandbox + playit tunnel.
-model McServer {
-  id             String    @id @default(cuid())
-  name           String // short display name + subdomain-safe
-  userId         String
-  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  planId         String
-  plan           McPlan    @relation(fields: [planId], references: [id])
-  nodeId         String?
-  node           McNode?   @relation(fields: [nodeId], references: [id], onDelete: SetNull)
-  status         String    @default("PROVISIONING") // PROVISIONING | RUNNING | STOPPED | SUSPENDED | ERROR | DELETED
-  statusMessage  String?
-  sandboxId      String? // Daytona sandbox id
-  region         String?
-  version        String    @default("latest")
-  mcPort         Int       @default(25565)
-  tunnelAddress  String? // playit assigned host:port players join
-  tunnelClaimUrl String? // playit.gg/claim/... while the tunnel needs claiming
-  playitSecretEnc String? // AES-encrypted playit agent secret (re-attach tunnels)
-  onlineMode     Boolean   @default(false)
-  motd           String    @default("Powered by K K Cloud")
-  autoRenew      Boolean   @default(true)
-  expiresAt      DateTime // renewal deadline
-  lastRenewedAt  DateTime?
-  renewalCount   Int       @default(0)
-  provisionStep  String    @default("create") // create|java|jar|config|playit|launch|tunnel|ready
-  provisionLog   String    @default("")
-  provisionAt    DateTime  @default(now()) // last provisioning activity
-  errorMsg       String?
-  adminLocked    Boolean   @default(false)
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
-  events         McEvent[]
-
-  @@index([userId, status])
-  @@index([status, expiresAt])
-  @@index([nodeId])
-}
-
-// Lifecycle audit trail shown in user + admin dashboards.
-model McEvent {
-  id        String   @id @default(cuid())
-  serverId  String
-  server    McServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
-  kind      String // provision | start | stop | renew | expire | error | admin | tunnel | delete
-  message   String
-  createdAt DateTime @default(now())
-
-  @@index([serverId, createdAt])
 }

@@ -64,10 +64,11 @@ const CARDS: {
     openToolchains: true,
   },
   {
-    id: "mc-hosting",
-    label: "MC Hosting",
+    id: "creative-suite",
+    label: "3D Studio",
     icon: Gamepad2,
-    href: "/mc",
+    prompt:
+      "Open my 3D studio: set up a Blender project in the workspace, model a scene and render it.",
   },
 ];
 
