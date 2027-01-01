@@ -8,7 +8,8 @@ generator client {
 // switch the platform onto the account's Vercel Postgres store (Neon-backed)
 // once its quota resets — one command, no code changes.
 datasource db {
-  provider = "sqlite"
+  provider  = "postgresql"
+  directUrl = env("DIRECT_URL")
   url      = env("DATABASE_URL")
 }
 

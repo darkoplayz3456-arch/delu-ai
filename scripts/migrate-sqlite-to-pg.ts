@@ -11,7 +11,7 @@
  * the Postgres tables):
  *   bun scripts/migrate-sqlite-to-pg.ts
  */
-import { DatabaseSync } from 'bun:sqlite';
+import { Database as DatabaseSync } from 'bun:sqlite';
 import { Client } from 'pg';
 
 const SQLITE_PATH = process.env.SQLITE_PATH || '/home/z/my-project/db/custom.db';
@@ -19,6 +19,7 @@ const SQLITE_PATH = process.env.SQLITE_PATH || '/home/z/my-project/db/custom.db'
 /** Tables in FK-safe insertion order. */
 const TABLES = [
   'User',
+  'ConnectedAccount',
   'Announcement',
   'Warning',
   'SecurityEvent',
@@ -36,12 +37,16 @@ const TABLES = [
   'ScheduledTask',
   'PluginKey',
   'AppSetting',
+  'McPlan',
+  'McNode',
+  'McServer',
+  'McEvent',
 ] as const;
 
 /** Columns that are BOOLEAN in Postgres but INTEGER (0/1) in SQLite. */
 const BOOL_COLS = new Set([
   'suspended', 'altFlagged', 'isDir', 'binary', 'seen', 'revoked',
-  'enabled', 'active',
+  'enabled', 'active', 'onlineMode', 'autoRenew', 'adminLocked',
 ]);
 
 /** Primary key columns per table (for ON CONFLICT). */
@@ -64,7 +69,26 @@ const PKS: Record<string, string[]> = {
   ScheduledTask: ['id'],
   PluginKey: ['id'],
   AppSetting: ['key'],
+  ConnectedAccount: ['id'],
+  McPlan: ['id'],
+  McNode: ['id'],
+  McServer: ['id'],
+  McEvent: ['id'],
 };
+
+/** Columns that are DateTime in Postgres; SQLite stores them as epoch-ms. */
+const DATETIME_COLS = new Set([
+  'createdAt', 'updatedAt', 'expiresAt', 'lastRenewedAt', 'lastRunAt',
+  'lastSeenAt', 'lastUsedAt', 'netlifyDeployedAt', 'nextRunAt',
+  'planExpiresAt', 'provisionAt', 'runAt', 'vercelDeployedAt',
+]);
+
+/** epoch-ms (number or 13-digit numeric string) -> ISO 8601 string. */
+function toPgDate(v: unknown): unknown {
+  if (typeof v === 'number') return new Date(v).toISOString();
+  if (typeof v === 'string' && /^\d{12,15}$/.test(v)) return new Date(Number(v)).toISOString();
+  return v;
+}
 
 async function main() {
   const url = process.env.PG_URL;
@@ -90,25 +114,35 @@ async function main() {
       continue;
     }
 
-    let inserted = 0;
-    for (const row of rows) {
-      const values = colNames.map((c) => {
+    const convert = (row: Record<string, unknown>) =>
+      colNames.map((c) => {
         const v = row[c];
         if (BOOL_COLS.has(c)) return v === 1 || v === true;
+        if (DATETIME_COLS.has(c) && v != null) return toPgDate(v);
+        if (v instanceof Uint8Array) return Buffer.from(v);
         return v === undefined ? null : v;
       });
-      const quoted = colNames.map((c) => `"${c}"`).join(', ');
-      const placeholders = colNames.map((_, i) => `$${i + 1}`).join(', ');
-      const pk = PKS[table] ?? ['id'];
-      const pkQuoted = pk.map((c) => `"${c}"`).join(', ');
-      const updateSet = colNames
-        .filter((c) => !pk.includes(c))
-        .map((c) => `"${c}" = EXCLUDED."${c}"`)
+
+    const pk = PKS[table] ?? ['id'];
+    const pkQuoted = pk.map((c) => `"${c}"`).join(', ');
+    const updateSet = colNames
+      .filter((c) => !pk.includes(c))
+      .map((c) => `"${c}" = EXCLUDED."${c}"`)
+      .join(', ');
+    const quoted = colNames.map((c) => `"${c}"`).join(', ');
+
+    // Chunked multi-row inserts (Postgres caps statements at 65535 params).
+    const CHUNK = Math.max(1, Math.floor(60000 / colNames.length));
+    let inserted = 0;
+    for (let off = 0; off < rows.length; off += CHUNK) {
+      const slice = rows.slice(off, off + CHUNK);
+      const tuples = slice
+        .map((_, r) => `(${colNames.map((_, i) => `$${r * colNames.length + i + 1}`).join(', ')})`)
         .join(', ');
-      const sql = `INSERT INTO "${table}" (${quoted}) VALUES (${placeholders})
+      const sql = `INSERT INTO "${table}" (${quoted}) VALUES ${tuples}
         ON CONFLICT (${pkQuoted}) DO UPDATE SET ${updateSet}`;
-      await pg.query(sql, values);
-      inserted++;
+      await pg.query(sql, slice.flatMap(convert));
+      inserted += slice.length;
     }
     totalRows += inserted;
     console.log(`- ${table}: ${inserted} rows migrated`);

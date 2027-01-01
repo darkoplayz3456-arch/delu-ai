@@ -774,8 +774,9 @@ export function Magnetic({
  */
 export function ScrollProgress({ className }: { className?: string }) {
   const allowed = useMotionAllowed();
-  if (!allowed) return null;
+  // Hooks run unconditionally (rules-of-hooks); motion is just skipped.
   const { scrollYProgress } = useScroll();
+  if (!allowed) return null;
   return (
     <motion.div
       aria-hidden

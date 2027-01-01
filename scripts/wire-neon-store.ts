@@ -51,7 +51,9 @@ async function main() {
   const envNeon = readFileSync('.env.neon', 'utf8');
   const pooled = envNeon.match(/NEON_POOLED_URL="([^"]+)"/)?.[1];
   if (!pooled) throw new Error('NEON_POOLED_URL missing in .env.neon');
+  const direct = envNeon.match(/NEON_DIRECT_URL="([^"]+)"/)?.[1] ?? pooled;
   console.log('target DATABASE_URL:', mask(pooled));
+  console.log('target DIRECT_URL  :', mask(direct));
 
   // 3) upsert DATABASE_URL on android-agent for all targets
   const envs = await call(`/v9/projects/${PRJ_AGENT}/env`);
@@ -62,20 +64,21 @@ async function main() {
   } catch {
     console.log('env list parse failed:', envs.status, envs.body.slice(0, 150));
   }
-  const row = envList.find((e) => e.key === 'DATABASE_URL');
-  const body = JSON.stringify({
-    key: 'DATABASE_URL',
-    value: pooled,
-    target: ['production', 'preview', 'development'],
-    type: 'encrypted',
-  });
-  let r;
-  if (row) {
-    const del = await call(`/v9/projects/${PRJ_AGENT}/env/${row.id}`, { method: 'DELETE' });
-    console.log('delete old DATABASE_URL ->', del.status);
+  for (const [key, value] of [['DATABASE_URL', pooled], ['DIRECT_URL', direct]] as const) {
+    const row = envList.find((e) => e.key === key);
+    const body = JSON.stringify({
+      key,
+      value,
+      target: ['production', 'preview', 'development'],
+      type: 'encrypted',
+    });
+    if (row) {
+      const del = await call(`/v9/projects/${PRJ_AGENT}/env/${row.id}`, { method: 'DELETE' });
+      console.log(`delete old ${key} ->`, del.status);
+    }
+    const r = await call(`/v10/projects/${PRJ_AGENT}/env`, { method: 'POST', body });
+    console.log(`create ${key} ->`, r.status, r.body.slice(0, 120));
   }
-  r = await call(`/v10/projects/${PRJ_AGENT}/env`, { method: 'POST', body });
-  console.log('create DATABASE_URL ->', r.status, r.body.slice(0, 150));
 }
 
 main();

@@ -46,6 +46,7 @@ function useServerFetch<T>(serverId: string, path: string, intervalMs: number | 
     }
   }, [serverId, path]);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- async fetch, setState resolves after await
     void load();
     if (intervalMs === null) return;
     const t = setInterval(() => void load(), intervalMs);
@@ -99,6 +100,7 @@ export function FilesTab({ serverId }: { serverId: string }) {
   );
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- async fetch, setState resolves after await
     void list(path);
   }, [list, path]);
 
@@ -473,7 +475,7 @@ export function ModsTab({ serverId, onRestarted }: { serverId: string; onRestart
             )}
           >
             {p.iconUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
+               
               <img src={p.iconUrl} alt="" className="size-11 shrink-0 rounded-xl border border-border object-cover" />
             ) : (
               <div className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-background">

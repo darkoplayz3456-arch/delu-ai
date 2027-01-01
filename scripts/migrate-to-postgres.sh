@@ -9,9 +9,13 @@
 #   2. Switches prisma/schema.prisma to provider postgresql (auto-derived,
 #      kept in sync with the sqlite schema — no drift possible).
 #   3. Pushes the schema and migrates every row from the SQLite file.
-#   4. Rewrites local .env to the (bridged) Postgres URL.
+#   4. Rewrites local .env to the Postgres URL (hostaddr-pinned IPv4 — this
+#      sandbox has no IPv6, and Neon publishes AAAA records; the direct
+#      TLS connection with SNI is what Prisma's engine requires — a
+#      plaintext bridge breaks its SCRAM handshake).
 #   5. Prints the final step: redeploy the platform so Vercel serverless uses
-#      DATABASE_URL (already wired on the project for all targets).
+#      DATABASE_URL (wired on the project for all targets via
+#      scripts/wire-neon-store.ts).
 #
 # Usage:  bash scripts/migrate-to-postgres.sh [--redeploy]
 # ============================================================================
@@ -26,32 +30,29 @@ die() { echo -e "${RED}[pg-swap]${NC} $1"; exit 1; }
 [ -f .env.neon ] || die ".env.neon missing — run: bun --preload ./scripts/bun-preload.ts scripts/save-neon-env.ts"
 source .env.neon
 
-LOCAL_PG="postgresql://$(python3 - <<'PY'
-import re, urllib.parse
+read -r PG_USER PG_PASS PG_IP NEON_DIRECT_IP <<<"$(python3 - <<'PY'
+import re, urllib.parse, socket
 raw = open('.env.neon').read()
 m = re.search(r'NEON_POOLED_URL="postgresql://([^:]+):([^@"]+)@', raw)
 user, pwd = m.group(1), urllib.parse.quote(m.group(2), safe='')
-print(f"{user}:{pwd}")
+pooled_host = 'ep-solitary-firefly-bcemhlni-pooler.c-16.us-east-1.aws.neon.tech'
+direct_host = 'ep-solitary-firefly-bcemhlni.c-16.us-east-1.aws.neon.tech'
+ips = lambda h: sorted({i[4][0] for i in socket.getaddrinfo(h, 5432, socket.AF_INET, socket.SOCK_STREAM)})
+print(user, pwd, ips(pooled_host)[0], ips(direct_host)[0])
 PY
-)@127.0.0.1:5432/neondb?sslmode=disable"
-
-# --- 1. ensure the local IPv4 bridge is running -----------------------------
-if ! ss -tlnp 2>/dev/null | grep -q ":5432 "; then
-  say "starting neon-proxy bridge (127.0.0.1:5432 -> $NEON_HOST via 44.218.206.133)"
-  ( cd mini-services/neon-proxy \
-    && NEON_HOST="$NEON_HOST" NEON_IP=44.218.206.133 nohup bun index.ts > neon-proxy.log 2>&1 & )
-  sleep 2
-fi
+)"
+LOCAL_PG="postgresql://${PG_USER}:${PG_PASS}@ep-solitary-firefly-bcemhlni-pooler.c-16.us-east-1.aws.neon.tech/neondb?sslmode=require&hostaddr=${PG_IP}&pgbouncer=true&connect_timeout=15&connection_limit=10"
+DIRECT_PG="postgresql://${PG_USER}:${PG_PASS}@ep-solitary-firefly-bcemhlni.c-16.us-east-1.aws.neon.tech/neondb?sslmode=require&hostaddr=${NEON_DIRECT_IP}"
 
 # --- 2. quota gate: the endpoint must SERVE queries -------------------------
-say "checking Neon quota gate (SELECT 1 through bridge)..."
+say "checking Neon quota gate (SELECT 1, direct TLS)..."
 set +e
-CHECK=$(timeout 30 bun -e "
+CHECK=$(PG_URL="$LOCAL_PG" timeout 60 bun -e "
 const { Client } = require('pg');
-const c = new Client({ connectionString: process.env.PG_URL, ssl: false, connectionTimeoutMillis: 12000, query_timeout: 8000 });
-try { await c.query('SELECT 1'); console.log('SERVING'); await c.end(); }
+const c = new Client({ connectionString: process.env.PG_URL, connectionTimeoutMillis: 30000, query_timeout: 12000 });
+try { await c.connect(); await c.query('SELECT 1'); console.log('SERVING'); await c.end(); }
 catch (e) { console.log('BLOCKED: ' + (e.message||'').slice(0,120)); process.exitCode = 3; }
-" PG_URL="$LOCAL_PG" 2>/dev/null || echo "BLOCKED: connection failed/timed out")
+" 2>/dev/null || echo "BLOCKED: connection failed/timed out")
 set -e
 if [[ "$CHECK" != "SERVING" ]]; then
   die "Neon is still quota-blocked: $CHECK
@@ -73,17 +74,17 @@ fi
 
 # --- 4. push schema + migrate data ------------------------------------------
 export DATABASE_URL="$LOCAL_PG"
-export DIRECT_URL="$LOCAL_PG"
+export DIRECT_URL="$DIRECT_PG"
 say "generating postgres client + pushing schema..."
 bun run db:generate >/dev/null
 bun run db:push --accept-data-loss 2>&1 | tail -3
 
 say "migrating data (SQLite -> Postgres)..."
-PG_URL="$LOCAL_PG" bun scripts/migrate-sqlite-to-pg.ts
+PG_URL="$DIRECT_PG" bun scripts/migrate-sqlite-to-pg.ts
 
 # --- 5. local .env -> postgres ------------------------------------------------
-say "writing local .env (bridged postgres URL)"
-printf 'DATABASE_URL=%s\nDIRECT_URL=%s\n' "$LOCAL_PG" "$LOCAL_PG" > .env
+say "writing local .env (hostaddr-pinned postgres URLs)"
+printf 'DATABASE_URL=%s\nDIRECT_URL=%s\n' "$LOCAL_PG" "$DIRECT_PG" > .env
 
 say "DONE. The platform now runs on Postgres locally."
 echo

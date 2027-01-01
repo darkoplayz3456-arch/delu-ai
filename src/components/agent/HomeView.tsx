@@ -112,7 +112,7 @@ export function HomeView({
 
   const activateCard = (card: (typeof CARDS)[number]) => {
     if (card.href) {
-      window.location.href = card.href;
+      window.location.assign(card.href);
       return;
     }
     if (card.openToolchains) {

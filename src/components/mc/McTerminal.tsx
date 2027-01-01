@@ -141,7 +141,7 @@ export function McTerminal({ serverId, serverName }: { serverId: string | null; 
       termRef.current = null;
       fitRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, []);
 
   useEffect(() => {
@@ -150,7 +150,7 @@ export function McTerminal({ serverId, serverName }: { serverId: string | null; 
     if (!t) return;
     t.writeln(`\x1b[38;5;245m── target switched: ${serverName || "(none)"} ──\x1b[0m`);
     t.write(PROMPT);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [serverId, ready]);
 
   const runLine = async (line: string) => {
