@@ -10,7 +10,7 @@ import { getSecret } from './secrets';
  *   Control plane   https://app.daytona.io/api          (org API key bearer)
  *   Toolbox proxy   https://proxy.app.daytona.io/toolbox/{id}  (exec + files)
  *
- * The sandbox snapshot is `daytona-large` (4 vCPU / 8 GB RAM / 10 GB disk,
+ * The sandbox snapshot is `daytona-vm-large` (4 vCPU / 8 GB RAM / 10 GB disk,
  * verified live) — the org's 10 GiB budget fits exactly one powerful VM.
  * Commands run as user `daytona` with HOME /home/daytona; every agent command
  * escalates to FULL ROOT via passwordless `sudo -n bash` (apt/pip/npm install,
@@ -42,7 +42,7 @@ export function noteProxyFailure(): void {
 export function noteProxySuccess(): void {
   breakerOpenUntil = 0;
 }
-const SNAPSHOT = process.env.DAYTONA_SNAPSHOT || 'daytona-large';
+const SNAPSHOT = process.env.DAYTONA_SNAPSHOT || 'daytona-vm-large';
 const SBX_USER = 'daytona';
 const WORKSPACE = `/home/${SBX_USER}/workspace`;
 const KEY_SETTING = 'daytona_api_key';
